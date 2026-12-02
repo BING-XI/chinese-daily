@@ -1,0 +1,44 @@
+[project]
+name = "chinese-daily"
+version = "0.1.0"
+description = "A KDE tray app with a daily Chinese lesson: memory-scored reading, writing and speaking tests"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "PySide6>=6.8",
+    "numpy>=2",
+]
+
+[project.optional-dependencies]
+# Only needed to rebuild data/content.sqlite from the downloaded sources.
+build = ["jieba>=0.42", "pypinyin>=0.55"]
+# Local Mandarin speech (Kokoro v1.1-zh), generated in a background process, and the speech
+# model that hears spoken words (Charsiu, through transformers), in another.
+audio = [
+    "kokoro>=0.9.4",
+    "misaki[zh]>=0.9.4",
+    "soundfile>=0.12",
+    "torch==2.13.0",
+    "transformers>=4.40",
+]
+dev = ["pytest>=8", "faster-whisper>=1.1"]  # faster-whisper: tools/check_audio.py
+
+[project.scripts]
+chinese-daily = "chinese_daily.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["chinese_daily"]
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"  # no .pytest_cache folder in the project
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true

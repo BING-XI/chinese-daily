@@ -1,0 +1,185 @@
+# Writing on the pen display
+
+How a writing test works: the pad, how each stroke is judged, what a writing try scores, and how a
+character is split into the strokes the font draws. Reading tests are in [reading](reading.md); the
+review schedule is in [memory](memory.md).
+
+## The pad
+
+When a pen display is connected (a Wacom, Huion or XP-Pen screen; the **Characters** test button
+switches this off), words are also tested by writing. The window shows the pinyin and the meaning,
+plays the sound, and hides the characters; you write them on a full-screen writing pad on the pen
+display (`chinese_daily/drawing.py`), with a wider gap between words than between the characters of
+one word. A writing page has at most three characters, so that the boxes stay big, and a word of
+more is written alone. The words go in one row, or in two where that gives bigger boxes.
+
+On the pad, each word is labelled with its pinyin and its first two meanings (for a word written
+from one of them, that one alone). Once a part of a character has been written in full, the part and
+its meaning appear beside it, as they do in the window. The label goes on one line above the
+word's boxes, and the parts on one line under them. With two words, where that gives bigger boxes,
+each word gets a row of its own, with its label, parts and
+Skip button in a column to the left of its boxes. Text too long for its room is shrunk to fit, so
+that the boxes keep their size.
+
+All the words and their characters may be written at once, in any order, since each stroke goes to
+the box it is written in. With more than one word on the pad, each word has a Skip button at the end
+of its label. A skipped word takes no more strokes and scores 0; its answer is shown with the others'
+once the test is over, and the button then reads Undo skip.
+
+Strokes may come in any order and either way round (`chinese_daily/strokes.py`): what counts is the
+shape on the page. Each one has to be the shape of a printed stroke (as in Hanzi Writer's quiz,
+ignoring a flick of the pen at either end), and in the right place relative to the strokes already
+written. The width, height and position of your writing are fitted from its strokes, with the box
+counting for half a stroke. Once that fit is undone, each new stroke has to lie near its printed
+stroke, at about the same angle and of about the same length. The fit goes with the majority, so one
+stroke out of line with the others cannot move where the rest are expected, and a later stroke can
+change which printed stroke an earlier one is taken to be. A stroke that fails against the fit, even
+as nearly right (below), but lies where the pad draws a printed stroke of its shape in the box,
+within the same limits, is right too, so that a stroke traced over its hint always counts.
+
+Each character starts with a third of its strokes (rounded down) written for you, drawn like your
+own and picked at random each time, so that what is left to write changes: two of the six strokes of
+会, one of the five of 他. The rest has to fit with them, and the score counts only the strokes you
+write. The test page shows each part of the character that means something of its own once it is on
+the pad in full, with its meaning and whether it gives the character's meaning or its sound; the
+result shows every part, and how the character came about. Make Me a Hanzi leaves some parts unnamed
+(the hand in 有); `content/parts.toml` names them, and they are shown drawn from their strokes in the
+hanzi font, since the font lacks most such components. A character that is one picture (刀, 也) has
+no parts shown. Once you have written a character in full without a stroke shown, on two separate
+days, it starts empty.
+
+## Stroke feedback and scoring
+
+A right stroke turns into the printed one, in the same font as the reading pages and drawn at the
+printed size and place in the box, however large or small you write (as are hints and the answer). A
+wrong one shows red and fades, and the top of the pad says why (Wrong place, Wrong shape, Wrong
+angle, Too short, Too long, Already written).
+
+A stroke may be only the part of a turning stroke not yet written, up to or from one of its corners:
+the horizontal of 又's ㇇ on its own, where ㇇ is one stroke. Such a stroke gets "This stroke turns a
+corner, so the pen must stay down as you round it". 女's 撇 and the short stroke under it, which meet in the same
+shape, stay two strokes.
+
+A stroke that fails a check of place, angle or length by less than a quarter of its limit again (or
+whose shape is a little further off), and that looks most like the stroke it is taken as, is nearly
+right. It turns into the printed one, the pad says in orange what was off (Nearly right: wrong
+place), and it counts as written; the result says how many strokes were nearly right. A stroke
+written without the hook that flicks back up at the end of 亅, 乚 or 戈 is nearly right too (Nearly
+right: no hook). After two misses in a row the pad shows the next stroke.
+
+## Drawing a word whole
+
+A word whose writing memory has reached 90% consolidation (four right days, the mark for a word
+written well) is drawn whole, since stroke-by-stroke feedback lets you try strokes until one is
+kept, which jogs the memory (their request, 2 December). Its strokes are not checked as the pen
+lifts: they stay as you drew them, in ink, nothing is said, no stroke is shown after misses, and
+no part is drawn for you. **Undo** on the pad, or Backspace, takes the last stroke back. **Done**,
+at the end of the word's label, judges the word; Enter in the lesson window judges every word
+still open and checks the page. The strokes are judged in the order drawn, with the same checks
+and scoring as above: right ones turn into the printed strokes, wrong ones stay red, a stroke
+drawn after the character is complete is wrong, and strokes not drawn count nothing and show in
+pale red with the answer. A miss brings the word's consolidation down, and below 90% it is written
+stroke by stroke again.
+
+Then each character is read as a reader would read it (`chinese_daily/recognise.py`), since the stroke
+checker allows each stroke a range of lengths and places, and so passes some characters that read as
+others: of the course characters, it passes the printed strokes of 末 as 未, 已 as 己, 干 as 千, 无 as 天
+and 儿 as 几, in 39 pairs. The reader is the PP-OCRv5 server text recogniser of PaddleOCR (Apache-2.0),
+run offline. A character it finds less than 2% likely reads as another: that character shows in red in
+the corner of its box, your strokes stay as you drew them over the printed ones in pale red, so that
+you can see why, the result says "Read as 末", and the word scores at most 74%, just under the mark
+for right. **A** (Accept my writing) takes the cap off, as for a meaning, since the reader is
+sometimes wrong.
+
+Measured on 2 December 2026: the reader read 99.8% of the course characters' printed strokes as
+themselves, and caught 35 of the 39 look-alikes (not 已 and 己 either way round, 叼 for 叨, or 挎 for
+垮). Of 986 characters you had drawn by hand stroke by stroke, it read 89.7% as themselves and found
+3.7% less than 2% likely (2.1% of those drawn with no stroke rejected). About half of those look
+misread to a reader too: 不 with its vertical through the top line reads as 木, 人 with its strokes
+apart as 八, 们 with a straight 亻 as 门.
+
+## Scoring
+
+A writing test scores the share of the word's strokes written from memory, as a percentage. Each stroke counts by how close it came to the printed one once the whole character is fitted; or in
+the box, if it is closer there, for a stroke taken for where it lies in the box. A usual good stroke
+scores 97%, one at the checker's limits 94%, one at the limits of nearly right 92%, and the score
+falls ever faster the further off the stroke is. A stroke shown, or not written (the word unfinished or skipped), counts
+nothing, and each wrong stroke takes off a quarter of a stroke. Under 50% is a miss, and 75% or more
+is right: the test is to show that you know what the characters look like, not that you write them
+neatly. A few wrong strokes, or one stroke shown in a character of eight strokes or more, still pass
+it, while the score still shows how well you wrote. The last stroke (or skipping the last word left)
+checks it, and the pad then adds the strokes you did not write, in pale red.
+
+Each word on the pad is scored on its own. A word of two or more characters also shows each character's own score on its result (Characters: 现
+61%, 在 97%). Every writing try keeps them (`attempts.chars`, read by `Store.character_scores`), so
+that the character a word failed on is on record even where it is no word of the course itself.
+
+A new word's reading and writing tests take turns from the first test after its page: each try brings
+the word back after the usual gap, the other way until you have passed it that way, and then the same
+way until you have passed both. Otherwise a lesson's pages take turns between writing, reading and speaking tests, writing first. A
+word due both ways is read only once you have written it, since a reading test shows the characters,
+and said only after both. Its reading test then comes on a page between two pages without reading
+tests, a few tests on. A word that comes back after a try waits for
+the end of the page it would land in, so that the pages stay as they were put together.
+
+A word of two or more characters that you already write well (each character in another word whose
+writing has two right days or more) is first written as a review. Its writing starts from the
+writing memory of its least well written character, so that one right try passes it, and its next
+test follows from that memory. Each character you write rightly in a longer word (75% of its own strokes or more)
+also counts as a practice writing try of the word that is that character alone, if you have passed
+that word's writing before: writing 他们 rightly counts for 他. When that passes the character's
+writing for the day, its own writing test is dropped, so that a lesson writes a word of one character
+after the longer words due with it, and a writing page never has both.
+
+A word well learned both ways (each score's consolidation at 90% or more, about four right days) is
+written from its pinyin alone, typing its meaning too, or from its meanings alone, typing its pinyin
+too, one or the other at random. Either is used only when no other word begun, written with other
+characters, has the same pinyin (他 and 她 are both tā) or fits every one of the meanings (你 and 您
+are both "you"); a word fitting neither keeps the usual writing test. These tests explain no parts on
+the pad, and the one from the meanings has no sound, since either would give part of the answer away.
+The last stroke checks the test only once the box is filled in; Enter in a filled box checks it once
+the pad is done. The try scores the drawing's score, times what a reading try keeps for the pinyin or
+meaning typed: written rightly from the pinyin with the meaning wrong, it scores 40%. The pad appears
+only for writing tests. Every stroke is logged to `data/strokes.jsonl`.
+
+## Splitting a character into strokes
+
+Fonts do not record which part of a glyph is which stroke, so `chinese_daily/glyphs.py` matches each
+glyph to Make Me a Hanzi's strokes. It places Make Me a Hanzi's stroke centre lines on the glyph, and
+gives each of the font's outlines to the stroke it holds.
+
+An outline holding several strokes (Noto Sans joins strokes that touch; Noto Serif draws 艹 as its
+bar with two short strokes across it) is cut where its edge turns sharply inwards, which is where
+strokes meet. That also cuts off Noto Serif's serifs and corners (the shoulder at the top of 木's 丨,
+the triangle ending a bar), so a piece left apart from the rest of its stroke goes to the stroke
+beside it, rather than showing by itself when the wrong stroke is written. A piece stays where the
+stroke's line reaches it by crossing a stroke written earlier (艹's verticals below the bar), since
+that stroke already fills the gap, and where it is nearly as large as the stroke's largest piece,
+since it may then be the stroke's own.
+
+Each centre line is then fitted to the middle of its stroke's ink, from one end of the stroke to the
+other, so that your writing is checked against the shapes you see (我's bar is level in Noto Serif
+and rises in Make Me a Hanzi). A line carries on round a corner and over a crossing, and stops at a
+gap in the paper.
+
+A split is judged as it is before its serifs go back, since a serif far from its line often marks a
+poor split. It is made again, with each part of the character first sized to the font, if any of
+four faults appears: two strokes' lines running along the same ink (尤's bar took the top of 口 in 就);
+a fifth of a stroke's ink lying far from its line (口's bottom bar took 口's right side in 叫, where 口
+is three times as tall as in Make Me a Hanzi); a line running over the paper (口's bottom bar in 呢
+rose on past 口); or a stroke longer than a dot pointing far from where it points in Make Me a Hanzi. If that fails too,
+the lines are placed using whole outlines, since Noto Serif draws nearly every stroke as an outline
+of its own: each stroke is given the outline that fits it best (艹's outline goes to all three of its
+strokes), and its line is placed on that outline alone before the split is made again. Only if that
+fails as well does the character keep Make Me a Hanzi's strokes and get drawn in its brush style on
+the pad (72 of the course's 2,981 characters in Noto Serif).
+
+A piece at a corner or a crossing goes to both strokes there. The split taken is then made once more
+with each long piece that only one stroke's line runs along given to that stroke alone, and kept if
+it passes the same checks. Noto Serif draws the right side of 中's 口 as an outline of its own, and the bottom bar, which meets
+it at its foot, used to share it with 𠃍. A writing test that gave the bar therefore showed that side
+while 𠃍 still had to be written in full.
+
+Splits are kept in `data/glyphs.sqlite`. A lesson makes the ones it needs when it opens, and
+`tools/split_glyphs.py` makes them all ahead of time, since a character that falls back can take
+several seconds while the window waits.

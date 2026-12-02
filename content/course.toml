@@ -1,0 +1,18 @@
+# The explainers of the course in hearing and saying tones and sounds (chinese_daily/course.py).
+# Written for this project. How each tone and sound is said comes from content/sounds.toml.
+
+[intro]
+text = """
+Every syllable of Mandarin is said with a tone: a movement of the pitch of the voice, as a note in a song is high or low. The same sounds in another tone make another word: mā 妈 is "mother", má 麻 "hemp", mǎ 马 "horse" and mà 骂 "to scold". English uses pitch too, to ask a question or to sound surprised, but there it never changes which word was said. In Mandarin it does.
+
+There are four tones and a neutral one. The first is high and level, the second rises, the third is low, and the fourth falls. The neutral tone is short and light, and comes only after another syllable. A tone is pitch, not loudness or length. If you can't hear it, hum the syllable back: a hum keeps the pitch and leaves out the sounds.
+
+The course takes one tone at a time. Each lesson plays syllables in its tone among syllables in others until you can pick it out, and then has you say words in it.
+"""
+
+[listen]
+1 = "Listen for a note that stays where it is: no rise and no fall from the start of the vowel to its end. It sits high, so it sounds held, like a singer's note."
+4 = "Listen for a sharp drop from high to low, like a firm 'No!'. It is the shortest of the four tones, and the fall is over quickly."
+2 = "Listen for a climb from the middle of the voice to the top, like the end of a surprised 'What?'. The vowel ends higher than it starts."
+3 = "Listen for the lowest voice of the four, often with a creak in it. Said alone it may rise again at the very end, but what gives it away is how low it goes first."
+5 = "Listen to the second syllable. A neutral one is short and light and has no shape of its own: it takes its pitch from the syllable before. A full tone rises, falls or holds level, and lasts as long as the first syllable."

@@ -1,0 +1,539 @@
+# How each sound of Mandarin is made, and how the sounds often taken for one another differ. The
+# lesson shows these on the page that follows a speaking test in which one sound was heard as
+# another (chinese_daily/sounds.py). Written for this project.
+#
+# The keys are the speech model's labels (chinese_daily/phones.py): v is ü, ii the i of zi, ci and
+# si, iii the i of zhi, chi, shi and ri; iou is written iu and you, ui is wei, un is wen. Tones are
+# 1 to 4, and 5 for the neutral tone.
+# `name` is how the sound is written in pinyin, `made` how it is said. A `pair` holds for both
+# directions: one sound heard for the other. The Sounds list (V in the lesson window) gives a page
+# to each sound and tone.
+
+# ---------------------------------------------------------------- tones
+[tone.1]
+name = "First tone"
+made = "High and level. Start near the top of your voice and stay there to the end, as a singer holds a note."
+
+[tone.2]
+name = "Second tone"
+made = "Rising. Start in the middle of your voice and climb to the top, as though asking 'What?' The climb begins at once; there is no dip first."
+
+[tone.3]
+name = "Third tone"
+made = "Low. Go down to the bottom of your voice and stay there, often with a creak in it. Said alone, or at the end of a phrase, it may rise again at the last moment. Before another syllable it stays low and does not rise; before another third tone it is said as a second."
+
+[tone.4]
+name = "Fourth tone"
+made = "Falling. Start at the top of your voice and drop sharply to the bottom, as in a firm 'No!'. It is the shortest of the four."
+
+[tone.5]
+name = "Neutral tone"
+made = "Short and light, with no shape of its own. Its pitch is borrowed from the syllable before: low after a fourth tone, higher after a first or a second, highest after a third. Pinyin writes it with no mark."
+
+# ---------------------------------------------------------------- initials
+[initial.b]
+name = "b"
+made = "Close the lips and part them without a puff of air: the p of 'spin'. The voice comes on only with the vowel, so it is not the b of 'bin'."
+
+[initial.p]
+name = "p"
+made = "Close the lips and part them with a strong puff of air: the p of 'pin', with more breath."
+
+[initial.m]
+name = "m"
+made = "Close the lips and hum through the nose: the m of 'me'."
+
+[initial.f]
+name = "f"
+made = "Rest the upper teeth on the lower lip and let the breath hiss between them: the f of 'far'."
+
+[initial.d]
+name = "d"
+made = "Put the tip of the tongue against the ridge behind the upper teeth and let it go without a puff of air: the t of 'stop'. The voice begins only with the vowel."
+
+[initial.t]
+name = "t"
+made = "As for d, but let the tongue go with a strong puff of air: the t of 'top', with more breath."
+
+[initial.n]
+name = "n"
+made = "As for d, but hum through the nose: the n of 'no'."
+
+[initial.l]
+name = "l"
+made = "Touch the ridge behind the upper teeth with the tip of the tongue and let the voice pass round its sides: the l of 'let'."
+
+[initial.g]
+name = "g"
+made = "Close the back of the tongue against the soft palate and let it go without a puff of air: the k of 'sky'. The voice begins only with the vowel."
+
+[initial.k]
+name = "k"
+made = "As for g, but let the tongue go with a strong puff of air: the k of 'key', with more breath."
+
+[initial.h]
+name = "h"
+made = "Raise the back of the tongue towards the soft palate and let the breath rasp there. It is rougher than the h of 'hat', nearer the ch of Scottish 'loch'."
+
+[initial.j]
+name = "j"
+made = "Keep the tip of the tongue down behind the lower teeth. Press the flat of the tongue against the hard palate and release it into a hiss, without a puff. The lips are spread, and only i and ü follow it."
+
+[initial.q]
+name = "q"
+made = "As for j, but release the tongue with a strong puff of air. The lips are spread, and only i and ü follow it."
+
+[initial.x]
+name = "x"
+made = "Keep the tip of the tongue down behind the lower teeth and bring the flat of it close to the hard palate, letting the breath hiss over. The lips are spread, and only i and ü follow it."
+
+[initial.zh]
+name = "zh"
+made = "Curl the tip of the tongue up and back until it closes against the roof of the mouth just behind the ridge of the upper teeth, then let it go into a hiss, without a puff of air. The lips are flat, not rounded."
+
+[initial.ch]
+name = "ch"
+made = "As for zh, but let the tongue go with a strong puff of air. The lips are flat, not rounded."
+
+[initial.sh]
+name = "sh"
+made = "Curl the tip of the tongue up and back, close to the roof of the mouth behind the ridge of the upper teeth, and let the breath hiss there. The lips are flat, not rounded."
+
+[initial.r]
+name = "r"
+made = "Put the tongue where it is for sh, tip curled up and back and touching nothing, and turn the voice on, with little hiss. The lips are flat, not rounded as for the r of 'red'."
+
+[initial.z]
+name = "z"
+made = "Close the tip of the tongue against the back of the upper teeth and let it go into a hiss, without a puff of air: the ds of 'kids', without the voice."
+
+[initial.c]
+name = "c"
+made = "As for z, but let the tongue go with a strong puff of air: the ts of 'cats', with more breath."
+
+[initial.s]
+name = "s"
+made = "Bring the tip of the tongue close behind the upper teeth and let the breath hiss there: the s of 'see'."
+
+# ---------------------------------------------------------------- finals
+[final.a]
+name = "a"
+made = "Open the mouth wide and keep the tongue low and flat."
+
+[final.ai]
+name = "ai"
+made = "Begin with a and glide towards i."
+
+[final.an]
+name = "an"
+made = "An a with the tongue forward, then n: the tip of the tongue rises to the ridge behind the upper teeth."
+
+[final.ang]
+name = "ang"
+made = "An a with the tongue pulled back, then ng: the back of the tongue rises to the soft palate while the tip stays down."
+
+[final.ao]
+name = "ao"
+made = "Begin with an a whose tongue is pulled back, and glide towards a rounded o."
+
+[final.e]
+name = "e"
+made = "Pull the tongue back and raise it halfway, as for o, but spread the lips and keep them still. Say o, then draw the corners of the lips apart without moving the tongue."
+
+[final.ei]
+name = "ei"
+made = "Begin with the e of 'bed', a little higher, and glide towards i."
+
+[final.en]
+name = "en"
+made = "A relaxed vowel in the middle of the mouth, like the a of 'about', then n: the tip of the tongue rises to the ridge behind the upper teeth."
+
+[final.eng]
+name = "eng"
+made = "A relaxed vowel like the a of 'about', with the tongue further back, then ng: the back of the tongue rises to the soft palate while the tip stays down."
+
+[final.er]
+name = "er"
+made = "A relaxed vowel in the middle of the mouth, during which the tip of the tongue curls up and back."
+
+[final.i]
+name = "i"
+made = "The vowel of 'see', with the lips spread."
+
+[final.ia]
+name = "ia"
+made = "A brief i gliding into a."
+
+[final.ian]
+name = "ian"
+made = "A brief i, then the e of 'bed', then n. It is written with a and said with e."
+
+[final.iang]
+name = "iang"
+made = "A brief i, then ang."
+
+[final.iao]
+name = "iao"
+made = "A brief i, then ao."
+
+[final.ie]
+name = "ie"
+made = "A brief i, then the e of 'bed'."
+
+[final.ii]
+name = "i after z, c and s"
+made = "It is no vowel of its own. The tongue stays where z, c or s left it, tip behind the upper teeth, and the voice comes on: a buzzed zz. The lips are spread."
+
+[final.iii]
+name = "i after zh, ch, sh and r"
+made = "It is no vowel of its own. The tongue stays curled back where zh, ch, sh or r left it, and the voice comes on. The lips are flat, not rounded."
+
+[final.in]
+name = "in"
+made = "The vowel i, then n: the tip of the tongue rises to the ridge behind the upper teeth."
+
+[final.ing]
+name = "ing"
+made = "The vowel i, then ng: the back of the tongue rises to the soft palate while the tip stays down."
+
+[final.iong]
+name = "iong"
+made = "A brief ü, then ong."
+
+[final.iou]
+name = "iu"
+made = "A brief i, then ou. It is written iu after an initial (liù) and you on its own."
+
+[final.o]
+name = "o"
+made = "Round the lips and let a brief u glide into o. It follows only b, p, m and f."
+
+[final.ong]
+name = "ong"
+made = "A rounded vowel between u and o, then ng: the back of the tongue rises to the soft palate while the tip stays down."
+
+[final.ou]
+name = "ou"
+made = "Begin with a rounded o, tongue pulled back, and close towards u, rounding the lips further."
+
+[final.u]
+name = "u"
+made = "Round the lips tightly and push them forward, and raise the back of the tongue high, further back than in 'moon'."
+
+[final.ua]
+name = "ua"
+made = "A brief u gliding into a."
+
+[final.uai]
+name = "uai"
+made = "A brief u, then ai."
+
+[final.uan]
+name = "uan"
+made = "A brief u, then an."
+
+[final.uang]
+name = "uang"
+made = "A brief u, then ang."
+
+[final.ui]
+name = "ui"
+made = "A brief u, then ei. It is written ui after an initial (duì) and wei on its own."
+
+[final.un]
+name = "un"
+made = "A brief u, then en. It is written un after an initial (lùn) and wen on its own."
+
+[final.uo]
+name = "uo"
+made = "A brief u gliding into o, with the lips rounded throughout."
+
+[final.v]
+name = "ü"
+made = "The tongue sits where it does for i, the vowel of 'see', and the lips are rounded as for u. Say i and round the lips without moving the tongue."
+
+[final.van]
+name = "üan"
+made = "A brief ü, then the e of 'bed', then n. It is written uan after j, q, x and y."
+
+[final.ve]
+name = "üe"
+made = "A brief ü, then the e of 'bed'. It is written ue after j, q, x and y."
+
+[final.vn]
+name = "ün"
+made = "The vowel ü, then n. It is written un after j, q, x and y."
+
+# ---------------------------------------------------------------- sounds taken for one another
+[[pair]]
+sounds = ["sh", "x"]
+differ = "For sh the tip of the tongue curls up and back; for x it stays down behind the lower teeth and the flat of the tongue does the work. The sh of 'she' sits between the two and rounds the lips, and it is heard as x."
+
+[[pair]]
+sounds = ["zh", "j"]
+differ = "zh curls the tip of the tongue up and back; j keeps it down behind the lower teeth and works with the flat of the tongue. The j of 'jeep' sits between the two and rounds the lips, and it is heard as j."
+
+[[pair]]
+sounds = ["ch", "q"]
+differ = "ch curls the tip of the tongue up and back; q keeps it down behind the lower teeth and uses the flat of the tongue. The ch of 'cheap' sits between the two and rounds the lips, and it is heard as q."
+
+[[pair]]
+sounds = ["zh", "x"]
+differ = "zh curls the tip up and back until it closes against the roof of the mouth, then lets go. x keeps the tip down behind the lower teeth: nothing closes."
+
+[[pair]]
+sounds = ["zh", "q"]
+differ = "Both curl the tip of the tongue up and back, but zh lets go without a puff and q with a strong one."
+
+[[pair]]
+sounds = ["sh", "s"]
+differ = "sh curls the tip of the tongue up and back; s keeps it close behind the upper teeth."
+
+[[pair]]
+sounds = ["zh", "z"]
+differ = "zh curls the tip up and back; z puts it against the back of the upper teeth."
+
+[[pair]]
+sounds = ["ch", "c"]
+differ = "ch curls the tip up and back; c puts it against the back of the upper teeth."
+
+[[pair]]
+sounds = ["x", "s"]
+differ = "x keeps the tip down behind the lower teeth, and the flat of the tongue rises to the hard palate. For s the tip itself is up behind the upper teeth."
+
+[[pair]]
+sounds = ["j", "z"]
+differ = "j keeps the tip down behind the lower teeth and presses the flat of the tongue to the hard palate. z closes the tip itself against the back of the upper teeth."
+
+[[pair]]
+sounds = ["q", "c"]
+differ = "q keeps the tip down behind the lower teeth and presses the flat of the tongue to the hard palate. c closes the tip itself against the back of the upper teeth."
+
+[[pair]]
+sounds = ["r", "l"]
+differ = "r curls the tip up and back and touches nothing; l touches the ridge behind the upper teeth."
+
+[[pair]]
+sounds = ["n", "l"]
+differ = "The breath goes through the nose for n and round the sides of the tongue for l. Pinch the nose shut: n stops, l goes on."
+
+[[pair]]
+sounds = ["n", "m"]
+differ = "n closes the tip of the tongue against the ridge behind the upper teeth and leaves the lips open; m closes the lips."
+
+[[pair]]
+sounds = ["b", "p"]
+differ = "The lips do the same for both. p adds a strong puff of air, b none. Neither has the voice of the b in 'bin'."
+
+[[pair]]
+sounds = ["d", "t"]
+differ = "The tongue does the same for both. t adds a strong puff of air, d none. Neither has the voice of the d in 'din'."
+
+[[pair]]
+sounds = ["g", "k"]
+differ = "The tongue does the same for both. k adds a strong puff of air, g none. Neither has the voice of the g in 'go'."
+
+[[pair]]
+sounds = ["j", "q"]
+differ = "The tongue does the same for both. q adds a strong puff of air, j none."
+
+[[pair]]
+sounds = ["zh", "ch"]
+differ = "The tongue does the same for both. ch adds a strong puff of air, zh none."
+
+[[pair]]
+sounds = ["z", "c"]
+differ = "The tongue does the same for both. c adds a strong puff of air, z none."
+
+[[pair]]
+sounds = ["h", "f"]
+differ = "h rasps the breath at the back of the mouth; f hisses it between the upper teeth and the lower lip."
+
+[[pair]]
+sounds = ["e", "ou"]
+differ = "e spreads the lips and keeps them still; ou rounds them and closes them further. The vowel of 'low' is heard as ou."
+
+[[pair]]
+sounds = ["e", "uo"]
+differ = "e spreads the lips and keeps them still; uo begins with them rounded for u."
+
+[[pair]]
+sounds = ["e", "o"]
+differ = "The tongue sits in the same place for both. e spreads the lips, o rounds them."
+
+[[pair]]
+sounds = ["e", "a"]
+differ = "For e the mouth is half open and the tongue pulled back; for a it is wide open and the tongue low."
+
+[[pair]]
+sounds = ["e", "ei"]
+differ = "e pulls the tongue back and holds it still; ei starts further forward and glides towards i."
+
+[[pair]]
+sounds = ["iii", "v"]
+differ = "After zh, ch, sh and r the letter i stands for no vowel: the tongue stays curled back and the lips flat. ü is a vowel, with the tongue forward and the lips rounded. Rounded lips after sh are heard as ü."
+
+[[pair]]
+sounds = ["iii", "vn"]
+differ = "After zh, ch, sh and r the letter i stands for no vowel: the tongue stays curled back and the lips flat. ün is the vowel ü, tongue forward and lips rounded, with an n after it."
+
+[[pair]]
+sounds = ["iii", "i"]
+differ = "After zh, ch, sh and r the letter i is not the vowel of 'see': the tongue stays curled back where the consonant left it."
+
+[[pair]]
+sounds = ["iii", "ii"]
+differ = "Both are the consonant held with the voice on. After zh, ch, sh and r the tip is curled back; after z, c and s it is behind the upper teeth."
+
+[[pair]]
+sounds = ["iii", "e"]
+differ = "After zh, ch, sh and r the letter i stands for no vowel: the tongue stays curled back. For e it lets go and pulls back, and the mouth opens halfway."
+
+[[pair]]
+sounds = ["ii", "i"]
+differ = "After z, c and s the letter i is not the vowel of 'see': the tongue stays where the consonant left it, tip behind the upper teeth."
+
+[[pair]]
+sounds = ["i", "v"]
+differ = "The tongue sits in the same place for both. i spreads the lips, ü rounds them."
+
+[[pair]]
+sounds = ["u", "v"]
+differ = "The lips are rounded for both. u pulls the tongue back, ü keeps it forward, where it is for i."
+
+[[pair]]
+sounds = ["u", "ou"]
+differ = "For u the lips are tightly rounded and nothing moves. ou starts more open, as o, and closes towards u."
+
+[[pair]]
+sounds = ["uo", "ou"]
+differ = "uo opens from u to o; ou closes from o towards u."
+
+[[pair]]
+sounds = ["uo", "u"]
+differ = "For u nothing moves. uo starts as u and opens to o."
+
+[[pair]]
+sounds = ["ao", "ou"]
+differ = "ao starts from an open a, ou from a rounded o. Both close towards u."
+
+[[pair]]
+sounds = ["ao", "a"]
+differ = "For a nothing moves. ao starts as a and closes towards a rounded o."
+
+[[pair]]
+sounds = ["ai", "a"]
+differ = "For a nothing moves. ai starts as a and glides towards i."
+
+[[pair]]
+sounds = ["ai", "ei"]
+differ = "ai starts from an open a, ei from the e of 'bed'. Both glide towards i."
+
+[[pair]]
+sounds = ["an", "ang"]
+differ = "an ends with the tip of the tongue up behind the upper teeth; ang with the back of the tongue up and the tip down. The a of ang is further back."
+
+[[pair]]
+sounds = ["en", "eng"]
+differ = "en ends with the tip of the tongue up behind the upper teeth; eng with the back of the tongue up and the tip down. The vowel of eng is further back."
+
+[[pair]]
+sounds = ["in", "ing"]
+differ = "in ends with the tip of the tongue up behind the upper teeth; ing with the back of the tongue up and the tip down."
+
+[[pair]]
+sounds = ["ian", "iang"]
+differ = "ian has the e of 'bed' and ends with the tip of the tongue up behind the upper teeth. iang has an open a and ends with the back of the tongue up and the tip down."
+
+[[pair]]
+sounds = ["uan", "uang"]
+differ = "uan ends with the tip of the tongue up behind the upper teeth; uang with the back of the tongue up and the tip down. The a of uang is further back."
+
+[[pair]]
+sounds = ["ian", "an"]
+differ = "ian starts with a brief i and its vowel is the e of 'bed'; an has an open a."
+
+[[pair]]
+sounds = ["i", "in"]
+differ = "i ends open. in ends with the tip of the tongue up behind the upper teeth and the voice in the nose."
+
+[[pair]]
+sounds = ["a", "an"]
+differ = "a ends open. an ends with the tip of the tongue up behind the upper teeth and the voice in the nose."
+
+[[pair]]
+sounds = ["eng", "ong"]
+differ = "eng spreads the lips, ong rounds them."
+
+[[pair]]
+sounds = ["ie", "i"]
+differ = "For i nothing moves. ie starts as i and opens to the e of 'bed'."
+
+[[pair]]
+sounds = ["ie", "ei"]
+differ = "ie opens from i to the e of 'bed'; ei closes from that e towards i."
+
+[[pair]]
+sounds = ["ve", "v"]
+differ = "For ü nothing moves. üe starts as ü and opens to the e of 'bed'."
+
+[[pair]]
+sounds = ["van", "vn"]
+differ = "ün is ü and then n. üan opens from ü to the e of 'bed' before the n."
+
+[[pair]]
+sounds = ["iou", "ou"]
+differ = "iu starts with a brief i before the ou."
+
+[[pair]]
+sounds = ["iou", "u"]
+differ = "For u nothing moves. iu is a brief i, then o closing towards u."
+
+[[pair]]
+sounds = ["ui", "ei"]
+differ = "ui starts with a brief u, lips rounded, before the ei."
+
+[[pair]]
+sounds = ["er", "e"]
+differ = "For e the tongue stays still. For er the tip curls up and back while the vowel is said."
+
+# ---------------------------------------------------------------- tones taken for one another
+[[pair]]
+sounds = ["2", "3"]
+differ = "A second tone starts to rise at once, from the middle of the voice. A third tone goes down first and stays low; a rise, if there is one, comes only at the very end."
+
+[[pair]]
+sounds = ["3", "4"]
+differ = "A fourth tone starts at the top of the voice and falls a long way. A third tone starts low already and has little room left to fall."
+
+[[pair]]
+sounds = ["1", "4"]
+differ = "Both start high. A first tone stays there to the end; a fourth tone drops at once."
+
+[[pair]]
+sounds = ["1", "2"]
+differ = "A first tone starts high and stays level. A second tone starts lower and climbs."
+
+[[pair]]
+sounds = ["2", "4"]
+differ = "A second tone climbs from the middle of the voice to the top. A fourth tone drops from the top to the bottom."
+
+[[pair]]
+sounds = ["1", "3"]
+differ = "A first tone sits at the top of the voice, a third tone at the bottom."
+
+[[pair]]
+sounds = ["5", "1"]
+differ = "A first tone is held high for its full length. The neutral tone is shorter and lighter, and borrows its pitch from the syllable before."
+
+[[pair]]
+sounds = ["5", "2"]
+differ = "A second tone climbs for its full length. The neutral tone is shorter and lighter, and borrows its pitch from the syllable before."
+
+[[pair]]
+sounds = ["5", "3"]
+differ = "A third tone is held low for its full length. The neutral tone is shorter and lighter, and borrows its pitch from the syllable before."
+
+[[pair]]
+sounds = ["5", "4"]
+differ = "A fourth tone falls the whole way from top to bottom. The neutral tone is shorter and lighter, and borrows its pitch from the syllable before."

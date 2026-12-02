@@ -1,0 +1,181 @@
+"""The settings page's form (LessonWindow.render_settings), and the names of the tests that the
+home and done pages switch on and off (LessonWindow._test_toggles)."""
+
+from __future__ import annotations
+
+import re
+from typing import Callable
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QSlider, QVBoxLayout, QWidget
+
+from . import autostart
+from . import theme as t
+from .audio import outputs
+from .microphone import inputs
+from .settings import Settings
+
+VOICES = [
+    ("zf_001", "Female voice 1"),
+    ("zf_002", "Female voice 2"),
+    ("zf_003", "Female voice 3"),
+    ("zm_009", "Male voice 1"),
+    ("zm_010", "Male voice 2"),
+    ("zm_011", "Male voice 3"),
+]
+
+FONTS = [
+    ("Noto Serif CJK SC", "Serif"),
+    ("Noto Sans CJK SC", "Sans serif"),
+]
+
+AUTOPLAY = [
+    ("play_new_words", "New words"),
+    ("play_writing_tests", "Writing tests"),
+    ("play_answers", "Answers to tests"),
+    ("play_sentences", "Sentences and poems"),
+]
+
+TESTED = [
+    ("drawing", "Characters"),  # writing them on the pen display
+    ("test_pinyin", "Pinyin"),
+    ("test_tones", "Tones"),
+    ("test_meaning", "Meaning"),
+    ("speech", "Speech"),  # saying the words into the microphone
+]
+READING = ("test_meaning", "test_pinyin")  # what a reading test asks for: at least one stays on
+
+
+class SettingsForm(QWidget):
+    """Every setting but the tests, changed here and kept by `apply`. `preview(voice, output,
+    volume)` plays a sample with the sound settings as they stand on the form."""
+
+    def __init__(self, settings: Settings, preview: Callable[[str, str, int], None], font_size: float = 11):
+        super().__init__()
+        self.preview = preview
+        self.font_size = font_size
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        grid = self._section(lay, "Lessons", first=True)
+        self.words = t.Stepper(1, 200, settings.words_per_day, font_size)
+        self._row(grid, "Words a day", self.words)
+        self.new = t.Stepper(0, 30, settings.new_per_day, font_size)
+        self._row(grid, "New words per day", self.new)
+        self.sentences = t.Stepper(0, 10, settings.sentences_per_day, font_size)
+        self._row(grid, "Sentences to read per day", self.sentences)
+        self.times = QLineEdit(", ".join(settings.reminder_times))
+        self.times.setObjectName("field")
+        self.times.setFont(t.font(font_size))
+        self.times.setPlaceholderText("19:00, 21:30")
+        self.times.setFixedWidth(220)
+        self._row(grid, "Reminder times", self.times)
+        self.font = self._combo(FONTS, settings.hanzi_font)
+        self._row(grid, "Font", self.font)
+
+        grid = self._section(lay, "Sound")
+        self.voice = self._combo(VOICES, settings.voice)
+        self._row(grid, "Voice", self.voice)
+        self.output = self._combo([("", "System default"), *((n, d) for n, d in outputs())],
+                                  settings.audio_output)
+        self._row(grid, "Output", self.output)
+        self.microphone = self._combo([("", "System default"), *((n, d) for n, d in inputs())],
+                                      settings.microphone)
+        self._row(grid, "Microphone", self.microphone)
+        volume = QHBoxLayout()
+        volume.setSpacing(12)
+        self.volume = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=settings.volume)
+        self.volume.setCursor(Qt.PointingHandCursor)
+        self.volume.setFocusPolicy(Qt.NoFocus)
+        self.volume_label = t.label(f"{settings.volume}%", font_size, wrap=False)
+        self.volume_label.setMinimumWidth(44)
+        self.volume.valueChanged.connect(lambda v: self.volume_label.setText(f"{v}%"))
+        volume.addWidget(self.volume, 1)
+        volume.addWidget(self.volume_label)
+        test = t.toggle("▶  Test sound", False)
+        test.setCheckable(False)
+        test.clicked.connect(self._preview)
+        volume.addWidget(test)
+        self._row(grid, "Volume", volume)
+        self.autoplay = {key: t.toggle(name, getattr(settings, key)) for key, name in AUTOPLAY}
+        self._row(grid, "Play automatically", self._toggles(list(self.autoplay.values())), fill=True)
+
+        grid = self._section(lay, "Start-up")
+        self.login = t.toggle("Start at login", autostart.enabled())
+        self._row(grid, "", self.login)
+
+    # ------------------------------------------------------------ building
+    def _section(self, lay: QVBoxLayout, title: str, first: bool = False) -> QGridLayout:
+        """A heading and the grid of its rows: each setting's name, then what sets it."""
+        if not first:
+            lay.addSpacing(14)
+        lay.addWidget(t.section(title))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(20)
+        grid.setVerticalSpacing(10)
+        grid.setColumnMinimumWidth(0, 200)
+        grid.setColumnStretch(1, 1)
+        lay.addLayout(grid)
+        return grid
+
+    def _row(self, grid: QGridLayout, name: str, what: QWidget | QHBoxLayout, fill: bool = False) -> None:
+        """A setting's name and what sets it, as wide as it needs or (`fill`) as the column."""
+        row = grid.rowCount()
+        lab = t.label(name, self.font_size, t.MUTED, wrap=False)
+        if fill:  # level with the first row of what sets it
+            lab.setContentsMargins(0, 5, 0, 0)
+        grid.addWidget(lab, row, 0, Qt.AlignTop if fill else Qt.AlignVCenter)
+        if isinstance(what, QHBoxLayout):
+            grid.addLayout(what, row, 1)
+        elif fill:
+            grid.addWidget(what, row, 1)
+        else:
+            grid.addWidget(what, row, 1, Qt.AlignLeft | Qt.AlignVCenter)
+
+    def _combo(self, items: list[tuple[str, str]], current: str) -> QComboBox:
+        """A list to pick from, by (value, name); a current value not among them (a sound device
+        not connected now) stays, so that saving keeps it."""
+        box = t.Select()
+        box.setObjectName("field")
+        box.setFont(t.font(self.font_size))
+        box.setCursor(Qt.PointingHandCursor)
+        box.setMinimumWidth(260)
+        for value, name in items:
+            box.addItem(name, value)
+        if current and box.findData(current) < 0:
+            box.addItem(f"{current} (not connected)", current)
+        box.setCurrentIndex(max(0, box.findData(current)))
+        return box
+
+    @staticmethod
+    def _toggles(buttons: list[QWidget]) -> QWidget:
+        """Toggles side by side, onto more rows where the width runs out."""
+        holder = QWidget()
+        flow = t.Flow(8)
+        holder.setLayout(flow)
+        for b in buttons:
+            flow.addWidget(b)
+        return holder
+
+    # ------------------------------------------------------------ use
+    def _preview(self) -> None:
+        self.preview(self.voice.currentData(), self.output.currentData(), self.volume.value())
+
+    def apply(self, s: Settings) -> None:
+        """Put what the form says into the settings `s` (and the autostart entry)."""
+        s.words_per_day = self.words.value()
+        s.new_per_day = self.new.value()
+        s.sentences_per_day = self.sentences.value()
+        s.reminder_times = sorted(
+            hm if len(hm) == 5 else "0" + hm for hm in re.findall(r"\b\d{1,2}:\d{2}\b", self.times.text())
+        )
+        s.hanzi_font = self.font.currentData()
+        s.voice = self.voice.currentData()
+        s.audio_output = self.output.currentData()
+        s.microphone = self.microphone.currentData()
+        s.volume = self.volume.value()
+        for key, b in self.autoplay.items():
+            setattr(s, key, b.isChecked())
+        if self.login.isChecked() != autostart.enabled():
+            autostart.set_enabled(self.login.isChecked())

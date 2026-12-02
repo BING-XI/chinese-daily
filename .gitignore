@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+/venv/
+/.venv/
+/Scratchpad/
+
+# data/ holds your progress, recordings, logs and settings, the downloaded sources, and what is
+# built or generated from them (docs/files.md): none of it is kept here but the icon build scripts.
+/data/*
+!/data/hare-icons/
+/data/hare-icons/**
+!/data/hare-icons/**/
+!/data/hare-icons/**/*.py
+!/data/hare-icons/**/*.sh
+!/data/hare-icons/**/*.jsx
+!/data/hare-icons/**/*.tsv

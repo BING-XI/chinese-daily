@@ -1,0 +1,625 @@
+"""
+Checking a character written from memory against Make Me a Hanzi's stroke medians.
+
+Strokes may come in any order and be drawn either way round: what counts is the shape on the page.
+Each stroke has to pass two tests:
+
+- Shape: the same shape as a printed stroke, whatever its size and position (the discrete Fréchet
+  distance between the two curves, normalised for position and size, and allowing a slight rotation,
+  as in Hanzi Writer's quiz). A flick of the pen at either end is ignored.
+- Place: where it belongs relative to the strokes already written. Handwriting is rarely the size of
+  the printed character, or centred, or in its proportions, so the width, height and position of your
+  writing are fitted from the strokes written so far, with the box itself counting for half a stroke
+  (as if the character filled it). The fit goes with the majority: a stroke out of line with the others
+  counts for less, so that one stray stroke cannot shift where the rest are expected. Once the fit is
+  undone, a new stroke has to lie close to its printed stroke, at about the same angle and of about the
+  same length.
+
+A stroke can look like several printed strokes (the horizontals of 是, say), and the first strokes of a
+character cannot show its size, so each new stroke may change which printed stroke an earlier one is
+taken to be, as long as every stroke still fits.
+
+A stroke that fails, and is part of a turning stroke not yet written, up to or from one of its corners
+(the horizontal of 又's ㇇, written in one go), gets the verdict TURNS (the pen was lifted at the corner)
+if it has that part's shape, angle and length, lies within CORNER_PLACE times PLACE of it, and no other
+stroke not yet written that it looks like lies nearer.
+
+A stroke that fails is checked again with the limits of place, angle and length widened by NEARLY and of
+shape to SHAPE_NEARLY, and against each printed stroke that ends in a hook (亅, 乚, 戈) also without its
+hook. If it passes then, it is taken as nearly right, and the verdict says which check it was out on (No
+hook for a stroke written without one). It counts as written.
+
+Before a test, some strokes of the character can be given (strokes_to_give): they are drawn for you, and
+count as written, so that the rest has to fit with them.
+
+Coordinates are in the 1024-unit character square, with y pointing down. Make Me a Hanzi's y points up,
+from -124 at the bottom to 900 at the top, so screen y = 900 - y.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+
+import numpy as np
+
+Point = tuple[float, float]
+
+SHAPE = 0.55  # normalised Fréchet distance (Hanzi Writer allows 0.4 when tracing)
+RESEMBLANCE = 0.25  # a stroke is only taken as printed strokes within this of the one it looks most like
+ROTATIONS = [math.pi / 16, math.pi / 32, 0, -math.pi / 32, -math.pi / 16]
+FLICK = 0.15  # a hook this share of a stroke's length, made as the pen lands or lifts, may be ignored
+ANGLE = 30  # degrees by which the start-to-end direction may differ, after the fit (45 for dots)
+PLACE = 100  # mean distance from the printed stroke, in 1024ths of the character, after the fit
+SETTLE = 1.25  # a relabelled earlier stroke may lie this much further from its new printed stroke
+PRIOR = 0.5  # the box's weight in the fit, in strokes: the character is expected to fill it
+LENGTH = (0.5, 2.0)  # drawn ÷ printed length, after the fit (with 40 units' grace for dots)
+SCALE = (0.5, 1.25)  # the size of your writing relative to the printed character
+ASPECT = 1.4  # how much narrower or wider than printed your writing may be (width ÷ height)
+SPILL = 100  # how far the fitted character may stick out of the box
+TAP = 12  # strokes shorter than this are taken as the pen touching down by accident
+NEARLY = 1.25  # a stroke within this many times the limits of place, angle and length is nearly right
+# (1.5 until 2026-11-30, when he found the checker too generous)
+SHAPE_NEARLY = 0.585  # the shape distance a nearly right stroke may have (0.62 until 2026-11-30)
+HOOK = 0.3  # a hook is at most this share of its stroke
+HOOK_TURN = 60  # degrees by which a stroke turns into its hook
+CORNER = 60  # degrees by which a turning stroke (𠃍, ㇇, く) turns at a corner
+CORNER_PLACE = 2.5  # times PLACE that a stroke stopped at a corner may lie from that part of it
+CORNER_LEG = 80  # the shortest part of a stroke on either side of a corner (a kink in a dot is none)
+TURNS = "This stroke turns a corner, so the pen must stay down as you round it"
+POINTS = 16  # points compared along each stroke
+BEAM = 24  # assignments kept while relabelling
+GIVE_SHARE = 1 / 3  # the share of a character's strokes drawn for you before a writing test
+
+@dataclass
+class Character:
+    ch: str
+    outlines: list[str]  # one SVG path per stroke, in Make Me a Hanzi's coordinates (y up)
+    medians: list[list[Point]]  # one centre line per stroke, screen coordinates (y down)
+    components: list[str] = field(default_factory=list)  # the top-level parts (亻 and 也 for 他)
+    parts: list[int | None] = field(default_factory=list)  # each stroke's part, if known
+
+    @classmethod
+    def from_data(cls, ch: str, outlines: list[str], medians: list[list[list[float]]],
+                  parts: dict | None = None) -> "Character":
+        parts = parts or {}
+        return cls(ch, outlines, [[(x, 900 - y) for x, y in m] for m in medians],
+                   parts.get("components", []), parts.get("parts", []))
+
+
+def strokes_to_give(char: Character) -> set[int]:
+    """The strokes to draw for you before a writing test: GIVE_SHARE of them, rounded down, at
+    random each time, so that what is left to write changes."""
+    n = len(char.medians)
+    return set(random.sample(range(n), int(n * GIVE_SHARE)))
+
+
+def part_strokes(char: Character, part: int | None) -> set[int]:
+    """The strokes of one of the character's top-level parts (none for None); for a part Make Me
+    a Hanzi leaves unnamed (？), the strokes it gives to no part."""
+    if part is None:
+        return set()
+    if char.components[part] == "？":
+        return {k for k, p in enumerate(char.parts) if p is None}
+    return {k for k, p in enumerate(char.parts) if p == part}
+
+
+Frame = tuple[float, float, float, float]  # x scale, y scale, x offset, y offset: writing = scale × printed + offset
+IDENTITY: Frame = (1.0, 1.0, 0.0, 0.0)
+
+
+@dataclass
+class Verdict:
+    ok: bool
+    stroke: int | None = None  # the printed stroke it was taken to be
+    reason: str = ""  # why it failed: Wrong shape, Wrong place, Wrong angle, Too short, Too long, Already written, TURNS
+    nearly: str = ""  # for a stroke taken as nearly right, what was out: Wrong place, Wrong shape …
+    tap: bool = False  # too short to count at all
+
+
+# ---------------------------------------------------------------- geometry
+def _dist(a: Point, b: Point) -> float:
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def _length(points: list[Point]) -> float:
+    return sum(_dist(a, b) for a, b in zip(points, points[1:]))
+
+
+def _strip_duplicates(points: list[Point]) -> list[Point]:
+    out: list[Point] = []
+    for p in points:
+        if not out or p != out[-1]:
+            out.append(p)
+    return out
+
+
+def _resample(points: list[Point], n: int = 30) -> list[Point]:
+    """n points spaced evenly along the curve."""
+    total = _length(points)
+    if total == 0:
+        return [points[0]] * n
+    step = total / (n - 1)
+    out = [points[0]]
+    walked, i, here = 0.0, 0, points[0]
+    target = step
+    while len(out) < n - 1 and i < len(points) - 1:
+        nxt = points[i + 1]
+        seg = _dist(here, nxt)
+        if walked + seg >= target:
+            t = (target - walked) / seg if seg else 0
+            here = (here[0] + (nxt[0] - here[0]) * t, here[1] + (nxt[1] - here[1]) * t)
+            walked = target
+            out.append(here)
+            target += step
+        else:
+            walked += seg
+            here = nxt
+            i += 1
+    out.append(points[-1])
+    return out
+
+
+def _subdivide(points: list[Point], max_len: float = 0.05) -> list[Point]:
+    out = [points[0]]
+    for a, b in zip(points, points[1:]):
+        pieces = max(1, math.ceil(_dist(a, b) / max_len))
+        for k in range(1, pieces + 1):
+            out.append((a[0] + (b[0] - a[0]) * k / pieces, a[1] + (b[1] - a[1]) * k / pieces))
+    return out
+
+
+def _normalise(points: list[Point]) -> list[Point]:
+    """Resampled, centred on its mean, and scaled so its ends lie about 1 from the centre."""
+    curve = _resample(points)
+    mx = sum(p[0] for p in curve) / len(curve)
+    my = sum(p[1] for p in curve) / len(curve)
+    curve = [(x - mx, y - my) for x, y in curve]
+    scale = math.sqrt(((curve[0][0] ** 2 + curve[0][1] ** 2) + (curve[-1][0] ** 2 + curve[-1][1] ** 2)) / 2)
+    if scale == 0:
+        scale = 1
+    return _subdivide([(x / scale, y / scale) for x, y in curve])
+
+
+def _rotate(points: list[Point], theta: float) -> list[Point]:
+    c, s = math.cos(theta), math.sin(theta)
+    return [(x * c - y * s, x * s + y * c) for x, y in points]
+
+
+def _frechet(a: list[Point], b: list[Point]) -> float:
+    """Discrete Fréchet distance."""
+    prev = [0.0] * len(b)
+    for i, p in enumerate(a):
+        cur = [0.0] * len(b)
+        for j, q in enumerate(b):
+            d = _dist(p, q)
+            if i == 0 and j == 0:
+                cur[j] = d
+            elif i == 0:
+                cur[j] = max(cur[j - 1], d)
+            elif j == 0:
+                cur[j] = max(prev[0], d)
+            else:
+                cur[j] = max(min(prev[j], prev[j - 1], cur[j - 1]), d)
+        prev = cur
+    return prev[-1]
+
+
+def shape_distance(points: list[Point], median: list[Point]) -> float:
+    """How different the two curves are in shape alone (0 = the same; Fréchet, normalised)."""
+    a, b = _normalise(points), _normalise(median)
+    return min(_frechet(a, _rotate(b, theta)) for theta in ROTATIONS)
+
+
+def _angle(u, v) -> float:
+    nu, nv = math.hypot(*u), math.hypot(*v)
+    if not nu or not nv:
+        return 180.0
+    return math.degrees(math.acos(max(-1.0, min(1.0, (u[0] * v[0] + u[1] * v[1]) / (nu * nv)))))
+
+
+def _cut(points: list[Point], at: float) -> tuple[list[Point], list[Point]]:
+    """The curve split where `at` of its length has been walked."""
+    target, walked = at * _length(points), 0.0
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        seg = _dist(a, b)
+        if walked + seg >= target and seg:
+            t = (target - walked) / seg
+            mid = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            return points[: i + 1] + [mid], [mid] + points[i + 1 :]
+        walked += seg
+    return points, points[-1:]
+
+
+def without_flicks(points: list[Point]) -> list[list[Point]]:
+    """The stroke as drawn, and without a sharp hook at either end that is at most FLICK of its
+    length (the pen skidding as it lands or lifts)."""
+    head, rest = _cut(points, FLICK)
+    body, tail = _cut(points, 1 - FLICK)
+    at_start = _angle(_sub(head[-1], head[0]), _sub(_cut(rest, 0.3)[0][-1], rest[0])) > 60
+    at_end = _angle(_sub(tail[-1], tail[0]), _sub(body[-1], _cut(body, 0.7)[1][0])) > 60
+    variants = [points]
+    if at_start:
+        variants.append(rest)
+    if at_end:
+        variants.append(body)
+    if at_start and at_end:
+        variants.append(_cut(rest, (1 - 2 * FLICK) / (1 - FLICK))[0])
+    return variants
+
+
+def without_hook(median: list[Point]) -> list[Point] | None:
+    """The printed stroke without the hook at its end (亅, 乚, 戈, 心), or None if it has none: the
+    stroke up to its last turn of more than HOOK_TURN degrees that leaves between 7.5% and HOOK
+    of it, if what is left goes back up (rising by more than a fifth of its run). A hook going
+    down (冖's) is left alone, since in Make Me a Hanzi the end of 口's 𠃍 slants the same way."""
+    pts = _resample(median, 41)
+    for i in range(37, math.ceil(40 * (1 - HOOK)) - 1, -1):
+        dx, dy = _sub(pts[-1], pts[i])
+        if -dy > 0.2 * abs(dx) and _angle(_sub(pts[i], pts[i - 8]), (dx, dy)) > HOOK_TURN:
+            return pts[: i + 1]
+    return None
+
+
+def legs(median: list[Point]) -> list[list[Point]]:
+    """What a pen lifted at a corner of a printed turning stroke would leave: the stroke up to
+    each of its corners, then from each of them to its end. A corner is where it turns by more
+    than CORNER degrees with at least a fifth of it, and CORNER_LEG, before and a quarter (and
+    CORNER_LEG) after; a hook at its end (without_hook) is not one."""
+    pts = _resample(without_hook(median) or median, 41)
+    turns = [(_angle(_sub(pts[i], pts[i - 4]), _sub(pts[i + 4], pts[i])), i) for i in range(8, 31)]
+    corners: list[int] = []
+    for a, i in turns:
+        if (a > CORNER and all(a >= b for b, j in turns if abs(j - i) <= 4) and (not corners or i - corners[-1] > 4)
+                and min(_length(pts[: i + 1]), _length(pts[i:])) >= CORNER_LEG):
+            corners.append(i)
+    return [pts[: i + 1] for i in corners] + [pts[i:] for i in corners]
+
+
+def _sub(a: Point, b: Point) -> Point:
+    return a[0] - b[0], a[1] - b[1]
+
+
+def smooth(points: list[Point], n: int = 24) -> list[Point]:
+    """n points along the stroke, each averaged with its neighbours (the ends kept), so that the
+    jitter of the pen doesn't add length or change the shape."""
+    pts = _resample(points, n)
+    return [pts[0]] + [
+        ((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3) for a, b, c in zip(pts, pts[1:], pts[2:])
+    ] + [pts[-1]]
+
+
+# ---------------------------------------------------------------- fitting
+def fit_frame(drawn: np.ndarray, printed: np.ndarray, weights: np.ndarray | None = None) -> Frame:
+    """The scale and offset, per axis, that best map the printed points onto the drawn ones
+    (weighted least squares; arrays of shape (n, 2) with matching rows). Width and height may be
+    scaled differently, by up to ASPECT, unless the printed points barely spread along an axis."""
+    w = np.ones(len(drawn)) if weights is None else weights
+    total = float(w.sum())
+    pm = (w[:, None] * printed).sum(0) / total
+    um = (w[:, None] * drawn).sum(0) / total
+    pc, uc = printed - pm, drawn - um
+    var = float((w[:, None] * pc**2).sum())
+    s = float((w[:, None] * pc * uc).sum()) / var if var > 0 else 1.0
+    s = min(SCALE[1], max(SCALE[0], s))
+    r = math.sqrt(ASPECT)
+    scales = []
+    for axis in (0, 1):
+        v = float((w * pc[:, axis] ** 2).sum())
+        a = float((w * pc[:, axis] * uc[:, axis]).sum()) / v if v > total * 60**2 else s
+        scales.append(min(SCALE[1], max(SCALE[0], min(s * r, max(s / r, a)))))
+    sx, sy = scales
+    return sx, sy, float(um[0] - sx * pm[0]), float(um[1] - sy * pm[1])
+
+
+def undo_frame(points: np.ndarray, frame: Frame) -> np.ndarray:
+    sx, sy, dx, dy = frame
+    return (points - (dx, dy)) / (sx, sy)
+
+
+# ---------------------------------------------------------------- writing
+@dataclass
+class _Stroke:
+    points: np.ndarray  # POINTS evenly spaced points along the stroke as drawn
+    fits: dict[int, tuple[np.ndarray, float, float]]  # printed strokes of the same shape: the points
+    # and length of the stroke (turned round, or without a flick, if that is what matches) and
+    # its shape distance
+    hookless: set[int] = field(default_factory=set)  # printed strokes it is like only without their hook
+
+
+@dataclass
+class Writing:
+    """A character being written from memory: add() each stroke as the pen lifts."""
+
+    char: Character
+    strokes: list[_Stroke] = field(default_factory=list)  # accepted, in the order written
+    labels: list[int] = field(default_factory=list)  # the printed stroke each one is taken to be
+    frame: Frame = IDENTITY  # where the printed character sits in your writing
+    given: frozenset[int] = frozenset()  # printed strokes drawn for you, which count as written
+    near: list[bool] = field(default_factory=list)  # whether each stroke was taken as only nearly right
+    placed: list[bool] = field(default_factory=list)  # whether each was taken for lying where the box has it (_in_place)
+
+    def __post_init__(self):
+        self._printed = np.array([_resample(m, POINTS) for m in self.char.medians], dtype=float)
+        self._box = self._printed.reshape(-1, 2)  # the character as if it filled the box
+        self._lengths = [_length(m) for m in self.char.medians]
+        self._hookless = {k: h for k, m in enumerate(self.char.medians) if (h := without_hook(m))}
+        self._hookless_printed = {k: (np.array(_resample(h, POINTS), dtype=float), _length(h))
+                                  for k, h in self._hookless.items()}
+        corners = np.array([p for m in self.char.medians for p in m], dtype=float)
+        self._extent = (corners.min(0), corners.max(0))
+        self._legs = {k: [np.array(_resample(leg, POINTS), dtype=float) for leg in found]
+                      for k, m in enumerate(self.char.medians) if (found := legs(m))}
+        for k in sorted(self.given):  # written exactly as printed, and never taken as another stroke
+            self.strokes.append(_Stroke(self._printed[k], {k: (self._printed[k], self._lengths[k], 0.0)}))
+            self.labels.append(k)
+            self.near.append(False)
+            self.placed.append(False)
+
+    @property
+    def done(self) -> set[int]:
+        return set(self.labels)
+
+    @property
+    def complete(self) -> bool:
+        return len(self.labels) == len(self.char.medians)
+
+    @property
+    def nearly_right(self) -> int:
+        """How many strokes were taken as only nearly right."""
+        return sum(self.near)
+
+    def closeness(self) -> list[float]:
+        """For each stroke, in the order written, the largest share of one of its limits that it
+        uses with the whole character fitted (or with the box as the frame, if that is closer, for
+        a stroke taken for where it lies in the box): shape (SHAPE), place (PLACE), angle (ANGLE) or
+        length (LENGTH). 1 is at a limit; a nearly
+        right stroke goes up to NEARLY, and place can go further once later strokes have moved the
+        fit. A stroke written without its hook is at least halfway from 1 to NEARLY, and a stroke
+        drawn for you is 0."""
+        if not self.strokes:
+            return []
+        drawn = [s.fits[k][0] for s, k in zip(self.strokes, self.labels)]
+        targets = [self._target(s, k) for s, k in zip(self.strokes, self.labels)]
+        frame, misplaced = self._fit(drawn, [m for m, _ in targets])
+        out = []
+        for i, (s, k) in enumerate(zip(self.strokes, self.labels)):
+            if k in self.given:
+                out.append(0.0)
+                continue
+            used = self._used(s, k, frame, misplaced[i])
+            if self.placed[i]:
+                used = min(used, self._used_in_box(s, k))
+            x = max(s.fits[k][2] / SHAPE, used)
+            out.append(max(x, (1 + NEARLY) / 2) if k in s.hookless else x)
+        return out
+
+    def _used(self, stroke: _Stroke, k: int, frame: Frame, misplaced: float) -> float:
+        """The largest share of its limit of place, angle or length that the stroke uses as
+        printed stroke k, with the printed character at `frame` in your writing and the stroke
+        `misplaced` from it once that frame is undone. 1 is at a limit."""
+        m, length = self._target(stroke, k)
+        ratio = (stroke.fits[k][1] / math.sqrt(frame[0] * frame[1]) + 40) / (length + 40)
+        stretch = (1 - ratio) / (1 - LENGTH[0]) if ratio < 1 else (ratio - 1) / (LENGTH[1] - 1)
+        u = undo_frame(stroke.fits[k][0], frame)
+        turn = _angle(u[-1] - u[0], m[-1] - m[0]) / (ANGLE if math.dist(m[0], m[-1]) > 150 else 45)
+        return max(misplaced / PLACE, turn, stretch)
+
+    def _used_in_box(self, stroke: _Stroke, k: int) -> float:
+        """_used, with the box as the frame: the printed character where the pad draws it."""
+        gap = float(np.linalg.norm(stroke.fits[k][0] - self._target(stroke, k)[0], axis=1).mean())
+        return self._used(stroke, k, IDENTITY, gap)
+
+    def _in_place(self, stroke: _Stroke) -> tuple[list[int], Frame] | None:
+        """The labels and frame with the stroke taken as a printed stroke of its shape not yet
+        written that it lies on in the box itself, within the limits of place, angle and length;
+        None if there is none. The pad draws hints and right strokes where they are in the box, so
+        a stroke written there is right even when the strokes before it have made the fit of your
+        writing go wrong (着 begun with its third horizontal, taken for one inside 目). Tried only
+        for a stroke that is not even nearly right against the fit."""
+        fits = {k: used for k in stroke.fits.keys() - self.done if (used := self._used_in_box(stroke, k)) <= 1}
+        if not fits:
+            return None
+        strokes, labels = self.strokes + [stroke], self.labels + [min(fits, key=fits.get)]
+        frame, _ = self._fit([s.fits[k][0] for s, k in zip(strokes, labels)],
+                             [self._target(s, k)[0] for s, k in zip(strokes, labels)])
+        return labels, frame
+
+    def add(self, points: list[Point]) -> Verdict:
+        pts = _strip_duplicates(points)
+        if len(pts) < 2 or _length(pts) < TAP:
+            return Verdict(False, tap=True)
+        pts = smooth(pts)
+        stroke = self._stroke(pts)
+        found, nearly, placed = self._assign(stroke), "", False
+        if not found:  # nearly right: the printed stroke it looks most like, within NEARLY times the limits
+            loose = self._stroke(pts, SHAPE_NEARLY)
+            candidates = loose.fits.keys() - self.done
+            if candidates:
+                k = min(candidates, key=lambda k: loose.fits[k][2])
+                checked = self._check(self.strokes + [loose], self.labels + [k], loose=NEARLY)
+                if checked:
+                    found = checked[1], checked[2]
+                    stroke, nearly = loose, self._what_was_out(loose, found[0])
+        if not found:
+            found = self._in_place(stroke)
+            placed = bool(found)
+        if found:
+            self.labels, self.frame = found
+            self.strokes.append(stroke)
+            self.near.append(bool(nearly))
+            self.placed.append(placed)
+            return Verdict(True, self.labels[-1], nearly=nearly)
+        return Verdict(False, reason=self._why(pts, stroke))
+
+    def _what_was_out(self, stroke: _Stroke, labels: list[int]) -> str:
+        """For a stroke taken as nearly right, the check it would have failed."""
+        if labels[-1] in stroke.hookless:
+            return "No hook"
+        if stroke.fits[labels[-1]][2] > SHAPE:
+            return "Wrong shape"
+        fault = self._fault(self.strokes + [stroke], labels)[0]
+        return {"short": "Too short", "long": "Too long", "angle": "Wrong angle", "place": "Wrong place",
+                "spill": "Wrong place"}.get(fault, "")
+
+    # The new stroke keeps every earlier label if it can; otherwise earlier strokes are
+    # relabelled (a beam search over assignments in the order written).
+    def _assign(self, new: _Stroke, loose: float = 1.0) -> tuple[list[int], Frame] | None:
+        best = None
+        for k in new.fits.keys() - self.done:
+            found = self._check(self.strokes + [new], self.labels + [k], loose=loose)
+            if found and (best is None or found[0] < best[0]):
+                best = found
+        if best is None and self.strokes:
+            best = self._relabel(self.strokes + [new], loose)
+        if best is None:
+            return None
+        _, labels, frame = best
+        return labels, frame
+
+    def _relabel(self, strokes: list[_Stroke], loose: float = 1.0):
+        beam: list[tuple[float, list[int]]] = [(0.0, [])]
+        for i, s in enumerate(strokes):
+            grown = []
+            for _, labels in beam:
+                for k in s.fits:
+                    if k in labels:
+                        continue
+                    found = self._check(strokes[: i + 1], labels + [k], final=i == len(strokes) - 1, loose=loose)
+                    if found:
+                        grown.append((found[0], labels + [k]))
+            if not grown:
+                return None
+            grown.sort(key=lambda g: g[0])
+            beam = grown[:BEAM]
+        labels = beam[0][1]
+        return self._check(strokes, labels, loose=loose)
+
+    def _check(self, strokes: list[_Stroke], labels: list[int], final: bool = True, loose: float = 1.0):
+        """(cost, labels, frame) if the strokes can be taken as these printed strokes, else None;
+        `loose` widens the limits (NEARLY for a nearly right stroke)."""
+        fault, cost, frame = self._fault(strokes, labels, final, loose)
+        return None if fault else (cost, labels, frame)
+
+    def _target(self, stroke: _Stroke, k: int) -> tuple[np.ndarray, float]:
+        """The points and length of printed stroke k as the stroke is checked against it: without
+        its hook if the stroke has none."""
+        if k in stroke.hookless:
+            return self._hookless_printed[k]
+        return self._printed[k], self._lengths[k]
+
+    def _fit(self, drawn: list[np.ndarray], targets: list[np.ndarray]) -> tuple[Frame, np.ndarray]:
+        """The frame of your writing, and how far each stroke lies from the printed stroke it is
+        taken as (`targets`) once it is undone. Strokes (and the box) that lie further than PLACE
+        count for less, so the fit settles on what most of the strokes agree on."""
+        n = len(targets)
+        points = np.concatenate(drawn + [self._box])
+        printed = np.concatenate(targets + [self._box])
+        stroke_weights, box_weight = np.ones(n), PRIOR
+        for _ in range(5):
+            weights = np.concatenate(
+                [np.repeat(stroke_weights, POINTS), np.full(len(self._box), box_weight / len(self.char.medians))]
+            )
+            frame = fit_frame(points, printed, weights)
+            undone = undo_frame(points, frame)
+            gaps = np.linalg.norm(undone - printed, axis=1)
+            misplaced = gaps[: n * POINTS].reshape(n, POINTS).mean(1)
+            box_gap = float(gaps[n * POINTS :].mean())
+            stroke_weights = np.minimum(1.0, (PLACE / np.maximum(misplaced, 1e-9)) ** 2)
+            box_weight = PRIOR * min(1.0, (PLACE / max(box_gap, 1e-9)) ** 2)
+        return frame, misplaced
+
+    def _fault(self, strokes: list[_Stroke], labels: list[int], final: bool = True, loose: float = 1.0):
+        """What is wrong with taking the strokes as these printed strokes: "spill", "short",
+        "long", "angle", "place" or "". Judged are the new stroke (the last, when `final`),
+        held to PLACE, and any earlier stroke given a different label, held to PLACE × SETTLE;
+        the rest were accepted already. The cost is the mean misplacement, capped per stroke."""
+        drawn = [s.fits[k][0] for s, k in zip(strokes, labels)]
+        targets = [self._target(s, k) for s, k in zip(strokes, labels)]
+        frame, misplaced = self._fit(drawn, [t[0] for t in targets])
+        sx, sy, dx, dy = frame
+        low, high = self._extent
+        if min(sx * low[0] + dx, sy * low[1] + dy) < -SPILL or max(sx * high[0] + dx, sy * high[1] + dy) > 1024 + SPILL:
+            return "spill", 0.0, frame
+        judged = {i: PLACE * SETTLE * loose for i, k in enumerate(labels[: len(self.labels)]) if k != self.labels[i]}
+        if final:
+            judged[len(labels) - 1] = PLACE * loose
+        scale = math.sqrt(sx * sy)
+        for i, limit in judged.items():
+            s, k = strokes[i], labels[i]
+            m, length = targets[i]
+            ratio = (s.fits[k][1] / scale + 40) / (length + 40)
+            if ratio < LENGTH[0] / loose:
+                return "short", 0.0, frame
+            if ratio > LENGTH[1] * loose:
+                return "long", 0.0, frame
+            u = undo_frame(drawn[i], frame)
+            if _angle(u[-1] - u[0], m[-1] - m[0]) > (ANGLE if math.dist(m[0], m[-1]) > 150 else 45) * loose:
+                return "angle", 0.0, frame
+            if misplaced[i] > limit:
+                return "place", 0.0, frame
+        return "", float(np.minimum(misplaced, 2 * PLACE).mean()), frame
+
+    def _stroke(self, pts: list[Point], shape: float = SHAPE) -> _Stroke:
+        """The drawn stroke, with the printed strokes it may be: those within `shape` of it. With
+        a shape limit beyond SHAPE (a nearly right stroke), a printed stroke ending in a hook is
+        also compared without its hook."""
+        variants = without_flicks(pts)
+        variants += [v[::-1] for v in variants]  # either way round
+
+        def closest(median):
+            return min((shape_distance(v, median), i) for i, v in enumerate(variants))
+
+        shapes = [closest(median) for median in self.char.medians]
+        hookless = set()
+        if shape > SHAPE:
+            for k, h in self._hookless.items():  # only if the whole stroke is too far off
+                if shapes[k][0] > shape and (without := closest(h)) < shapes[k]:
+                    shapes[k] = without
+                    hookless.add(k)
+        limit = min(shape, min(shapes)[0] + RESEMBLANCE)
+        fits = {
+            k: (np.array(_resample(variants[v], POINTS), dtype=float), _length(variants[v]), d)
+            for k, (d, v) in enumerate(shapes)
+            if d <= limit
+        }
+        return _Stroke(np.array(_resample(pts, POINTS), dtype=float), fits, hookless & fits.keys())
+
+    def _stopped_at_corner(self, stroke: _Stroke) -> bool:
+        """Whether the stroke is a turning stroke not yet written, up to one of its corners, near
+        where that part of it goes, and nearer to it than to any other stroke not yet written
+        that it looks like."""
+        undone = undo_frame(stroke.points, self.frame)
+
+        def gap(printed: np.ndarray) -> float:
+            return float(min(np.linalg.norm(u - printed, axis=1).mean() for u in (undone, undone[::-1])))
+
+        def like(leg: np.ndarray) -> bool:
+            u = min((undone, undone[::-1]), key=lambda u: np.linalg.norm(u - leg, axis=1).mean())
+            ratio = (_length(u) + 40) / (_length(leg) + 40)
+            return (shape_distance([tuple(p) for p in u], [tuple(p) for p in leg]) <= SHAPE
+                    and _angle(u[-1] - u[0], leg[-1] - leg[0]) <= (ANGLE if math.dist(leg[0], leg[-1]) > 150 else 45)
+                    and LENGTH[0] <= ratio <= LENGTH[1])
+
+        legs_gap = min((gap(leg) for k, found in self._legs.items() if k not in self.done for leg in found
+                        if like(leg)), default=math.inf)
+        others = min((gap(self._printed[k]) for k in stroke.fits.keys() - self.done), default=math.inf)
+        return legs_gap <= PLACE * CORNER_PLACE and legs_gap < others
+
+    def _why(self, pts: list[Point], stroke: _Stroke) -> str:
+        if self.strokes:  # the same as a stroke already written, in the same place
+            undone = undo_frame(stroke.points, self.frame)
+            for k in self.done:
+                gap = min(np.linalg.norm(u - self._printed[k], axis=1).mean() for u in (undone, undone[::-1]))
+                if gap <= PLACE:
+                    return "Already written"
+        if self._stopped_at_corner(stroke):
+            return TURNS
+        candidates = stroke.fits.keys() - self.done
+        if not candidates:
+            return "Wrong shape"
+        # The fault with the printed stroke it looks most like.
+        k = min(candidates, key=lambda k: stroke.fits[k][2])
+        fault = self._fault(self.strokes + [stroke], self.labels + [k])[0]
+        return {"short": "Too short", "long": "Too long", "angle": "Wrong angle"}.get(fault, "Wrong place")

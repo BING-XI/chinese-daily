@@ -1,0 +1,829 @@
+# Groups of words whose English meanings overlap, for the similar-words pages and tests
+# (chinese_daily/session.py); written for this project.
+#
+# A group is taught once two of its words are learned, in the order of this file, at most
+# NEW_SIMILAR new groups a day (chinese_daily/store.py). `shared` names what the words share.
+# `words` lists each word as [id, characters, use], the use saying what the word is for, as
+# against the others. Each example is [characters, pinyin, English]: a sentence that only one
+# word of the group fits, or only words listed together because they mean the same
+# ([看到|看见]), with the gap in brackets in both the characters and the pinyin. A word's first
+# example is shown on the group's page; the tests use them all. tests/test_similar.py checks
+# that the ids, characters and pinyin agree with the course.
+
+[[group]]
+id = "come-go-arrive"
+shared = "to come, to go, to arrive"
+words = [
+    ["L1-0064", "到", "Arrival, or reaching: you get to a place, a time or a point. It says nothing of the way you came, only that you got there."],
+    ["L1-0205", "来", "Coming: to move towards the speaker, or towards the place the conversation is set in."],
+    ["L1-0302", "去", "Going: to move away from the speaker, to somewhere else."],
+]
+examples = [
+    ["我们几点[到]北京？", "Wǒmen jǐ diǎn [dào] Běijīng?", "What time do we get to Beijing?"],
+    ["他[到]家了。", "Tā [dào] jiā le.", "He's got home."],
+    ["我从一点[到]三点工作。", "Wǒ cóng yī diǎn [dào] sān diǎn gōngzuò.", "I work from one until three o'clock."],
+    ["你明天[来]我家吗？", "Nǐ míngtiān [lái] wǒ jiā ma?", "Are you coming to my place tomorrow?"],
+    ["[来]，我们一起吃饭吧。", "[Lái], wǒmen yīqǐ chīfàn ba.", "Come on, let's eat together."],
+    ["我是从中国[来]的。", "Wǒ shì cóng Zhōngguó [lái] de.", "I come from China."],
+    ["我明天[去]北京。", "Wǒ míngtiān [qù] Běijīng.", "I'm going to Beijing tomorrow."],
+    ["你[去]哪儿？", "Nǐ [qù] nǎr?", "Where are you going?"],
+    ["我们[去]看电影吧。", "Wǒmen [qù] kàn diànyǐng ba.", "Let's go and see a film."],
+]
+
+[[group]]
+id = "be"
+shared = "to be, there is"
+words = [
+    ["L1-0337", "是", "It joins two things that are the same: it tells you who or what someone or something is (我是学生: I am a student)."],
+    ["L1-0455", "在", "It says where someone or something is: to be at, in or on a place (他在家: he is at home)."],
+    ["L1-0441", "有", "To have, and also 'there is': that something exists, or exists somewhere (桌子上有书: there is a book on the table)."],
+]
+examples = [
+    ["他[是]我哥哥。", "Tā [shì] wǒ gēge.", "He's my older brother."],
+    ["这[是]什么？", "Zhè [shì] shénme?", "What's this?"],
+    ["我[是]中国人。", "Wǒ [shì] Zhōngguó rén.", "I'm Chinese."],
+    ["我[在]家。", "Wǒ [zài] jiā.", "I'm at home."],
+    ["你的书[在]桌子上。", "Nǐ de shū [zài] zhuōzi shang.", "Your book is on the table."],
+    ["王老师[在]吗？", "Wáng lǎoshī [zài] ma?", "Is Mr Wang in?"],
+    ["我[有]一个妹妹。", "Wǒ [yǒu] yī gè mèimei.", "I have a younger sister."],
+    ["这儿[有]人吗？", "Zhèr [yǒu] rén ma?", "Is there anyone here?"],
+    ["我没[有]钱。", "Wǒ méi [yǒu] qián.", "I haven't got any money."],
+]
+
+[[group]]
+id = "and"
+shared = "and, also"
+words = [
+    ["L1-0145", "和", "It joins two nouns or pronouns, as 'and' or 'with' (我和你: you and I). It will not join two verbs or two sentences."],
+    ["L1-0425", "也", "'Also' or 'too', coming before the verb: what is true of one person or thing is true of another as well (他去，我也去: he is going, and so am I)."],
+]
+examples = [
+    ["我[和]他是朋友。", "Wǒ [hé] tā shì péngyou.", "He and I are friends."],
+    ["我要茶[和]水。", "Wǒ yào chá [hé] shuǐ.", "I'd like tea and water."],
+    ["你[和]谁一起去？", "Nǐ [hé] shéi yīqǐ qù?", "Who are you going with?"],
+    ["他是学生，我[也]是。", "Tā shì xuéshēng, wǒ [yě] shì.", "He's a student, and so am I."],
+    ["他喜欢喝茶，我[也]喜欢。", "Tā xǐhuan hē chá, wǒ [yě] xǐhuan.", "He likes tea, and so do I."],
+    ["我饿了，[也]累了。", "Wǒ è le, [yě] lèi le.", "I'm hungry, and tired too."],
+]
+
+[[group]]
+id = "good-right"
+shared = "good, right"
+words = [
+    ["L1-0138", "好", "Good, or well. Alone it means 'all right', agreeing to do something (好，我们走吧: all right, let us go)."],
+    ["L1-0092", "对", "Right, or correct. Alone it means 'yes, that is right', agreeing that something is true."],
+]
+examples = [
+    ["[好]，我们明天去。", "[Hǎo], wǒmen míngtiān qù.", "OK, we'll go tomorrow."],
+    ["他是一个[好]人。", "Tā shì yī gè [hǎo] rén.", "He's a good person."],
+    ["我身体很[好]。", "Wǒ shēntǐ hěn [hǎo].", "I'm in good health."],
+    ["你说得很[对]。", "Nǐ shuō de hěn [duì].", "You're quite right."],
+    ["这个字写得不[对]。", "Zhège zì xiě de bù [duì].", "This character isn't written correctly."],
+    ["你是学生吧？——[对]。", "Nǐ shì xuéshēng ba? — [Duì].", "You're a student, aren't you? — That's right."],
+]
+
+[[group]]
+id = "also-still"
+shared = "also, still"
+words = [
+    ["L1-0425", "也", "'Also' or 'too': a second person or thing shares in what has just been said (他去，我也去: he is going, and I am too)."],
+    ["L1-0132", "还", "'Still' (他还在睡觉: he is still asleep), and 'as well' or 'in addition': one more thing on top of what has been said (我还要一杯: I should like another cup)."],
+]
+examples = [
+    ["你去，我[也]去。", "Nǐ qù, wǒ [yě] qù.", "If you go, I'll go too."],
+    ["我[也]不知道。", "Wǒ [yě] bù zhīdào.", "I don't know either."],
+    ["你[也]是老师吗？", "Nǐ [yě] shì lǎoshī ma?", "Are you a teacher too?"],
+    ["他[还]在睡觉。", "Tā [hái] zài shuìjiào.", "He's still asleep."],
+    ["你[还]没吃饭吗？", "Nǐ [hái] méi chīfàn ma?", "Haven't you eaten yet?"],
+    ["我[还]要一杯茶。", "Wǒ [hái] yào yī bēi chá.", "I'd like another cup of tea."],
+]
+
+[[group]]
+id = "want"
+shared = "to want"
+words = [
+    ["L1-0423", "要", "It asks for something firmly, or states a want (我要这个: I will have this one). It is 'will' and 'must' as well."],
+    ["L1-0400", "想", "To want gently: 'should like' (我想去: I should like to go). It is used for thinking too, and for missing someone."],
+]
+examples = [
+    ["我[要]一杯茶。", "Wǒ [yào] yī bēi chá.", "I'll have a cup of tea."],
+    ["你[要]几个？", "Nǐ [yào] jǐ gè?", "How many do you want?"],
+    ["我明天[要]上班。", "Wǒ míngtiān [yào] shàngbān.", "I have to go to work tomorrow."],
+    ["我很[想]你。", "Wǒ hěn [xiǎng] nǐ.", "I miss you very much."],
+    ["我[想]去中国看看。", "Wǒ [xiǎng] qù Zhōngguó kànkan.", "I'd like to visit China some day."],
+    ["我[想]一想。", "Wǒ [xiǎng] yī xiǎng.", "Let me think about it."],
+]
+
+[[group]]
+id = "not"
+shared = "not"
+words = [
+    ["L1-0034", "不", "It says 'not' of the present, the future and habits ('I do not', 'I will not'), and comes before adjectives and before 是, 会 and 能. It never comes before 有."],
+    ["L1-0232", "没", "It says 'not' of the past: what did not happen, or has not happened yet ('I did not', 'I have not'). It is the 'not' of 有 as well (没有: to have not got, there is not)."],
+]
+examples = [
+    ["我明天[不]去。", "Wǒ míngtiān [bù] qù.", "I'm not going tomorrow."],
+    ["我[不]喜欢喝茶。", "Wǒ [bù] xǐhuan hē chá.", "I don't like tea."],
+    ["他[不]是老师。", "Tā [bù] shì lǎoshī.", "He isn't a teacher."],
+    ["我昨天[没]去。", "Wǒ zuótiān [méi] qù.", "I didn't go yesterday."],
+    ["他还[没]来。", "Tā hái [méi] lái.", "He hasn't come yet."],
+    ["我[没]有钱。", "Wǒ [méi] yǒu qián.", "I haven't got any money."],
+]
+
+[[group]]
+id = "can"
+shared = "can"
+words = [
+    ["L1-0160", "会", "'Can' from having learned how: a skill such as swimming, driving or a language. Of the future it also means 'will, probably' (明天会下雨: it will rain tomorrow)."],
+    ["L1-0270", "能", "'Can' from being able: strength, time, health or circumstances allow it, or someone is able to do so much (一天能写一百个字: can write a hundred characters a day)."],
+    ["L2-0322", "可以", "'May' or 'can' from being allowed: asking for and giving permission. Also 'not bad'."],
+]
+examples = [
+    ["我[会]说中文。", "Wǒ [huì] shuō Zhōngwén.", "I can speak Chinese (I've learned it)."],
+    ["你[会]开车吗？", "Nǐ [huì] kāichē ma?", "Can you drive? (Have you learned?)"],
+    ["明天[会]下雨。", "Míngtiān [huì] xià yǔ.", "It will rain tomorrow."],
+    ["我今天很忙，不[能]去。", "Wǒ jīntiān hěn máng, bù [néng] qù.", "I'm busy today, so I can't go."],
+    ["我的手机坏了，不[能]打电话。", "Wǒ de shǒujī huài le, bù [néng] dǎ diànhuà.", "My phone's broken, so I can't make calls."],
+    ["他一天[能]写一百个字。", "Tā yī tiān [néng] xiě yī bǎi gè zì.", "He can write a hundred characters a day."],
+    ["你[可以]走了。", "Nǐ [kěyǐ] zǒu le.", "You may go now."],
+    ["你们[可以]回家了。", "Nǐmen [kěyǐ] huí jiā le.", "You may all go home now."],
+    ["这个菜还[可以]。", "Zhège cài hái [kěyǐ].", "This dish isn't bad."],
+]
+
+[[group]]
+id = "very"
+shared = "very"
+words = [
+    ["L1-0146", "很", "'Very', though before an adjective it often does no more than join the adjective to its subject (我很好: I am well; 他很高: he is tall)."],
+    ["L1-0358", "太", "'Too': more than is wanted (太贵了: too expensive). With 了 it can also exclaim (太好了!: excellent!)."],
+    ["L1-0108", "非常", "'Extremely', far stronger than 很."],
+]
+examples = [
+    ["我[很]好。", "Wǒ [hěn] hǎo.", "I'm fine."],
+    ["他[很]高。", "Tā [hěn] gāo.", "He's tall."],
+    ["这个菜[很]好吃。", "Zhège cài [hěn] hǎochī.", "This dish is very tasty."],
+    ["[太]贵了！", "[Tài] guì le!", "That's too expensive!"],
+    ["你说得[太]快了。", "Nǐ shuō de [tài] kuài le.", "You're speaking too fast."],
+    ["[太]好了！", "[Tài] hǎo le!", "Great!"],
+    ["这个电影[非常]好看。", "Zhège diànyǐng [fēicháng] hǎokàn.", "This film is extremely good."],
+    ["他[非常]忙。", "Tā [fēicháng] máng.", "He's extremely busy."],
+    ["我[非常]喜欢中国菜。", "Wǒ [fēicháng] xǐhuan Zhōngguó cài.", "I like Chinese food enormously."],
+]
+
+[[group]]
+id = "big-many"
+shared = "big, many"
+words = [
+    ["L1-0061", "大", "Big or large. Also older (他比我大: he is older than I am), and loud or strong (风很大: there is a strong wind)."],
+    ["L1-0094", "多", "Many or much: a large number or amount."],
+]
+examples = [
+    ["他家很[大]。", "Tā jiā hěn [dà].", "His house is big."],
+    ["他比我[大]两岁。", "Tā bǐ wǒ [dà] liǎng suì.", "He's two years older than me."],
+    ["今天风很[大]。", "Jīntiān fēng hěn [dà].", "It's very windy today."],
+    ["这儿人很[多]。", "Zhèr rén hěn [duō].", "There are a lot of people here."],
+    ["我有很[多]书。", "Wǒ yǒu hěn [duō] shū.", "I have a lot of books."],
+    ["他喝了很[多]水。", "Tā hē le hěn [duō] shuǐ.", "He drank a lot of water."],
+]
+
+[[group]]
+id = "question-endings"
+shared = "the endings that make a question"
+words = [
+    ["L1-0005", "吧", "It makes a suggestion ('let us ...'), or asks someone to agree ('..., right?', '..., are you not?')."],
+    ["L1-0227", "吗", "It turns a statement into a plain question, one that can be answered yes or no."],
+    ["L1-0269", "呢", "It asks the same question of someone or something else ('and you?', 'what about ...?'), or asks where something is (我的书呢?: where is my book?)."],
+]
+examples = [
+    ["我们走[吧]！", "Wǒmen zǒu [ba]!", "Let's go!"],
+    ["你是王老师[吧]？", "Nǐ shì Wáng lǎoshī [ba]?", "You're Mr Wang, aren't you?"],
+    ["我们一起吃饭[吧]。", "Wǒmen yīqǐ chīfàn [ba].", "Let's eat together."],
+    ["你是老师[吗]？", "Nǐ shì lǎoshī [ma]?", "Are you a teacher?"],
+    ["他在家[吗]？", "Tā zài jiā [ma]?", "Is he at home?"],
+    ["你喜欢喝茶[吗]？", "Nǐ xǐhuan hē chá [ma]?", "Do you like tea?"],
+    ["我很好，你[呢]？", "Wǒ hěn hǎo, nǐ [ne]?", "I'm fine, and you?"],
+    ["我的手机[呢]？", "Wǒ de shǒujī [ne]?", "Where's my phone?"],
+    ["我们明天去，他[呢]？", "Wǒmen míngtiān qù, tā [ne]?", "We're going tomorrow; what about him?"],
+]
+
+[[group]]
+id = "know"
+shared = "to know"
+words = [
+    ["L1-0160", "会", "To know how to do something you have learned (我会游泳: I can swim)."],
+    ["L1-0474", "知道", "Knowledge of a fact: what, where or when, or that something is so."],
+    ["L1-0306", "认识", "To be acquainted with a person, a place or a character, from having met it or seen it: to know it, or to recognise it."],
+]
+examples = [
+    ["我[会]做饭。", "Wǒ [huì] zuò fàn.", "I know how to cook."],
+    ["你[会]写这个字吗？", "Nǐ [huì] xiě zhège zì ma?", "Do you know how to write this character?"],
+    ["他不[会]开车。", "Tā bù [huì] kāichē.", "He doesn't know how to drive."],
+    ["我不[知道]他在哪儿。", "Wǒ bù [zhīdào] tā zài nǎr.", "I don't know where he is."],
+    ["你[知道]吗？他明天来。", "Nǐ [zhīdào] ma? Tā míngtiān lái.", "Did you know? He's coming tomorrow."],
+    ["我[知道]了。", "Wǒ [zhīdào] le.", "I see. (Now I know.)"],
+    ["我[认识]他，他是我同学。", "Wǒ [rènshi] tā, tā shì wǒ tóngxué.", "I know him: he's my classmate."],
+    ["很高兴[认识]你。", "Hěn gāoxìng [rènshi] nǐ.", "Nice to meet you."],
+    ["这个字你[认识]吗？", "Zhège zì nǐ [rènshi] ma?", "Do you recognise this character?"],
+]
+
+[[group]]
+id = "time"
+shared = "time"
+words = [
+    ["L1-0333", "时候", "The time at which something happens: a point in time, as in 什么时候 (when?) and ...的时候 (when ..., while ...)."],
+    ["L1-0334", "时间", "Time as an amount you have, spend or lack (有时间: to have time; 没时间: to have no time)."],
+]
+examples = [
+    ["你什么[时候]来？", "Nǐ shénme [shíhou] lái?", "When are you coming?"],
+    ["我小的[时候]住在北京。", "Wǒ xiǎo de [shíhou] zhù zài Běijīng.", "When I was little, I lived in Beijing."],
+    ["吃饭的[时候]别说话。", "Chīfàn de [shíhou] bié shuōhuà.", "Don't talk while you're eating."],
+    ["我今天没有[时间]。", "Wǒ jīntiān méiyǒu [shíjiān].", "I haven't got time today."],
+    ["你有[时间]吗？", "Nǐ yǒu [shíjiān] ma?", "Have you got time?"],
+    ["我没有[时间]看书。", "Wǒ méiyǒu [shíjiān] kàn shū.", "I've no time to read."],
+]
+
+[[group]]
+id = "thing"
+shared = "thing"
+words = [
+    ["L1-0335", "事", "A thing that happens or has to be done: a matter, an affair, something one has on (我有事: I have something on)."],
+    ["L1-0086", "东西", "An object, or stuff: a thing you can touch, to buy or to eat."],
+]
+examples = [
+    ["我有[事]，不能去。", "Wǒ yǒu [shì], bù néng qù.", "I've got something on, so I can't go."],
+    ["有什么[事]吗？", "Yǒu shénme [shì] ma?", "Is anything the matter?"],
+    ["这件[事]我不知道。", "Zhè jiàn [shì] wǒ bù zhīdào.", "I don't know anything about this matter."],
+    ["我去买[东西]。", "Wǒ qù mǎi [dōngxi].", "I'm going to buy some things."],
+    ["你吃[东西]了吗？", "Nǐ chī [dōngxi] le ma?", "Have you eaten anything?"],
+    ["这是什么[东西]？", "Zhè shì shénme [dōngxi]?", "What's this thing?"],
+]
+
+[[group]]
+id = "think"
+shared = "to think"
+words = [
+    ["L1-0400", "想", "To think about something, to turn it over in the mind (我想一想: let me think). It is used for wanting too, and for missing someone."],
+    ["L1-0187", "觉得", "It gives an opinion, or a feeling: how something seems to you (我觉得很好: I think it is good)."],
+]
+examples = [
+    ["你在[想]什么？", "Nǐ zài [xiǎng] shénme?", "What are you thinking about?"],
+    ["我很[想]家。", "Wǒ hěn [xiǎng] jiā.", "I'm very homesick."],
+    ["我[想]一想再告诉你。", "Wǒ [xiǎng] yī xiǎng zài gàosu nǐ.", "I'll think about it and tell you later."],
+    ["我[觉得]有点儿冷。", "Wǒ [juéde] yǒudiǎnr lěng.", "I feel a bit cold."],
+    ["你[觉得]怎么样？", "Nǐ [juéde] zěnmeyàng?", "How do you find it?"],
+    ["我[觉得]很累。", "Wǒ [juéde] hěn lèi.", "I feel very tired."],
+]
+
+[[group]]
+id = "like-love"
+shared = "to like, to love"
+words = [
+    ["L1-0001", "爱", "Love, and more strongly than 喜欢: for the people you love, and for what you love doing."],
+    ["L1-0388", "喜欢", "To like, or to be fond of."],
+]
+examples = [
+    ["我[爱]你。", "Wǒ [ài] nǐ.", "I love you."],
+    ["妈妈很[爱]我。", "Māma hěn [ài] wǒ.", "Mum loves me very much."],
+    ["我[爱]我的家。", "Wǒ [ài] wǒ de jiā.", "I love my family."],
+    ["你[喜欢]喝茶吗？", "Nǐ [xǐhuan] hē chá ma?", "Do you like tea?"],
+    ["我不太[喜欢]他。", "Wǒ bù tài [xǐhuan] tā.", "I don't like him much."],
+    ["他[喜欢]看电影。", "Tā [xǐhuan] kàn diànyǐng.", "He likes watching films."],
+]
+
+[[group]]
+id = "look-see"
+shared = "to look, to see"
+words = [
+    ["L1-0192", "看", "To look at, to watch or to read: the looking itself, whether or not you see anything."],
+    ["L1-0194", "看到", "Seeing: the looking finds something, or something catches your eye."],
+    ["L1-0195", "看见", "The same as 看到: to see, when the looking finds something."],
+]
+examples = [
+    ["你[看]！", "Nǐ [kàn]!", "Look!"],
+    ["我喜欢[看]电视。", "Wǒ xǐhuan [kàn] diànshì.", "I like watching TV."],
+    ["你在[看]什么？", "Nǐ zài [kàn] shénme?", "What are you looking at?"],
+    ["你[看到|看见]我的手机了吗？", "Nǐ [kàndào|kànjiàn] wǒ de shǒujī le ma?", "Have you seen my phone?"],
+    ["我没[看到|看见]他。", "Wǒ méi [kàndào|kànjiàn] tā.", "I didn't see him."],
+    ["我[看到|看见]门口有一个人。", "Wǒ [kàndào|kànjiàn] ménkǒu yǒu yī gè rén.", "I saw someone at the door."],
+]
+
+[[group]]
+id = "look-for-find"
+shared = "to look for, to find"
+words = [
+    ["L1-0462", "找", "To look for: the search itself, whether or not it succeeds. It is used, besides, to go and see someone (我找王老师: I am looking for Mr Wang)."],
+    ["L1-0463", "找到", "Finding: the search succeeds."],
+]
+examples = [
+    ["你在[找]什么？", "Nǐ zài [zhǎo] shénme?", "What are you looking for?"],
+    ["我去[找]他。", "Wǒ qù [zhǎo] tā.", "I'll go and see him."],
+    ["我[找]了很长时间。", "Wǒ [zhǎo] le hěn cháng shíjiān.", "I looked for a long time."],
+    ["我[找到]我的手机了！", "Wǒ [zhǎodào] wǒ de shǒujī le!", "I've found my phone!"],
+    ["你[找到]工作了吗？", "Nǐ [zhǎodào] gōngzuò le ma?", "Have you found a job?"],
+    ["我没[找到]他。", "Wǒ méi [zhǎodào] tā.", "I didn't find him."],
+]
+
+[[group]]
+id = "ask"
+shared = "to ask"
+words = [
+    ["L1-0296", "请", "To ask someone to do something, or to invite them. It is 'please' as well, and to treat someone to a meal."],
+    ["L1-0379", "问", "It asks a question, or asks about something."],
+]
+examples = [
+    ["[请]坐。", "[Qǐng] zuò.", "Please sit down."],
+    ["我[请]你吃饭。", "Wǒ [qǐng] nǐ chīfàn.", "Dinner's on me."],
+    ["他[请]我去他家。", "Tā [qǐng] wǒ qù tā jiā.", "He invited me to his home."],
+    ["我可以[问]你一个问题吗？", "Wǒ kěyǐ [wèn] nǐ yī gè wèntí ma?", "May I ask you a question?"],
+    ["这个字怎么读？你去[问]老师吧。", "Zhège zì zěnme dú? Nǐ qù [wèn] lǎoshī ba.", "How do you say this character? Go and ask the teacher."],
+    ["他[问]我几点了。", "Tā [wèn] wǒ jǐ diǎn le.", "He asked me what time it was."],
+]
+
+[[group]]
+id = "say-tell"
+shared = "to say, to tell"
+words = [
+    ["L1-0349", "说", "To say or to speak: words, or a language. The person spoken to comes before it, with 跟 or 对 (跟他说: to say to him)."],
+    ["L1-0117", "告诉", "Telling, with the person told following it at once (告诉他: to tell him)."],
+]
+examples = [
+    ["他[说]他不来。", "Tā [shuō] tā bù lái.", "He says he isn't coming."],
+    ["你会[说]中文吗？", "Nǐ huì [shuō] Zhōngwén ma?", "Can you speak Chinese?"],
+    ["请再[说]一遍。", "Qǐng zài [shuō] yī biàn.", "Please say that again."],
+    ["请[告诉]我你的名字。", "Qǐng [gàosu] wǒ nǐ de míngzi.", "Please tell me your name."],
+    ["我没[告诉]他。", "Wǒ méi [gàosu] tā.", "I didn't tell him."],
+    ["我[告诉]你一件事。", "Wǒ [gàosu] nǐ yī jiàn shì.", "Let me tell you something."],
+]
+
+[[group]]
+id = "year-age"
+shared = "year"
+words = [
+    ["L1-0273", "年", "A year of time, or a number of years (三年: three years)."],
+    ["L1-0353", "岁", "Years old: a person's age (他五岁: he is five)."],
+]
+examples = [
+    ["我学了两[年]中文。", "Wǒ xué le liǎng [nián] Zhōngwén.", "I studied Chinese for two years."],
+    ["我在北京住了三[年]。", "Wǒ zài Běijīng zhù le sān [nián].", "I lived in Beijing for three years."],
+    ["一[年]有十二个月。", "Yī [nián] yǒu shí'èr gè yuè.", "A year has twelve months."],
+    ["我今年二十[岁]。", "Wǒ jīnnián èrshí [suì].", "I'm twenty this year."],
+    ["你孩子几[岁]了？", "Nǐ háizi jǐ [suì] le?", "How old is your child?"],
+    ["他比我大三[岁]。", "Tā bǐ wǒ dà sān [suì].", "He's three years older than me."],
+]
+
+[[group]]
+id = "day-date"
+shared = "day"
+words = [
+    ["L1-0359", "天", "A day as a length of time, for counting days (三天: three days)."],
+    ["L1-0143", "号", "The date: the day of the month (五月三号: the third of May)."],
+]
+examples = [
+    ["我在北京住了三[天]。", "Wǒ zài Běijīng zhù le sān [tiān].", "I stayed in Beijing for three days."],
+    ["一个星期有七[天]。", "Yī gè xīngqī yǒu qī [tiān].", "A week has seven days."],
+    ["这几[天]我很忙。", "Zhè jǐ [tiān] wǒ hěn máng.", "I've been very busy these last few days."],
+    ["今天几[号]？", "Jīntiān jǐ [hào]?", "What's the date today?"],
+    ["我的生日是五月八[号]。", "Wǒ de shēngrì shì wǔ yuè bā [hào].", "My birthday is on 8 May."],
+    ["我们十[号]见。", "Wǒmen shí [hào] jiàn.", "See you on the 10th."],
+]
+
+[[group]]
+id = "first-before"
+shared = "before, first"
+words = [
+    ["L1-0291", "前", "In front; also before, or ago (三天前: three days ago; 吃饭前: before eating)."],
+    ["L1-0397", "先", "First, before something else, and coming before the verb (你先走: you go first)."],
+]
+examples = [
+    ["三天[前]我在北京。", "Sān tiān [qián] wǒ zài Běijīng.", "Three days ago I was in Beijing."],
+    ["吃饭[前]要洗手。", "Chīfàn [qián] yào xǐ shǒu.", "Wash your hands before you eat."],
+    ["我家[前]边有一个商店。", "Wǒ jiā [qián]bian yǒu yī gè shāngdiàn.", "There's a shop in front of my house."],
+    ["你[先]说。", "Nǐ [xiān] shuō.", "You speak first."],
+    ["我们[先]吃饭，再去看电影。", "Wǒmen [xiān] chīfàn, zài qù kàn diànyǐng.", "Let's eat first, then go and see a film."],
+    ["你[先]走吧，我等一下。", "Nǐ [xiān] zǒu ba, wǒ děng yīxià.", "You go ahead; I'll wait a moment."],
+]
+
+[[group]]
+id = "you"
+shared = "you"
+words = [
+    ["L1-0271", "你", "'You' to friends, family, children and people of your own age."],
+    ["L1-0274", "您", "'You' politely: to older people, teachers, customers, and strangers to whom you wish to show respect."],
+]
+examples = [
+    ["小朋友，[你]几岁了？", "Xiǎopéngyǒu, [nǐ] jǐ suì le?", "How old are you, little one?"],
+    ["[你]是我最好的朋友。", "[Nǐ] shì wǒ zuì hǎo de péngyou.", "You're my best friend."],
+    ["小王，[你]去哪儿？", "Xiǎo Wáng, [nǐ] qù nǎr?", "Where are you off to, Xiao Wang?"],
+    ["老师，[您]好！", "Lǎoshī, [nín] hǎo!", "Good morning, sir! (to your teacher)"],
+    ["[您]贵姓？", "[Nín] guìxìng?", "May I ask your surname?"],
+    ["爷爷，[您]请坐。", "Yéye, [nín] qǐng zuò.", "Grandad, please have a seat."],
+]
+
+[[group]]
+id = "give"
+shared = "to give"
+words = [
+    ["L1-0121", "给", "To give, or to hand over. It is 'to' or 'for' someone as well (给他打电话: to telephone him)."],
+    ["L1-0352", "送", "Giving as a present; also delivering, and seeing someone off or taking them somewhere (送你去机场: to take you to the airport)."],
+]
+examples = [
+    ["请[给]我一杯水。", "Qǐng [gěi] wǒ yī bēi shuǐ.", "Please give me a glass of water."],
+    ["我明天[给]你打电话。", "Wǒ míngtiān [gěi] nǐ dǎ diànhuà.", "I'll phone you tomorrow."],
+    ["[给]我看看。", "[Gěi] wǒ kànkan.", "Let me have a look."],
+    ["他[送]了我一本书。", "Tā [sòng] le wǒ yī běn shū.", "He gave me a book as a present."],
+    ["我[送]你去机场。", "Wǒ [sòng] nǐ qù jīchǎng.", "I'll take you to the airport."],
+    ["这是我[送]你的。", "Zhè shì wǒ [sòng] nǐ de.", "This is a present for you."],
+]
+
+[[group]]
+id = "clock-hour"
+shared = "hour, o'clock"
+words = [
+    ["L1-0076", "点", "O'clock: a time on the clock (三点: three o'clock)."],
+    ["L1-0405", "小时", "An hour: a length of time (三个小时: three hours)."],
+]
+examples = [
+    ["现在三[点]。", "Xiànzài sān [diǎn].", "It's three o'clock."],
+    ["我们八[点]上课。", "Wǒmen bā [diǎn] shàngkè.", "Our class starts at eight."],
+    ["你几[点]起床？", "Nǐ jǐ [diǎn] qǐchuáng?", "What time do you get up?"],
+    ["我睡了八个[小时]。", "Wǒ shuì le bā gè [xiǎoshí].", "I slept for eight hours."],
+    ["从这儿到北京要两个[小时]。", "Cóng zhèr dào Běijīng yào liǎng gè [xiǎoshí].", "It takes two hours from here to Beijing."],
+    ["我每天工作十个[小时]。", "Wǒ měitiān gōngzuò shí gè [xiǎoshí].", "I work ten hours a day."],
+]
+
+[[group]]
+id = "small-few"
+shared = "small, few"
+words = [
+    ["L1-0401", "小", "Small or little in size. Also young, or younger (我比他小: I am younger than he is)."],
+    ["L1-0324", "少", "Few, or little in number or amount: not many, not much."],
+]
+examples = [
+    ["这个房间很[小]。", "Zhège fángjiān hěn [xiǎo].", "This room is small."],
+    ["我比他[小]。", "Wǒ bǐ tā [xiǎo].", "I'm younger than him."],
+    ["他的手很[小]。", "Tā de shǒu hěn [xiǎo].", "He has small hands."],
+    ["今天人很[少]。", "Jīntiān rén hěn [shǎo].", "There aren't many people today."],
+    ["他吃得很[少]。", "Tā chī de hěn [shǎo].", "He doesn't eat much."],
+    ["钱太[少]了。", "Qián tài [shǎo] le.", "That's too little money."],
+]
+
+[[group]]
+id = "how-many"
+shared = "how many"
+words = [
+    ["L1-0165", "几", "It asks 'how many' when the answer is expected to be small, under ten or so, and it needs a measure word (几个, 几点, 几岁)."],
+    ["L1-0095", "多少", "It asks 'how many' or 'how much' for any number, often without a measure word, and it asks prices (多少钱?: how much is it?)."],
+]
+examples = [
+    ["现在[几]点？", "Xiànzài [jǐ] diǎn?", "What time is it?"],
+    ["你有[几]个孩子？", "Nǐ yǒu [jǐ] gè háizi?", "How many children have you got?"],
+    ["小朋友，你[几]岁了？", "Xiǎopéngyǒu, nǐ [jǐ] suì le?", "How old are you, little one?"],
+    ["这个[多少]钱？", "Zhège [duōshao] qián?", "How much is this?"],
+    ["你们学校有[多少]学生？", "Nǐmen xuéxiào yǒu [duōshao] xuéshēng?", "How many students are there at your school?"],
+    ["你的电话是[多少]？", "Nǐ de diànhuà shì [duōshao]?", "What's your phone number?"],
+]
+
+[[group]]
+id = "two"
+shared = "two"
+words = [
+    ["L1-0215", "两", "Two of something, before a measure word (两个人: two people), and in 两点 (two o'clock)."],
+    ["L1-0098", "二", "The number two: for counting, in numbers made with it (十二: twelve; 二十: twenty), in dates, and in telephone and room numbers."],
+]
+examples = [
+    ["我有[两]个孩子。", "Wǒ yǒu [liǎng] gè háizi.", "I have two children."],
+    ["我买了[两]本书。", "Wǒ mǎi le [liǎng] běn shū.", "I bought two books."],
+    ["他[两]点来。", "Tā [liǎng] diǎn lái.", "He's coming at two o'clock."],
+    ["一、[二]、三！", "Yī, [èr], sān!", "One, two, three!"],
+    ["我今年十[二]岁。", "Wǒ jīnnián shí[èr] suì.", "I'm twelve."],
+    ["今天是[二]月一号。", "Jīntiān shì [èr] yuè yī hào.", "Today is 1 February."],
+]
+
+[[group]]
+id = "listen-hear"
+shared = "to listen, to hear"
+words = [
+    ["L1-0361", "听", "To listen to: the listening itself, whether or not you hear anything."],
+    ["L1-0362", "听到", "Hearing: a sound reaches you."],
+    ["L1-0363", "听见", "The same as 听到: to hear, when a sound reaches you."],
+]
+examples = [
+    ["我喜欢[听]歌。", "Wǒ xǐhuan [tīng] gē.", "I like listening to songs."],
+    ["你[听]！", "Nǐ [tīng]!", "Listen!"],
+    ["[听]我说。", "[Tīng] wǒ shuō.", "Listen to me."],
+    ["你[听到|听见]了吗？", "Nǐ [tīngdào|tīngjiàn] le ma?", "Did you hear that?"],
+    ["我没[听到|听见]。", "Wǒ méi [tīngdào|tīngjiàn].", "I didn't hear it."],
+    ["我[听到|听见]有人叫我。", "Wǒ [tīngdào|tīngjiàn] yǒu rén jiào wǒ.", "I heard someone calling me."],
+]
+
+[[group]]
+id = "dont"
+shared = "no need, do not"
+words = [
+    ["L1-0025", "别", "It tells someone not to do something: 'do not' (别走: do not go)."],
+    ["L1-0033", "不用", "It says there is no need: something need not be done (不用谢: no need to thank me)."],
+]
+examples = [
+    ["[别]走！", "[Bié] zǒu!", "Don't go!"],
+    ["[别]说话。", "[Bié] shuōhuà.", "Don't talk."],
+    ["[别]忘了。", "[Bié] wàng le.", "Don't forget."],
+    ["[不用]谢。", "[Bùyòng] xiè.", "No need to thank me."],
+    ["你[不用]来了。", "Nǐ [bùyòng] lái le.", "You don't need to come."],
+    ["[不用]买了，我有。", "[Bùyòng] mǎi le, wǒ yǒu.", "There's no need to buy one; I've got one."],
+]
+
+[[group]]
+id = "read"
+shared = "to read"
+words = [
+    ["L1-0192", "看", "To read to oneself, silently, as well as to look and to watch (看书: to read a book)."],
+    ["L1-0090", "读", "Reading aloud; also study at a school or university (读大学: to be at university)."],
+]
+examples = [
+    ["他在[看]手机。", "Tā zài [kàn] shǒujī.", "He's looking at his phone."],
+    ["我[看]了一个电影。", "Wǒ [kàn] le yī gè diànyǐng.", "I watched a film."],
+    ["[看]，下雨了！", "[Kàn], xià yǔ le!", "Look, it's raining!"],
+    ["请[读]一下这个字。", "Qǐng [dú] yīxià zhège zì.", "Please read this character out loud."],
+    ["这个字怎么[读]？", "Zhège zì zěnme [dú]?", "How do you say this character?"],
+    ["他在北京[读]大学。", "Tā zài Běijīng [dú] dàxué.", "He's at university in Beijing."],
+]
+
+[[group]]
+id = "home-house-room"
+shared = "home, house, room"
+words = [
+    ["L1-0169", "家", "Home and family: the place you live, and the people you live with."],
+    ["L1-0102", "房子", "A house or a flat: the building."],
+    ["L1-0101", "房间", "A room."],
+]
+examples = [
+    ["我回[家]了。", "Wǒ huí [jiā] le.", "I'm going home."],
+    ["你[家]有几口人？", "Nǐ [jiā] yǒu jǐ kǒu rén?", "How many people are there in your family?"],
+    ["他不在[家]。", "Tā bù zài [jiā].", "He isn't at home."],
+    ["他们买了新[房子]。", "Tāmen mǎi le xīn [fángzi].", "They've bought a new house."],
+    ["北京的[房子]很贵。", "Běijīng de [fángzi] hěn guì.", "Houses and flats in Beijing are expensive."],
+    ["这个[房子]有三个房间。", "Zhège [fángzi] yǒu sān gè fángjiān.", "This flat has three rooms."],
+    ["我的[房间]很小。", "Wǒ de [fángjiān] hěn xiǎo.", "My room is small."],
+    ["这个[房间]有两张床。", "Zhège [fángjiān] yǒu liǎng zhāng chuáng.", "This room has two beds."],
+    ["请到我[房间]来。", "Qǐng dào wǒ [fángjiān] lái.", "Please come to my room."],
+]
+
+[[group]]
+id = "wrong-bad"
+shared = "wrong, bad"
+words = [
+    ["L1-0055", "错", "Wrong or mistaken: not correct."],
+    ["L1-0152", "坏", "Bad, not good. Also broken, or gone off."],
+]
+examples = [
+    ["你写[错]了。", "Nǐ xiě [cuò] le.", "You've written it wrong."],
+    ["对不起，我[错]了。", "Duìbuqǐ, wǒ [cuò] le.", "Sorry, I was wrong."],
+    ["这个字是[错]的。", "Zhège zì shì [cuò] de.", "This character is wrong."],
+    ["我的手机[坏]了。", "Wǒ de shǒujī [huài] le.", "My phone's broken."],
+    ["他不是[坏]人。", "Tā bù shì [huài] rén.", "He isn't a bad person."],
+    ["这个菜[坏]了。", "Zhège cài [huài] le.", "This food has gone off."],
+]
+
+[[group]]
+id = "some"
+shared = "some"
+words = [
+    ["L1-0439", "一些", "Some, a few, or a little: an amount of something (买一些水果: to buy some fruit)."],
+    ["L1-0442", "有的", "Some of them, as against the others (有的人喜欢，有的人不喜欢: some people like it, and some do not)."],
+]
+examples = [
+    ["我买了[一些]水果。", "Wǒ mǎi le [yīxiē] shuǐguǒ.", "I bought some fruit."],
+    ["我有[一些]问题。", "Wǒ yǒu [yīxiē] wèntí.", "I've got a few questions."],
+    ["喝[一些]水吧。", "Hē [yīxiē] shuǐ ba.", "Have some water."],
+    ["有的人喜欢喝茶，[有的]人不喜欢。", "Yǒude rén xǐhuan hē chá, [yǒude] rén bù xǐhuan.", "Some people like tea, and some don't."],
+    ["这些书，[有的]很好看。", "Zhèxiē shū, [yǒude] hěn hǎokàn.", "Some of these books are very good."],
+    ["[有的]学生来了，有的没来。", "[Yǒude] xuéshēng lái le, yǒude méi lái.", "Some of the students came, and some didn't."],
+]
+
+[[group]]
+id = "help"
+shared = "to help"
+words = [
+    ["L1-0013", "帮", "Help given to someone, with the person coming straight after it (帮我: help me; 帮他做饭: help him cook)."],
+    ["L1-0014", "帮忙", "To help, or to lend a hand, with nobody coming after it: the person helped goes in the middle (帮我的忙), or before it with 给."],
+]
+examples = [
+    ["你能[帮]我吗？", "Nǐ néng [bāng] wǒ ma?", "Can you help me?"],
+    ["我[帮]你拿。", "Wǒ [bāng] nǐ ná.", "Let me carry that for you."],
+    ["请[帮]我看一下。", "Qǐng [bāng] wǒ kàn yīxià.", "Please have a look at it for me."],
+    ["要我[帮忙]吗？", "Yào wǒ [bāngmáng] ma?", "Do you need a hand?"],
+    ["谢谢你来[帮忙]。", "Xièxie nǐ lái [bāngmáng].", "Thanks for coming to help."],
+    ["他很喜欢[帮忙]。", "Tā hěn xǐhuan [bāngmáng].", "He likes helping."],
+]
+
+[[group]]
+id = "meet"
+shared = "to see, to meet"
+words = [
+    ["L1-0173", "见", "To see or to meet someone, with the person coming straight after it (见朋友: to see a friend). It is in goodbyes as well (明天见: see you tomorrow)."],
+    ["L1-0174", "见面", "Meeting, or seeing each other, with nobody coming after it: the other person goes before it, with 跟 or 和 (跟他见面: to meet him)."],
+]
+examples = [
+    ["明天[见]！", "Míngtiān [jiàn]!", "See you tomorrow!"],
+    ["我昨天[见]了一个老朋友。", "Wǒ zuótiān [jiàn] le yī gè lǎo péngyou.", "I saw an old friend yesterday."],
+    ["我想[见]你。", "Wǒ xiǎng [jiàn] nǐ.", "I want to see you."],
+    ["我跟他[见面]了。", "Wǒ gēn tā [jiànmiàn] le.", "I met him."],
+    ["我和朋友在门口[见面]。", "Wǒ hé péngyou zài ménkǒu [jiànmiàn].", "My friend and I met at the door."],
+]
+
+[[group]]
+id = "again"
+shared = "again"
+words = [
+    ["L1-0453", "再", "'Again' of something that has not happened yet: a repeat still to come (明天再来: come again tomorrow)."],
+    ["L2-0688", "又", "'Again' of something that has already happened (他又来了: he has come again)."],
+]
+examples = [
+    ["请[再]说一遍。", "Qǐng [zài] shuō yī biàn.", "Please say it again."],
+    ["明天[再]来吧。", "Míngtiān [zài] lái ba.", "Come again tomorrow."],
+    ["我想[再]看一次。", "Wǒ xiǎng [zài] kàn yī cì.", "I'd like to see it once more."],
+    ["他今天[又]没来。", "Tā jīntiān [yòu] méi lái.", "He didn't come again today."],
+    ["我[又]忘了。", "Wǒ [yòu] wàng le.", "I've forgotten again."],
+    ["你怎么[又]来了？", "Nǐ zěnme [yòu] lái le?", "What, you're here again?"],
+]
+
+[[group]]
+id = "then"
+shared = "then"
+words = [
+    ["L1-0186", "就", "It says that something happens sooner, earlier or more easily than expected (他六点就起床了: he was up as early as six), or straight after something else."],
+    ["L2-0046", "才", "It says that something happens later, or with more difficulty, than expected: only then, not until (他十点才起床: he did not get up until ten)."],
+]
+examples = [
+    ["我马上[就]来。", "Wǒ mǎshàng [jiù] lái.", "I'll be right there."],
+    ["他六点[就]起床了。", "Tā liù diǎn [jiù] qǐchuáng le.", "He was up as early as six."],
+    ["你一说我[就]明白了。", "Nǐ yī shuō wǒ [jiù] míngbai le.", "I understood as soon as you said it."],
+    ["他十点[才]起床。", "Tā shí diǎn [cái] qǐchuáng.", "He didn't get up until ten."],
+    ["我昨天晚上十二点[才]睡觉。", "Wǒ zuótiān wǎnshang shí'èr diǎn [cái] shuìjiào.", "I didn't go to bed until midnight last night."],
+    ["你怎么现在[才]来？", "Nǐ zěnme xiànzài [cái] lái?", "Why have you only just come?"],
+]
+
+[[group]]
+id = "from"
+shared = "from"
+words = [
+    ["L1-0054", "从", "'From': the place or time at which something starts (从北京来: to come from Beijing)."],
+    ["L2-0344", "离", "'From' of distance: how far one place or time is from another (离这儿很远: a long way from here)."],
+]
+examples = [
+    ["我[从]中国来。", "Wǒ [cóng] Zhōngguó lái.", "I come from China."],
+    ["我[从]八点工作到五点。", "Wǒ [cóng] bā diǎn gōngzuò dào wǔ diǎn.", "I work from eight until five."],
+    ["[从]这儿到北京要两个小时。", "[Cóng] zhèr dào Běijīng yào liǎng gè xiǎoshí.", "It takes two hours from here to Beijing."],
+    ["我家[离]学校很近。", "Wǒ jiā [lí] xuéxiào hěn jìn.", "My home is close to the school."],
+    ["北京[离]这儿远吗？", "Běijīng [lí] zhèr yuǎn ma?", "Is Beijing far from here?"],
+    ["[离]新年还有三天。", "[Lí] xīnnián hái yǒu sān tiān.", "There are three days to go until the New Year."],
+]
+
+[[group]]
+id = "how"
+shared = "how"
+words = [
+    ["L1-0460", "怎么", "It asks how to do something (怎么走?: how do I get there?), and why, in surprise (你怎么不吃?: why are you not eating?)."],
+    ["L2-0710", "怎么样", "What something is like, or how it is going (你怎么样?: how are you?), or a suggestion ('how about ...?')."],
+]
+examples = [
+    ["这个字[怎么]读？", "Zhège zì [zěnme] dú?", "How do you read this character?"],
+    ["去火车站[怎么]走？", "Qù huǒchēzhàn [zěnme] zǒu?", "How do I get to the station?"],
+    ["你[怎么]不吃？", "Nǐ [zěnme] bù chī?", "Why aren't you eating?"],
+    ["你觉得这个菜[怎么样]？", "Nǐ juéde zhège cài [zěnmeyàng]?", "What do you think of this dish?"],
+    ["明天去，[怎么样]？", "Míngtiān qù, [zěnmeyàng]?", "How about going tomorrow?"],
+    ["你最近[怎么样]？", "Nǐ zuìjìn [zěnmeyàng]?", "How have you been lately?"],
+]
+
+[[group]]
+id = "a-bit"
+shared = "a bit"
+words = [
+    ["L1-0437", "一点儿", "'A bit' or 'a little' after an adjective, when comparing, or when asking for more or less (慢一点儿: a bit slower), and before a noun (喝一点儿水: drink a little water)."],
+    ["L2-0686", "有点儿", "'A bit' or 'rather' before an adjective, usually of something unwelcome (有点儿冷: a bit cold)."],
+]
+examples = [
+    ["我会说[一点儿]中文。", "Wǒ huì shuō [yīdiǎnr] Zhōngwén.", "I speak a little Chinese."],
+    ["请说慢[一点儿]。", "Qǐng shuō màn [yīdiǎnr].", "Please speak a bit more slowly."],
+    ["你喝[一点儿]水吧。", "Nǐ hē [yīdiǎnr] shuǐ ba.", "Drink a little water."],
+    ["今天[有点儿]冷。", "Jīntiān [yǒudiǎnr] lěng.", "It's a bit cold today."],
+    ["我[有点儿]累。", "Wǒ [yǒudiǎnr] lèi.", "I'm a bit tired."],
+    ["这个菜[有点儿]贵。", "Zhège cài [yǒudiǎnr] guì.", "This dish is a bit expensive."],
+]
+
+# Words and the longer words made from them (真 and 真的), whose meaning tests take the same
+# answers. A group without examples has its page only: no sentence fits one of its words alone.
+
+[[group]]
+id = "really"
+shared = "really, true"
+words = [
+    ["L1-0470", "真", "Before an adjective it exclaims how much something is so (今天真冷！ It is so cold today!). It cannot be followed by 很, and it cannot stand alone."],
+    ["L1-0471", "真的", "It says that something is true. It can stand alone (真的？ Really?), come after 是 (这是真的: it is true) and go before 很 (真的很冷: it really is cold). Before an adjective it can also exclaim, as 真 does."],
+]
+examples = [
+    ["这是[真的]。", "Zhè shì [zhēn de].", "It's true."],
+    ["[真的]吗？", "[Zhēn de] ma?", "Really?"],
+    ["今天[真的]很冷。", "Jīntiān [zhēn de] hěn lěng.", "It really is cold today."],
+    ["他说的都是[真的]。", "Tā shuō de dōu shì [zhēn de].", "Everything he said is true."],
+    ["今天[真|真的]冷！", "Jīntiān [zhēn|zhēn de] lěng!", "It's so cold today!"],
+    ["这个菜[真|真的]好吃！", "Zhège cài [zhēn|zhēn de] hǎochī!", "This dish is so good!"],
+]
+
+[[group]]
+id = "that-so"
+shared = "that, then"
+words = [
+    ["L1-0254", "那", "It points to something away from you: 'that' or 'those' (那本书: that book). At the start of a sentence it can also mean 'then', or 'in that case' (那我们走吧: then let us go)."],
+    ["L2-0389", "那么", "It says how much: 'so' or 'that' (那么高: that tall; 那么多: so many). At the start of a sentence it means 'then', or 'in that case', as 那 can. It does not point to a thing: 'that book' is 那本书."],
+]
+examples = [
+    ["[那]是我的书。", "[Nà] shì wǒ de shū.", "That's my book."],
+    ["[那]本书是谁的？", "[Nà] běn shū shì shéi de?", "Whose is that book?"],
+    ["他没有你[那么]高。", "Tā méiyǒu nǐ [nàme] gāo.", "He isn't as tall as you."],
+    ["我没想到他[那么]忙。", "Wǒ méi xiǎngdào tā [nàme] máng.", "I didn't expect him to be so busy."],
+    ["[那|那么]我们走吧。", "[Nà|Nàme] wǒmen zǒu ba.", "Then let's go."],
+    ["[那|那么]你明天来吧。", "[Nà|Nàme] nǐ míngtiān lái ba.", "Then come tomorrow."],
+]
+
+[[group]]
+id = "still-or"
+shared = "still"
+words = [
+    ["L1-0132", "还", "'Still' (他还在睡觉: he is still asleep), 'as well' (我还要一杯: I should like another cup), and 'even' in comparisons (他比我还高: he is even taller than I am)."],
+    ["L1-0133", "还是", "It means 'or' in a question that offers a choice (茶还是咖啡? tea or coffee?) and 'had better' (我们还是走吧: we had better go). It is 'still' as well, when something stays as it was in spite of what happened (他还是没来: he still did not come)."],
+]
+examples = [
+    ["你喝茶[还是]咖啡？", "Nǐ hē chá [háishi] kāfēi?", "Would you like tea or coffee?"],
+    ["我们[还是]走吧。", "Wǒmen [háishi] zǒu ba.", "We'd better go."],
+    ["他比我[还]高。", "Tā bǐ wǒ [hái] gāo.", "He's even taller than me."],
+    ["我会说中文，[还]会说一点儿日文。", "Wǒ huì shuō Zhōngwén, [hái] huì shuō yīdiǎnr Rìwén.", "I can speak Chinese, and a little Japanese as well."],
+    ["他[还|还是]没来。", "Tā [hái|háishi] méi lái.", "He still hasn't come."],
+]
+
+[[group]]
+id = "pass-over"
+shared = "to pass, to go over"
+words = [
+    ["L1-0131", "过", "To cross or to go past (过马路: to cross the road), to spend time (周末过得怎么样？ how was your weekend?), and to celebrate a holiday (过春节: to celebrate the Spring Festival)."],
+    ["L2-0209", "过去", "The past, or 'in the past' (我过去是老师: I used to be a teacher). As a verb, to go over, away from the speaker (你过去看看: go over and have a look)."],
+    ["L2-0207", "过来", "To come over, towards the speaker (你过来一下: come over here a moment). After a verb and 不 it says that one cannot cope (忙不过来: to have more to do than one can manage)."],
+]
+examples = [
+    ["我们[过]马路吧。", "Wǒmen [guò] mǎlù ba.", "Let's cross the road."],
+    ["你周末[过]得怎么样？", "Nǐ zhōumò [guò] de zěnmeyàng?", "How was your weekend?"],
+    ["[过去]的事就别想了。", "[Guòqù] de shì jiù bié xiǎng le.", "Don't dwell on the past."],
+    ["我[过去]是老师。", "Wǒ [guòqù] shì lǎoshī.", "I used to be a teacher."],
+    ["你[过来]一下。", "Nǐ [guòlái] yīxià.", "Come over here a moment."],
+    ["我一个人忙不[过来]。", "Wǒ yī gè rén máng bu [guòlái].", "I can't cope with it all on my own."],
+]
+
+[[group]]
+id = "not-dont"
+shared = "not, telling someone not to"
+words = [
+    ["L1-0034", "不", "It says 'not' before a verb or an adjective (我不去: I am not going; 不好: not good)."],
+    ["L2-0035", "不要", "It tells someone not to do something: 'do not' (不要走！ Do not go!), as 别 does. 不 alone does not give orders."],
+]
+examples = [
+    ["他[不]是老师。", "Tā [bù] shì lǎoshī.", "He isn't a teacher."],
+    ["这个菜[不]好吃。", "Zhège cài [bù] hǎochī.", "This dish isn't nice."],
+    ["[不要]说话！", "[Bùyào] shuōhuà!", "Don't talk!"],
+    ["你[不要]忘了。", "Nǐ [bùyào] wàng le.", "Don't forget."],
+]
+
+[[group]]
+id = "not-have"
+shared = "not, have not"
+words = [
+    ["L1-0232", "没", "The short form of 没有, used before a verb or a noun: 我没去 (I did not go), 我没钱 (I have no money)."],
+    ["L1-0236", "没有", "The same as 没, and the full form. It can also stand alone as an answer (你吃了吗？——没有。 Have you eaten? — No.) and end a question (你去了没有？ Did you go?)."],
+]
+examples = []
+
+[[group]]
+id = "come-to"
+shared = "to come, to arrive"
+words = [
+    ["L1-0205", "来", "To come, towards the speaker. It can stand alone (他来了: he has come) or take the place (你来北京吗？ are you coming to Beijing?)."],
+    ["L1-0206", "来到", "来 followed by 到, which stresses getting there: to arrive at a place, always named after it (我们来到了北京: we arrived in Beijing; 欢迎来到中国: welcome to China)."],
+]
+examples = []
+
+[[group]]
+id = "people"
+shared = "people"
+words = [
+    ["L1-0305", "人", "A person, or people; it is the word to use with numbers and with 很多: 三个人 (three people), 很多人 (a great many people)."],
+    ["L2-0463", "人们", "People in general, as a group (人们都喜欢他: everybody likes him). It is not used with numbers or with 很多: 'a great many people' is 很多人, never 很多人们."],
+]
+examples = []
+
+[[group]]
+id = "have-still"
+shared = "there is, there is still"
+words = [
+    ["L1-0441", "有", "To have (我有一个哥哥: I have an older brother), and 'there is' (桌子上有一本书: there is a book on the table)."],
+    ["L1-0134", "还有", "还 followed by 有: there is still some, or there is more (还有吗？ is there any more?). Between two things it means 'and also' (我买了苹果，还有香蕉: I bought apples, and bananas too)."],
+]
+examples = []

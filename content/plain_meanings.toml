@@ -1,0 +1,856 @@
+# Plain meanings for grammar words and for words with several uses, shown instead of the
+# dictionary's glosses.
+# Keyed by word id (c.words.id in data/content.sqlite). Each entry is one numbered meaning;
+# `example` and `english` show it in use, and `accept` lists extra answers the test takes
+# without showing them. The dictionary's glosses are still accepted as answers too.
+# An entry with no `text` only adds answers, and the word keeps the dictionary's meanings.
+
+[[meaning]]
+id = "L1-0067"  # 的
+text = "'s; of"
+example = "我的书"
+english = "my book"
+accept = ["possessive"]
+
+[[meaning]]
+id = "L1-0067"  # 的
+text = "the … one"
+example = "红的"
+english = "the red one"
+
+[[meaning]]
+id = "L1-0210"  # 了
+text = "done; already"
+example = "我吃了。"
+english = "I've eaten."
+accept = ["past", "past tense", "completed", "finished"]
+
+[[meaning]]
+id = "L1-0210"  # 了
+text = "now; any more"
+example = "下雨了。"
+english = "It's raining now."
+accept = ["change", "changed"]
+
+[[meaning]]
+id = "L1-0337"  # 是
+text = "am; is; are; to be"
+example = "我是学生。"
+english = "I'm a student."
+
+[[meaning]]
+id = "L1-0337"  # 是
+text = "yes; right; correct"
+example = "是的。"
+english = "Yes, that's right."
+
+[[meaning]]
+id = "L1-0455"  # 在
+text = "at; in; on"
+example = "我在家。"
+english = "I'm at home."
+
+[[meaning]]
+id = "L1-0455"  # 在
+text = "to be there"
+example = "他在吗？"
+english = "Is he there?"
+accept = ["exist", "to exist", "be present"]
+
+[[meaning]]
+id = "L1-0455"  # 在
+text = "-ing, right now"
+example = "我在吃饭。"
+english = "I'm eating."
+accept = ["ing", "in progress", "doing"]
+
+[[meaning]]
+id = "L1-0034"  # 不
+text = "not; no"
+example = "我不去。"
+english = "I'm not going."
+
+[[meaning]]
+id = "L1-0186"  # 就
+text = "just; only"
+example = "就一个。"
+english = "Just one."
+accept = ["merely", "simply", "nothing else but"]
+
+[[meaning]]
+id = "L1-0186"  # 就
+text = "then; right away"
+example = "我马上就来。"
+english = "I'll be right there."
+accept = ["in that case", "as soon as", "immediately after", "at once"]
+
+[[meaning]]
+id = "L1-0186"  # 就
+text = "exactly"
+example = "就是他！"
+english = "That's him!"
+
+[[meaning]]
+id = "L1-0120"  # 个
+text = "a; one (when counting)"
+example = "一个人"
+english = "one person"
+accept = ["counter", "measure word", "classifier", "individual"]
+
+[[meaning]]
+id = "L1-0241"  # 们
+text = "plural; -s (for people)"
+example = "朋友们"
+english = "friends"
+
+[[meaning]]
+id = "L1-0425"  # 也
+text = "also; too"
+example = "我也去。"
+english = "I'm going too."
+
+[[meaning]]
+id = "L1-0425"  # 也
+text = "either (with “not”)"
+example = "我也不知道。"
+english = "I don't know either."
+
+[[meaning]]
+id = "L1-0089"  # 都
+text = "all; both"
+example = "我们都去。"
+english = "We're all going."
+
+[[meaning]]
+id = "L1-0089"  # 都
+text = "already"
+example = "都十点了。"
+english = "It's already ten o'clock."
+
+[[meaning]]
+id = "L1-0205"  # 来
+text = "to come"
+example = "你来吗？"
+english = "Are you coming?"
+
+[[meaning]]
+id = "L1-0205"  # 来
+text = "let me (do it)"
+example = "我来。"
+english = "Let me do it."
+
+[[meaning]]
+id = "L1-0146"  # 很
+text = "very; quite"
+example = "很好"
+english = "very good"
+
+[[meaning]]
+id = "L1-0469"  # 着
+text = "-ing; ongoing"
+example = "他笑着说。"
+english = "He said, smiling."
+accept = ["continuous", "continuing", "progressive", "ing", "still"]
+
+[[meaning]]
+id = "L1-0232"  # 没
+text = "didn't; haven't"
+example = "我没去。"
+english = "I didn't go."
+accept = ["not", "did not", "have not", "never"]
+
+[[meaning]]
+id = "L1-0232"  # 没
+text = "to not have; no"
+example = "没钱"
+english = "no money"
+
+[[meaning]]
+id = "L1-0234"  # 没什么
+accept = ["nevermind"]
+
+[[meaning]]
+id = "L1-0254"  # 那
+text = "that; those"
+example = "那是什么？"
+english = "What's that?"
+
+[[meaning]]
+id = "L1-0254"  # 那
+text = "then; in that case"
+example = "那我走了。"
+english = "Then I'll be off."
+
+[[meaning]]
+id = "L1-0005"  # 吧
+text = "let's"
+example = "走吧！"
+english = "Let's go!"
+accept = ["suggestion", "shall we"]
+
+[[meaning]]
+id = "L1-0005"  # 吧
+text = "…, right?"
+example = "你是老师吧？"
+english = "You're a teacher, right?"
+accept = ["right", "isn't it", "ok"]
+
+[[meaning]]
+id = "L1-0227"  # 吗
+text = "question; ? (yes or no)"
+example = "你好吗？"
+english = "How are you?"
+accept = ["question mark", "?"]
+
+[[meaning]]
+id = "L1-0269"  # 呢
+text = "and …?; what about …?"
+example = "你呢？"
+english = "And you?"
+accept = ["how about"]
+
+[[meaning]]
+id = "L1-0269"  # 呢
+text = "-ing, right now"
+example = "他在睡觉呢。"
+english = "He's sleeping."
+
+[[meaning]]
+id = "L1-0066"  # 地
+text = "-ly"
+example = "慢慢地走"
+english = "to walk slowly"
+accept = ["ly", "adverb"]
+
+[[meaning]]
+id = "L1-0492"  # 最
+text = "most; -est"
+example = "最好"
+english = "the best"
+
+[[meaning]]
+id = "L1-0453"  # 再
+text = "again"
+example = "再说一遍。"
+english = "Say it again."
+
+[[meaning]]
+id = "L1-0453"  # 再
+text = "then (after that)"
+example = "吃了饭再走。"
+english = "Eat first, then go."
+
+[[meaning]]
+id = "L1-0024"  # 比
+text = "than"
+example = "他比我高。"
+english = "He's taller than me."
+
+[[meaning]]
+id = "L1-0024"  # 比
+text = "to compare"
+
+[[meaning]]
+id = "L1-0056"  # 打
+text = "to hit; to beat"
+example = "打人"
+english = "to hit someone"
+
+[[meaning]]
+id = "L1-0056"  # 打
+text = "to play; to make (a call)"
+example = "打电话"
+english = "to make a phone call"
+
+[[meaning]]
+id = "L1-0489"  # 子
+text = "ending of many words for things"
+example = "桌子"
+english = "table"
+accept = ["ending", "suffix", "noun suffix", "noun ending"]
+
+[[meaning]]
+id = "L1-0160"  # 会, the verb (the dictionary lacks "to be able to")
+text = "can; to be able to; to be capable; to have the skill; to know how to"
+
+[[meaning]]
+id = "L1-0160"  # 会
+text = "to be likely to; to be sure to"
+
+[[meaning]]
+id = "L1-0160"  # 会
+text = "to meet; to get together"
+
+[[meaning]]
+id = "L1-0160"  # 会
+text = "meeting; gathering"
+
+[[meaning]]
+id = "L2-0245"  # 会, the noun: the same meanings as the verb
+text = "can; to be able to; to be capable; to have the skill; to know how to"
+
+[[meaning]]
+id = "L2-0245"  # 会
+text = "to be likely to; to be sure to"
+
+[[meaning]]
+id = "L2-0245"  # 会
+text = "to meet; to get together"
+
+[[meaning]]
+id = "L2-0245"  # 会
+text = "meeting; gathering"
+
+[[meaning]]
+id = "L1-0134"  # 还有
+accept = ["still have"]
+
+[[meaning]]
+id = "L1-0442"  # 有的: the dictionary's "some (exist)" was read as "to exist"
+text = "some (not all)"
+example = "有的人喜欢喝茶，有的人喜欢喝咖啡。"
+english = "Some people like tea, and some like coffee."
+
+[[meaning]]
+id = "L1-0441"  # 有: 有鬼吗？ "Do ghosts exist?"
+accept = ["exist", "to exist"]
+
+[[meaning]]
+id = "L1-0113"  # 干 gàn: the dictionary starts with "tree trunk", which 干 means only inside words like 树干
+text = "to do"
+example = "你在干什么？"
+english = "What are you doing?"
+
+[[meaning]]
+id = "L1-0113"  # 干 gàn
+text = "to work (at a job)"
+example = "他在这儿干了三年了。"
+english = "He's been working here for three years."
+
+
+# Words with several uses: each entry is one use, and the meaning test asks for more of them
+# as the word is learned (Store.uses_required). `accept` holds the use's synonyms, so that
+# two words for one use don't count as two uses.
+
+[[meaning]]
+id = "L1-0441"  # 有
+text = "to have"
+example = "我有一个哥哥。"
+english = "I have an older brother."
+accept = ["own", "possess", "have got"]
+
+[[meaning]]
+id = "L1-0441"  # 有
+text = "there is; there are"
+example = "桌子上有一本书。"
+english = "There's a book on the table."
+accept = ["exist", "to exist", "there's"]
+
+[[meaning]]
+id = "L1-0145"  # 和
+text = "and"
+example = "爸爸和妈妈"
+english = "Dad and Mum"
+
+[[meaning]]
+id = "L1-0145"  # 和
+text = "with"
+example = "我和他一起去。"
+english = "I'm going with him."
+accept = ["together with", "along with"]
+
+[[meaning]]
+id = "L1-0423"  # 要
+text = "to want; to ask for"
+example = "我要这个。"
+english = "I'll have this one."
+accept = ["want", "would like", "ask"]
+
+[[meaning]]
+id = "L1-0423"  # 要
+text = "will; going to"
+example = "要下雨了。"
+english = "It's going to rain."
+accept = ["shall", "about to", "be going to", "be about to"]
+
+[[meaning]]
+id = "L1-0423"  # 要
+text = "to need to; should"
+example = "我明天要上班。"
+english = "I have to go to work tomorrow."
+accept = ["need", "must", "have to", "ought to"]
+
+[[meaning]]
+id = "L1-0138"  # 好
+text = "good; well"
+example = "他的中文很好。"
+english = "His Chinese is good."
+accept = ["nice", "fine", "great", "appropriate", "proper"]
+
+[[meaning]]
+id = "L1-0138"  # 好
+text = "OK; all right"
+example = "好，我们走吧。"
+english = "OK, let's go."
+accept = ["okay", "alright", "sure", "yes"]
+
+[[meaning]]
+id = "L1-0138"  # 好
+text = "so; very"
+example = "今天好冷！"
+english = "It's so cold today!"
+accept = ["really", "so very", "quite"]
+
+[[meaning]]
+id = "L1-0427"  # 一
+text = "one; a"
+example = "一个人"
+english = "one person"
+accept = ["an", "single", "1"]
+
+[[meaning]]
+id = "L1-0427"  # 一
+text = "as soon as"
+example = "我一到家就睡觉了。"
+english = "I went to bed as soon as I got home."
+accept = ["once", "the moment", "no sooner"]
+
+[[meaning]]
+id = "L1-0092"  # 对
+text = "right; correct"
+example = "你说得对。"
+english = "You're right."
+accept = ["yes", "true", "that's right"]
+
+[[meaning]]
+id = "L1-0092"  # 对
+text = "to; towards; for"
+example = "他对我很好。"
+english = "He's good to me."
+accept = ["toward", "at", "about", "regarding", "concerning", "treat"]
+
+[[meaning]]
+id = "L1-0064"  # 到
+text = "to arrive; to reach"
+example = "他到了。"
+english = "He's arrived."
+accept = ["get to", "get there", "come to", "go to", "leave for"]
+
+[[meaning]]
+id = "L1-0064"  # 到
+text = "to; until; up to"
+example = "从一点到三点"
+english = "from one until three"
+accept = ["till", "as far as", "up until"]
+
+[[meaning]]
+id = "L1-0315"  # 上
+text = "on; above; up"
+example = "书在桌子上。"
+english = "The book's on the table."
+accept = ["upper", "over", "top", "upon", "on top of"]
+
+[[meaning]]
+id = "L1-0315"  # 上
+text = "to go to; to get on; to go up"
+example = "他每天八点上班。"
+english = "He goes to work at eight every day."
+accept = ["attend", "board", "climb", "get on", "get into", "go up"]
+
+[[meaning]]
+id = "L1-0315"  # 上
+text = "last; previous"
+example = "上个月"
+english = "last month"
+accept = ["preceding", "former", "the last"]
+
+[[meaning]]
+id = "L1-0132"  # 还
+text = "still; yet"
+example = "他还在睡觉。"
+english = "He's still asleep."
+accept = ["still in progress"]
+
+[[meaning]]
+id = "L1-0132"  # 还
+text = "also; as well; more"
+example = "我还要一杯茶。"
+english = "I'd like another cup of tea."
+accept = ["too", "in addition", "another", "else", "still more", "besides"]
+
+[[meaning]]
+id = "L1-0132"  # 还
+text = "even (in comparisons)"
+example = "他比我还高。"
+english = "He's even taller than me."
+accept = ["even more"]
+
+[[meaning]]
+id = "L1-0400"  # 想
+text = "to think"
+example = "我想想。"
+english = "Let me think."
+accept = ["think about", "think of", "consider", "believe", "suppose", "devise"]
+
+[[meaning]]
+id = "L1-0400"  # 想
+text = "to want to; would like to"
+example = "我想去中国。"
+english = "I'd like to go to China."
+accept = ["want", "would like", "wish", "feel like", "desire"]
+
+[[meaning]]
+id = "L1-0400"  # 想
+text = "to miss"
+example = "我很想你。"
+english = "I miss you very much."
+accept = ["miss someone", "long for"]
+
+[[meaning]]
+id = "L1-0121"  # 给
+text = "to give"
+example = "给我一杯水。"
+english = "Give me a glass of water."
+accept = ["give"]
+
+[[meaning]]
+id = "L1-0121"  # 给
+text = "for; to"
+example = "我给你打电话。"
+english = "I'll give you a ring."
+accept = ["towards", "for the benefit of"]
+
+[[meaning]]
+id = "L1-0236"  # 没有
+text = "to not have; there isn't"
+example = "我没有钱。"
+english = "I haven't got any money."
+accept = ["haven't got", "without", "there is no", "no", "doesn't exist", "not have"]
+
+[[meaning]]
+id = "L1-0236"  # 没有
+text = "didn't; haven't (done)"
+example = "他没有来。"
+english = "He didn't come."
+accept = ["did not", "have not", "not yet", "hasn't"]
+
+[[meaning]]
+id = "L1-0270"  # 能
+text = "can; to be able to"
+example = "我明天能来。"
+english = "I can come tomorrow."
+accept = ["able", "capable", "be able", "ability"]
+
+[[meaning]]
+id = "L1-0270"  # 能
+text = "may; to be allowed to"
+example = "我能进来吗？"
+english = "May I come in?"
+accept = ["be allowed", "be permitted", "might", "could"]
+
+[[meaning]]
+id = "L1-0192"  # 看
+text = "to look at; to watch"
+example = "我喜欢看电视。"
+english = "I like watching TV."
+accept = ["see", "view", "look"]
+
+[[meaning]]
+id = "L1-0192"  # 看
+text = "to read"
+example = "我在看书。"
+english = "I'm reading."
+accept = ["read a book"]
+
+[[meaning]]
+id = "L1-0192"  # 看
+text = "to visit; to call on"
+example = "我明天去看朋友。"
+english = "I'm going to see a friend tomorrow."
+accept = ["see someone", "visit someone"]
+
+[[meaning]]
+id = "L1-0500"  # 做
+text = "to do"
+example = "你在做什么？"
+english = "What are you doing?"
+accept = ["engage in", "hold"]
+
+[[meaning]]
+id = "L1-0500"  # 做
+text = "to make; to cook"
+example = "妈妈在做饭。"
+english = "Mum's cooking."
+accept = ["produce", "make food", "write", "compose"]
+
+[[meaning]]
+id = "L1-0500"  # 做
+text = "to be; to work as"
+example = "他想做老师。"
+english = "He wants to be a teacher."
+accept = ["act as", "become", "work as"]
+
+[[meaning]]
+id = "L1-0328"  # 什么
+text = "what"
+example = "这是什么？"
+english = "What's this?"
+
+[[meaning]]
+id = "L1-0328"  # 什么
+text = "something; anything"
+example = "你想吃点儿什么吗？"
+english = "Would you like something to eat?"
+accept = ["some", "any", "whatever"]
+
+[[meaning]]
+id = "L1-0076"  # 点
+text = "o'clock"
+example = "现在三点。"
+english = "It's three o'clock."
+accept = ["oclock", "hour", "time"]
+
+[[meaning]]
+id = "L1-0076"  # 点
+text = "to order (food)"
+example = "我们点菜吧。"
+english = "Let's order."
+accept = ["order", "choose", "select", "pick"]
+
+[[meaning]]
+id = "L1-0076"  # 点
+text = "dot; point"
+example = "三点五"
+english = "three point five"
+accept = ["spot", "decimal point", "drop", "mark"]
+
+[[meaning]]
+id = "L1-0131"  # 过
+text = "to cross; to go past"
+example = "我们过马路吧。"
+english = "Let's cross the road."
+accept = ["go over", "pass", "go across", "pass by", "go through"]
+
+[[meaning]]
+id = "L1-0131"  # 过
+text = "to spend; to pass (time)"
+example = "你周末过得怎么样？"
+english = "How was your weekend?"
+accept = ["spend time", "live", "get along"]
+
+[[meaning]]
+id = "L1-0131"  # 过
+text = "to celebrate (a holiday)"
+example = "你们怎么过春节？"
+english = "How do you celebrate the Spring Festival?"
+accept = ["celebrate"]
+
+[[meaning]]
+id = "L1-0061"  # 大
+text = "big; large"
+example = "这个房间很大。"
+english = "This room is big."
+accept = ["great", "huge", "major", "greatly"]
+
+[[meaning]]
+id = "L1-0061"  # 大
+text = "old (in age); older"
+example = "你多大了？"
+english = "How old are you?"
+accept = ["older", "elder", "eldest", "age", "old"]
+
+[[meaning]]
+id = "L1-0389"  # 下
+text = "below; under; down"
+example = "桌子下有一只猫。"
+english = "There's a cat under the table."
+accept = ["beneath", "lower", "downwards", "underneath", "bottom"]
+
+[[meaning]]
+id = "L1-0389"  # 下
+text = "next"
+example = "下个星期"
+english = "next week"
+accept = ["following", "the next"]
+
+[[meaning]]
+id = "L1-0389"  # 下
+text = "to get off; to go down"
+example = "我们在这儿下车。"
+english = "We'll get off here."
+accept = ["descend", "go down", "get down"]
+
+[[meaning]]
+id = "L1-0476"  # 中
+text = "middle; centre"
+example = "中午"
+english = "noon"
+accept = ["center", "central", "mid", "medium"]
+
+[[meaning]]
+id = "L1-0476"  # 中
+text = "in; among; during"
+example = "三个人中，他最高。"
+english = "Of the three, he's the tallest."
+accept = ["within", "inside", "while", "out of"]
+
+[[meaning]]
+id = "L1-0134"  # 还有
+text = "there's still; there's more"
+example = "还有吗？"
+english = "Is there any more?"
+accept = ["still have", "still there", "left", "there is still"]
+
+[[meaning]]
+id = "L1-0134"  # 还有
+text = "and; also; in addition"
+example = "我买了苹果，还有香蕉。"
+english = "I bought apples, and bananas too."
+accept = ["also", "besides", "moreover", "plus", "as well", "furthermore"]
+
+[[meaning]]
+id = "L1-0133"  # 还是
+text = "or (in a question)"
+example = "你喝茶还是咖啡？"
+english = "Would you like tea or coffee?"
+accept = ["or"]
+
+[[meaning]]
+id = "L1-0133"  # 还是
+text = "had better"
+example = "我们还是走吧。"
+english = "We'd better go."
+accept = ["should", "would be better", "might as well", "better"]
+
+[[meaning]]
+id = "L1-0133"  # 还是
+text = "still (as before)"
+example = "他还是没来。"
+english = "He still didn't come."
+accept = ["nevertheless", "all the same", "anyway", "still", "unexpectedly"]
+
+[[meaning]]
+id = "L1-0471"  # 真的
+text = "really; truly"
+example = "我真的很喜欢。"
+english = "I really like it."
+accept = ["indeed", "honestly", "actually"]
+
+[[meaning]]
+id = "L1-0471"  # 真的
+text = "true; real"
+example = "这是真的。"
+english = "It's true."
+accept = ["genuine"]
+
+[[meaning]]
+id = "L1-0140"  # 好看
+text = "good-looking; pretty"
+example = "她很好看。"
+english = "She's very pretty."
+accept = ["beautiful", "nice-looking", "attractive", "handsome", "lovely", "nice"]
+
+[[meaning]]
+id = "L1-0140"  # 好看
+text = "good (to watch or read)"
+example = "这本书很好看。"
+english = "This book is really good."
+accept = ["interesting", "entertaining", "worth watching", "worth reading", "good"]
+
+[[meaning]]
+id = "L1-0030"  # 不大
+text = "not very"
+example = "他不大高兴。"
+english = "He's not very happy."
+accept = ["not too", "not so", "not quite"]
+
+[[meaning]]
+id = "L1-0030"  # 不大
+text = "not often"
+example = "我不大喝酒。"
+english = "I don't drink much."
+accept = ["seldom", "rarely", "not much", "infrequently"]
+
+[[meaning]]
+id = "L2-0389"  # 那么
+text = "so; that (much)"
+example = "他没有你那么高。"
+english = "He isn't as tall as you."
+accept = ["like that", "in that way", "to that extent", "such", "that much"]
+
+[[meaning]]
+id = "L2-0389"  # 那么
+text = "then; in that case"
+example = "那么，我们走吧。"
+english = "Well then, let's go."
+accept = ["well then", "in that case"]
+
+[[meaning]]
+id = "L2-0721"  # 这么
+text = "so; this (much)"
+example = "今天这么冷！"
+english = "It's so cold today!"
+accept = ["such", "this much", "so much", "to this extent"]
+
+[[meaning]]
+id = "L2-0721"  # 这么
+text = "like this; this way"
+example = "这个字这么写。"
+english = "This character is written like this."
+accept = ["in this way", "thus"]
+
+[[meaning]]
+id = "L2-0033"  # 不过
+text = "but; however"
+example = "这个菜很好吃，不过有点儿贵。"
+english = "This dish is very nice, but it's a bit expensive."
+accept = ["yet", "though", "although"]
+
+[[meaning]]
+id = "L2-0033"  # 不过
+text = "only; just"
+example = "他不过是个孩子。"
+english = "He's only a child."
+accept = ["merely", "no more than", "nothing but"]
+
+[[meaning]]
+id = "L2-0209"  # 过去
+text = "the past; in the past"
+example = "我过去是老师。"
+english = "I used to be a teacher."
+accept = ["previous", "former", "formerly", "used to", "before", "past"]
+
+[[meaning]]
+id = "L2-0209"  # 过去
+text = "to go over; to pass by"
+example = "你过去看看。"
+english = "Go over and have a look."
+accept = ["go over there", "pass", "go across", "pass by"]
+
+[[meaning]]
+id = "L2-0207"  # 过来
+text = "to come over"
+example = "你过来一下。"
+english = "Come over here a moment."
+accept = ["come here", "come across"]
+
+[[meaning]]
+id = "L2-0207"  # 过来
+text = "to cope; to manage"
+example = "我一个人忙不过来。"
+english = "I can't cope with it all on my own."
+accept = ["manage", "handle", "take care of", "be able to take care of", "cope with"]
+
+[[meaning]]
+id = "L1-0234"  # 没什么
+text = "it doesn't matter; never mind"
+example = "没什么，别担心。"
+english = "It's nothing — don't worry."
+accept = ["nevermind", "no problem", "it's ok"]
+
+[[meaning]]
+id = "L1-0234"  # 没什么
+text = "you're welcome"
+example = "——谢谢！——没什么。"
+english = "Thanks! — Don't mention it."
+accept = ["don't mention it", "my pleasure", "think nothing of it", "not at all"]

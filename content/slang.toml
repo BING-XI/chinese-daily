@@ -1,0 +1,508 @@
+# Slang and colloquial uses, shown in the etymology and slang panel of a word's page.
+# Keyed by word id (c.words.id in data/content.sqlite), so 了 le and 了 liǎo stay apart.
+# register: spoken (everyday talk), online (internet slang), rude (swearing or near it).
+# Words without a well-established use have no entry.
+
+[[slang]]
+id = "L1-0067"  # 的
+expr = "我的天"
+pinyin = "wǒ de tiān"
+meaning = "Oh my God!"
+register = "spoken"
+
+[[slang]]
+id = "L1-0067"  # 的
+expr = "打的"
+pinyin = "dǎdī"
+meaning = "to take a taxi; 的 here is dī, from 的士 dīshì, the Cantonese loan for “taxi”"
+register = "spoken"
+
+[[slang]]
+id = "L1-0067"  # 的
+expr = "的哥"
+pinyin = "dīgē"
+meaning = "taxi driver (literally “taxi brother”)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0210"  # 了
+expr = "算了"
+pinyin = "suàn le"
+meaning = "forget it; never mind"
+register = "spoken"
+
+[[slang]]
+id = "L1-0210"  # 了
+expr = "绝了"
+pinyin = "jué le"
+meaning = "amazing; unbelievable (praise, sometimes sarcastic)"
+register = "online"
+
+[[slang]]
+id = "L1-0210"  # 了
+expr = "我太难了"
+pinyin = "wǒ tài nán le"
+meaning = "life is so hard for me (a 2019 meme, said in mock self-pity)"
+register = "online"
+
+[[slang]]
+id = "L1-0380"  # 我
+expr = "我去"
+pinyin = "wǒ qù"
+meaning = "whoa!; damn! (surprise or annoyance; a softened 我靠)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0380"  # 我
+expr = "我靠"
+pinyin = "wǒ kào"
+meaning = "holy crap!; damn!"
+register = "rude"
+
+[[slang]]
+id = "L1-0380"  # 我
+expr = "我也是醉了"
+pinyin = "wǒ yě shì zuì le"
+meaning = "I'm speechless; I can't even (literally “I'm drunk too”)"
+register = "online"
+
+[[slang]]
+id = "L1-0337"  # 是
+expr = "可不是"
+pinyin = "kě bu shì"
+meaning = "exactly!; isn't that the truth"
+register = "spoken"
+
+[[slang]]
+id = "L1-0337"  # 是
+expr = "是吧"
+pinyin = "shì ba"
+meaning = "right?; isn't it? (tag at the end of a sentence)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0337"  # 是
+expr = "是不是傻"
+pinyin = "shì bu shì shǎ"
+meaning = "are you stupid or what? (teasing)"
+register = "online"
+
+[[slang]]
+id = "L1-0271"  # 你
+expr = "你懂的"
+pinyin = "nǐ dǒng de"
+meaning = "you know (what I mean); for things better left unsaid"
+register = "online"
+
+[[slang]]
+id = "L1-0271"  # 你
+expr = "你行你上"
+pinyin = "nǐ xíng nǐ shàng"
+meaning = "if you're so good, you do it (mock-English “you can you up”)"
+register = "online"
+
+[[slang]]
+id = "L1-0455"  # 在
+expr = "在吗"
+pinyin = "zài ma"
+meaning = "you there? (the usual first message in a chat)"
+register = "online"
+
+[[slang]]
+id = "L1-0034"  # 不
+expr = "不明觉厉"
+pinyin = "bù míng jué lì"
+meaning = "no idea what it means, but it sounds impressive (short for 虽不明但觉厉)"
+register = "online"
+
+[[slang]]
+id = "L1-0034"  # 不
+expr = "…得不要不要的"
+pinyin = "de bù yào bù yào de"
+meaning = "extremely; to the max (美得不要不要的, unbelievably beautiful)"
+register = "online"
+
+[[slang]]
+id = "L1-0441"  # 有
+expr = "有毒"
+pinyin = "yǒudú"
+meaning = "addictive, catchy (of a song or show; literally “poisonous”)"
+register = "online"
+
+[[slang]]
+id = "L1-0441"  # 有
+expr = "有钱任性"
+pinyin = "yǒu qián rènxìng"
+meaning = "rich enough to do as you please"
+register = "online"
+
+[[slang]]
+id = "L1-0441"  # 有
+expr = "有木有"
+pinyin = "yǒu mù yǒu"
+meaning = "is there or not?; right?! (木有 is a cute spelling of 没有)"
+register = "online"
+
+[[slang]]
+id = "L1-0354"  # 他
+expr = "TA"
+pinyin = "tā"
+meaning = "he or she, written in Latin letters online when the sex is unknown or doesn't matter"
+register = "online"
+
+[[slang]]
+id = "L1-0354"  # 他
+expr = "他妈的"
+pinyin = "tā mā de"
+meaning = "damn it; f***ing (literally “his mother's”); the classic Chinese curse"
+register = "rude"
+
+[[slang]]
+id = "L1-0464"  # 这
+expr = "这就尴尬了"
+pinyin = "zhè jiù gāngà le"
+meaning = "well, this is awkward"
+register = "online"
+
+[[slang]]
+id = "L1-0464"  # 这
+expr = "这波操作"
+pinyin = "zhè bō cāozuò"
+meaning = "this move, this play (from gaming; praise or mockery)"
+register = "online"
+
+[[slang]]
+id = "L1-0186"  # 就
+expr = "就这？"
+pinyin = "jiù zhè?"
+meaning = "that's it?; is that all? (dismissive)"
+register = "online"
+
+[[slang]]
+id = "L1-0186"  # 就
+expr = "就是"
+pinyin = "jiùshì"
+meaning = "exactly!; that's right"
+register = "spoken"
+
+[[slang]]
+id = "L1-0145"  # 和
+expr = "被和谐"
+pinyin = "bèi héxié"
+meaning = "to be censored, deleted (literally “to be harmonised”)"
+register = "online"
+
+[[slang]]
+id = "L1-0305"  # 人
+expr = "人设"
+pinyin = "rénshè"
+meaning = "a celebrity's public persona; 人设崩了: the persona has collapsed"
+register = "online"
+
+[[slang]]
+id = "L1-0305"  # 人
+expr = "人肉"
+pinyin = "rénròu"
+meaning = "to dox someone (short for 人肉搜索, “human flesh search”)"
+register = "online"
+
+[[slang]]
+id = "L1-0305"  # 人
+expr = "人艰不拆"
+pinyin = "rén jiān bù chāi"
+meaning = "life is hard enough, don't spoil it by pointing out the truth"
+register = "online"
+
+[[slang]]
+id = "L1-0349"  # 说
+expr = "说好的…呢？"
+pinyin = "shuō hǎo de … ne?"
+meaning = "what happened to the … you promised?"
+register = "online"
+
+[[slang]]
+id = "L1-0349"  # 说
+expr = "说走就走"
+pinyin = "shuō zǒu jiù zǒu"
+meaning = "spontaneous (说走就走的旅行, a trip on a whim)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0241"  # 们
+expr = "哥们儿"
+pinyin = "gēmenr"
+meaning = "mate; buddy; bro"
+register = "spoken"
+
+[[slang]]
+id = "L1-0381"  # 我们
+expr = "咱们"
+pinyin = "zánmen"
+meaning = "we, including the person you're talking to (northern speech)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0423"  # 要
+expr = "要你管"
+pinyin = "yào nǐ guǎn"
+meaning = "mind your own business"
+register = "spoken"
+
+[[slang]]
+id = "L1-0138"  # 好
+expr = "好家伙"
+pinyin = "hǎo jiāhuo"
+meaning = "wow!; good grief!"
+register = "spoken"
+
+[[slang]]
+id = "L1-0138"  # 好
+expr = "好滴"
+pinyin = "hǎo dī"
+meaning = "okey-dokey (a cute spelling of 好的)"
+register = "online"
+
+[[slang]]
+id = "L1-0427"  # 一
+expr = "一脸懵逼"
+pinyin = "yī liǎn mēngbī"
+meaning = "completely baffled; WTF face"
+register = "rude"
+
+[[slang]]
+id = "L1-0160"  # 会
+expr = "真会玩"
+pinyin = "zhēn huì wán"
+meaning = "you really know how to have fun (often ironic: what a stunt)"
+register = "online"
+
+[[slang]]
+id = "L1-0425"  # 也
+expr = "也就那样"
+pinyin = "yě jiù nàyàng"
+meaning = "nothing special; just so-so"
+register = "spoken"
+
+[[slang]]
+id = "L1-0089"  # 都
+expr = "都是套路"
+pinyin = "dōu shì tàolù"
+meaning = "it's all a routine, a trick (套路: a set play to manipulate someone)"
+register = "online"
+
+[[slang]]
+id = "L1-0092"  # 对
+expr = "对象"
+pinyin = "duìxiàng"
+meaning = "boyfriend or girlfriend (找对象, to look for a partner)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0092"  # 对
+expr = "对对对"
+pinyin = "duì duì duì"
+meaning = "yeah, yeah, yeah (impatient agreement)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0064"  # 到
+expr = "到此一游"
+pinyin = "dào cǐ yī yóu"
+meaning = "“… was here” (graffiti at tourist sites)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0315"  # 上
+expr = "上头"
+pinyin = "shàngtóu"
+meaning = "to be hooked (这剧太上头了, this show is so addictive)"
+register = "online"
+
+[[slang]]
+id = "L1-0315"  # 上
+expr = "快上车"
+pinyin = "kuài shàngchē"
+meaning = "get on board, join in quickly (literally “get in the car”)"
+register = "online"
+
+[[slang]]
+id = "L1-0205"  # 来
+expr = "来电"
+pinyin = "láidiàn"
+meaning = "to feel a spark (romantic attraction); also, an incoming call"
+register = "spoken"
+
+[[slang]]
+id = "L1-0146"  # 很
+expr = "很6 / 666"
+pinyin = "hěn liù / liù liù liù"
+meaning = "skilful, awesome (6 liù sounds like 溜 liū, slick)"
+register = "online"
+
+[[slang]]
+id = "L1-0132"  # 还
+expr = "还行"
+pinyin = "hái xíng"
+meaning = "it's OK; not bad"
+register = "spoken"
+
+[[slang]]
+id = "L1-0132"  # 还
+expr = "还有这种操作？"
+pinyin = "hái yǒu zhè zhǒng cāozuò?"
+meaning = "you can do that?! (surprise at a clever or outrageous move)"
+register = "online"
+
+[[slang]]
+id = "L1-0302"  # 去
+expr = "去你的"
+pinyin = "qù nǐ de"
+meaning = "get lost!; get away with you (often joking)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0356"  # 她
+expr = "TA"
+pinyin = "tā"
+meaning = "he or she, written in Latin letters online when the sex is unknown or doesn't matter"
+register = "online"
+
+[[slang]]
+id = "L1-0469"  # 着
+expr = "等着瞧"
+pinyin = "děngzhe qiáo"
+meaning = "just you wait (and see)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0400"  # 想
+expr = "想得美"
+pinyin = "xiǎng de měi"
+meaning = "dream on!; in your dreams"
+register = "spoken"
+
+[[slang]]
+id = "L1-0400"  # 想
+expr = "想多了"
+pinyin = "xiǎng duō le"
+meaning = "you're overthinking it"
+register = "spoken"
+
+[[slang]]
+id = "L1-0121"  # 给
+expr = "给力"
+pinyin = "gěilì"
+meaning = "awesome; impressive (literally “giving power”)"
+register = "online"
+
+[[slang]]
+id = "L1-0121"  # 给
+expr = "给跪了"
+pinyin = "gěi guì le"
+meaning = "I bow down to you (amazed, or defeated)"
+register = "online"
+
+[[slang]]
+id = "L1-0232"  # 没
+expr = "没毛病"
+pinyin = "méi máobìng"
+meaning = "spot on; nothing wrong with that"
+register = "online"
+
+[[slang]]
+id = "L1-0232"  # 没
+expr = "没谁了"
+pinyin = "méi shéi le"
+meaning = "no one can beat that (praise or sarcasm)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0236"  # 没有
+expr = "木有"
+pinyin = "mù yǒu"
+meaning = "nope, haven't (a cute spelling of 没有)"
+register = "online"
+
+[[slang]]
+id = "L1-0270"  # 能
+expr = "正能量"
+pinyin = "zhèng néngliàng"
+meaning = "positive energy; uplifting content (also used mockingly of propaganda)"
+register = "online"
+
+[[slang]]
+id = "L1-0254"  # 那
+expr = "那啥"
+pinyin = "nà shá"
+meaning = "um, that thing; you know (a filler)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0254"  # 那
+expr = "那叫一个…"
+pinyin = "nà jiào yī gè …"
+meaning = "really, truly … (那叫一个爽, that was a real thrill)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0192"  # 看
+expr = "看脸"
+pinyin = "kàn liǎn"
+meaning = "it's all about looks (这是个看脸的世界)"
+register = "online"
+
+[[slang]]
+id = "L1-0192"  # 看
+expr = "看热闹"
+pinyin = "kàn rènao"
+meaning = "to watch the fun as a bystander"
+register = "spoken"
+
+[[slang]]
+id = "L1-0500"  # 做
+expr = "做梦"
+pinyin = "zuòmèng"
+meaning = "dream on (做梦吧!; literally “to dream”)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0328"  # 什么
+expr = "什么鬼"
+pinyin = "shénme guǐ"
+meaning = "what the heck?"
+register = "online"
+
+[[slang]]
+id = "L1-0328"  # 什么
+expr = "什么情况"
+pinyin = "shénme qíngkuàng"
+meaning = "what's going on?"
+register = "spoken"
+
+[[slang]]
+id = "L1-0005"  # 吧
+expr = "好吧"
+pinyin = "hǎo ba"
+meaning = "fine, OK (reluctantly)"
+register = "spoken"
+
+[[slang]]
+id = "L1-0005"  # 吧
+expr = "网吧"
+pinyin = "wǎngbā"
+meaning = "internet café; this 吧 is “bar”, as in 酒吧 jiǔbā"
+register = "spoken"
+
+[[slang]]
+id = "L1-0076"  # 点
+expr = "点赞"
+pinyin = "diǎnzàn"
+meaning = "to like (a post)"
+register = "online"
+
+[[slang]]
+id = "L1-0131"  # 过
+expr = "过气"
+pinyin = "guòqì"
+meaning = "past it; a has-been (of a celebrity)"
+register = "online"

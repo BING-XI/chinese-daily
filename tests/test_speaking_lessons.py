@@ -1,0 +1,917 @@
+"""Speaking tests in a lesson: a word's third memory, kept like its reading and writing ones, and
+the page that listens (with a made-up microphone and listening process)."""
+
+import os
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+from PySide6.QtCore import QObject, Signal  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from chinese_daily import phones as ph  # noqa: E402
+from chinese_daily import pinyin as py  # noqa: E402
+from chinese_daily import speaking  # noqa: E402
+from chinese_daily.memory import KNOWN  # noqa: E402
+from chinese_daily.paths import CONTENT_DB  # noqa: E402
+from chinese_daily.session import SAID_MAX, Attempt, Session, Step  # noqa: E402
+from chinese_daily.settings import Settings  # noqa: E402
+from chinese_daily.store import Store  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
+
+DE, LE, WO, SHI, NI, HAO = "L1-0067", "L1-0210", "L1-0380", "L1-0337", "L1-0271", "L1-0138"  # 的 了 我 是 你 好
+WORDS = [DE, LE, WO, SHI, NI, HAO]
+
+
+class Clock:
+    def __init__(self):
+        self.t = datetime(2026, 11, 23, 10, 0).astimezone().astimezone(timezone.utc)  # 10:00 local time
+
+    def __call__(self):
+        return self.t
+
+    def advance(self, **kw):
+        self.t += timedelta(**kw)
+
+
+@pytest.fixture
+def env(tmp_path):
+    clock = Clock()
+    return Store(progress_path=tmp_path / "p.sqlite", clock=clock), clock
+
+
+def settings(**kw):
+    return Settings(new_per_day=0, sentences_per_day=0, **kw)
+
+
+def read_yesterday(store, words=WORDS):
+    """The words were passed by reading yesterday, well enough not to be due today."""
+    for wid in words:
+        store.learn(wid, store.study_day() - timedelta(days=1), half_life=8, days=4)
+
+
+def say(session: Session, score: float = 1.0) -> list:
+    """Answer the speaking tests on the current page, each with this score."""
+    steps = session.group()
+    assert steps and all(st.direction == "speak" for st in steps)
+    return session.answer_group([Attempt(score, pinyin="de5", direction="speak") for _ in steps])
+
+
+# ---------------------------------------------------------------- the store and the session
+def test_a_word_passed_by_reading_is_due_to_be_said_when_speaking_is_possible(env):
+    store, _ = env
+    read_yesterday(store)
+    day = store.study_day()
+    assert store.due(day) == [] and store.due(day, writing=True, speaking=False) == [(w, "write") for w in WORDS]
+    assert sorted(store.due(day, speaking=True)) == sorted((w, "speak") for w in WORDS)
+    assert store.status(0).due == 0 and store.status(0, speaking=True).due == len(WORDS)
+    assert Session(store, settings()).current().kind == "done"
+
+
+def test_a_word_not_yet_read_is_not_said(env):
+    store, _ = env
+    store.introduce(WO, store.study_day())
+    assert store.due(store.study_day(), speaking=True) == [(WO, "read")]
+
+
+def test_a_word_whose_sounds_the_model_has_no_labels_for_is_never_said(env):
+    store, _ = env
+    odd = [r[0] for r in store.db.execute("SELECT id FROM c.words WHERE source='hsk' AND pinyin IN ('ǹg', 'ń', 'hm', 'ńg')")]
+    assert store.speakable(WO) and all(not store.speakable(w) for w in odd)
+    read_yesterday(store, odd[:1])
+    assert store.due(store.study_day(), speaking=True) == []
+
+
+def test_speaking_tests_come_after_the_reading_tests(env):
+    store, _ = env
+    read_yesterday(store, [WO, NI])
+    store.learn(SHI, store.study_day() - timedelta(days=3))  # due for reading too
+    s = Session(store, settings(), speaking=True)
+    assert [st.direction for st in s.queue] == ["read", "speak", "speak", "speak"]
+
+
+def test_a_word_is_shown_with_its_pinyin_until_saying_it_is_known(env):
+    store, clock = env
+    read_yesterday(store, [WO])
+    s = Session(store, settings(), speaking=True)
+    assert s.current().prompt == "pinyin"
+    for _ in range(2):  # new this way: two right tries pass it
+        assert s.current().direction == "speak"
+        say(s)
+    assert s.current().kind == "done"
+    mem = store.memory(WO, "speak")
+    assert mem.learned and mem.consolidation < KNOWN
+    assert store.memory(WO).last_day == s.day - timedelta(days=1)  # the reading memory is left alone
+    for _ in range(3):  # each next day it is said right at once, until it is known
+        clock.advance(days=1)
+        s = Session(store, settings(), speaking=True)
+        prompts = [st.prompt for st in s.queue if st.direction == "speak"]
+        if store.memory(WO, "speak").consolidation >= KNOWN:
+            assert prompts == ["hanzi"]
+            break
+        assert prompts == ["pinyin"]
+        while s.current().kind != "done":  # its reading may be due again too
+            say(s) if s.current().direction == "speak" else s.answer(1)
+    else:
+        raise AssertionError("never known")
+
+
+def test_a_speaking_try_is_right_from_the_lower_mark(env):
+    store, _ = env
+    read_yesterday(store, [WO])
+    store.learn(WO, store.study_day() - timedelta(days=6), half_life=1, days=3, direction="speak")
+    s = Session(store, settings(), speaking=True)
+    outcome, = s.answer_group([Attempt(0.8, pinyin="wo3", direction="speak")])  # heard right, none too surely
+    assert outcome.passed and store.memory(WO, "speak").last_day == s.day
+    assert store.db.execute("SELECT right FROM attempts WHERE direction='speak'").fetchone() == (1,)
+    assert 2.0 < store.memory(WO, "speak").days < 4.0  # it counts for less than a try at 100% would
+
+
+def test_a_word_said_wrong_comes_back_until_it_is_said_right(env):
+    store, _ = env
+    read_yesterday(store, [WO, NI, SHI, DE])
+    s = Session(store, settings(), speaking=True)
+    s.queue = [replace(st, page=None) for st in s.queue]  # pages of one at a time
+    s._group = [s.queue[0]]
+    first = s.queue[0].ref
+    outcome, = s.answer_group([Attempt(0.575, pinyin="wo4", direction="speak")])  # one tone wrong
+    assert not outcome.passed and not store.memory(first, "speak").learned
+    assert [st.ref for st in s.queue].index(first) == 2  # after two other words
+    assert store.tries(first, s.day, "speak") == [(0.575, False)] and store.tries(first, s.day) == []
+
+
+def test_a_page_has_at_most_four_words_to_say_all_shown_the_same(env):
+    store, _ = env
+    ids = [r[0] for r in store.db.execute("SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 40")]
+    read_yesterday(store, ids)
+    for wid in ids[:10]:  # known: shown without pinyin
+        store.learn(wid, store.study_day() - timedelta(days=6), half_life=1, days=3, direction="speak")
+    s = Session(store, settings(), speaking=True)
+    sizes = set()
+    while s.current().kind != "done":
+        step = s.current()
+        if step.kind == "similar":  # so many words bring pages of similar words and tone questions
+            s.finish_similar()
+        elif step.kind == "explain":
+            s.finish_explain()
+        elif step.kind == "tone":
+            s.answer_tone("1", True)
+        elif step.direction != "speak":
+            s.answer_group([Attempt(1.0, direction=st.direction) for st in s.group()])
+        else:
+            steps = s.group()
+            sizes.add(len(steps))
+            assert len(steps) <= SAID_MAX and len({st.prompt for st in steps}) == 1
+            say(s)
+    assert max(sizes) > 1
+
+
+def test_a_new_word_is_read_then_said_in_turns(env):
+    store, _ = env
+    s = Session(store, Settings(new_per_day=1, sentences_per_day=0), speaking=True)
+    wid = s.current().ref
+    s.finish_intro()
+    ways = []
+    for _ in range(12):
+        step = s.current()
+        if step.kind == "done":
+            break
+        ways.append(step.direction)
+        s.answer_group([Attempt(1.0, direction=step.direction)])
+    assert ways == ["read", "speak", "read", "speak"]
+    assert store.memory(wid).learned and store.memory(wid, "speak").learned
+
+
+def test_words_not_due_that_fill_a_round_are_said_too(env):
+    store, _ = env
+    read_yesterday(store)
+    for wid in WORDS:  # nothing due
+        store.learn(wid, store.study_day() - timedelta(days=1), half_life=8, days=4, direction="speak")
+    ways = set()
+    s = Session(store, settings(), speaking=True)
+    for _ in range(20):
+        s.next_round()
+        ways |= {st.direction for st in s.queue if st.kind == "test" and st.direction != "similar"}
+    assert ways == {"read", "speak"}
+
+
+SH_X, I_UN, E_OU = ("initial", "sh", "x"), ("final", "iii", "vn"), ("final", "e", "ou")
+
+
+def test_a_sound_heard_as_another_brings_a_page_on_the_two_once_a_day(env):
+    store, _ = env
+    read_yesterday(store, [SHI, LE, DE, WO])
+    s = Session(store, settings(), speaking=True)
+    s.queue.sort(key=lambda st: [SHI, LE, DE, WO].index(st.ref))
+    s._group = [s.queue[0]]
+    s.answer_group([Attempt(0.15, pinyin="xvn4", direction="speak", sounds=(SH_X, I_UN))])
+    page = s.current()
+    assert page.kind == "sound" and page.ref == SHI and page.sounds == (SH_X, I_UN)
+    s.finish_sound()
+    assert s.current().kind == "test" and s.current().ref == LE
+    s._group = [s.queue[0]]
+    s.answer_group([Attempt(0.32, pinyin="lou5", direction="speak", sounds=(E_OU,))])
+    assert s.current().kind == "sound" and s.current().sounds == (E_OU,)
+    s.finish_sound()
+    s._group = [s.queue[0]]  # 的 with the same slip: its pair has had its page today
+    assert s.current().ref == DE
+    s.answer_group([Attempt(0.32, pinyin="dou5", direction="speak", sounds=(E_OU,))])
+    assert s.current().kind == "test"
+    assert Session(store, settings(), speaking=True).sounds_explained == set()  # another day, or the app started again
+
+
+def test_sounds_that_are_no_known_pair_bring_no_page(env):
+    store, _ = env
+    read_yesterday(store, [SHI, WO])
+    s = Session(store, settings(), speaking=True)
+    s._group = [s.queue[0]]
+    s.answer_group([Attempt(0.15, pinyin="ma1", direction="speak", sounds=(("initial", "sh", "m"), ("final", "iii", "a")))])
+    assert s.current().kind == "test"  # another word altogether: nothing to learn from the pairs
+
+
+def test_tone_mistakes_list_a_tone_said_wrong(env):
+    store, _ = env
+    read_yesterday(store, [WO])
+    s = Session(store, settings(), speaking=True)
+    s.answer_group([Attempt(0.575, pinyin="wo4", direction="speak")])
+    mistake, = store.tone_mistakes(s.day)
+    assert mistake.word_id == WO and mistake.typed == {4: 1}
+
+
+# ---------------------------------------------------------------- the page
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+class SilentSpeech:
+    voice = "zf_001"
+
+    def __init__(self):
+        self.played = []
+
+    def play_files(self, files):
+        self.played.append(files)
+
+    def __getattr__(self, name):
+        return lambda *a, **k: False
+
+
+class Cutter:
+    speaking = False
+    resets = 0
+
+    def reset(self):
+        self.resets += 1
+
+
+class Mic(QObject):
+    """A microphone that hears what the test says it does."""
+
+    utterance = Signal(object)
+    level = Signal(float, bool)
+
+    def __init__(self):
+        super().__init__()
+        self.listening, self.cutter, self.flushed = False, Cutter(), 0
+
+    def start(self):
+        self.listening = True
+        return True
+
+    def stop(self):
+        self.listening = False
+
+    def configure(self, _device):
+        pass
+
+    def flush(self):
+        self.flushed += 1
+
+    def hear(self, sound=True):
+        self.utterance.emit(np.ones(1600) if sound else np.zeros(0))
+
+
+class Ear(QObject):
+    """A listening process that hears every word said right, except those named in `wrong`
+    (their last syllable in another tone); an utterance of no samples holds nothing."""
+
+    heard = Signal(int, object)
+    failed = Signal(int, str)
+
+    def __init__(self):
+        super().__init__()
+        self.n, self.files, self.wrong, self.broken, self.warmed = 0, {}, set(), False, 0
+        self.sure = (None, 1.0, 1.0)  # how sure of each syllable's initial, final and tone
+        self.mishear: dict[str, tuple[str, str]] = {}  # a word heard with another initial and final
+        self.wav = ""  # a recording to give every utterance, each syllable half a second of it
+
+    def available(self):
+        return True
+
+    def warm(self):
+        self.warmed += 1
+
+    def ask(self, samples, pinyin, word_id=""):
+        from PySide6.QtCore import QTimer
+
+        self.n += 1
+        n = self.n
+        if self.broken:
+            QTimer.singleShot(0, lambda: self.failed.emit(n, "broken"))
+            return n
+        said = []
+        word = ph.word_sounds(pinyin)
+        for k, s in enumerate(word):
+            bad = word_id in self.wrong and k == len(word) - 1
+            if word_id in self.mishear:
+                initial, final = self.mishear[word_id]
+                said.append(speaking.Said(initial, final, s.tone, False, False, True, [], 0.0, 0.0, [], 0.0, 0.0, 1.0))
+                continue
+            said.append(speaking.Said(s.initial, s.finals[-1], s.tone % 4 + 1 if bad else s.tone, True, True, not bad,
+                                      [], 0.5 * k, 0.5 * k + 0.5, [0.0, 2.0, 4.0], *self.sure))
+        self.files[n] = self.wav or f"/tmp/said-{n}.wav"
+        result = speaking.Heard(pinyin, said, len(samples) > 0)
+        # answered once the window has noted the request's number, as the real process's answer is
+        QTimer.singleShot(0, lambda: self.heard.emit(n, result))
+        return n
+
+
+def lesson(app, tmp_path, monkeypatch, words, known=(), **kw):
+    """A lesson in which the words, read well yesterday, are to be said; those in `known` have
+    been said right on enough days to be shown without pinyin."""
+    from chinese_daily import microphone
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    read_yesterday(store, words)
+    for wid in known:
+        store.learn(wid, store.study_day() - timedelta(days=6), half_life=1, days=3, direction="speak")
+    mic, ear = Mic(), Ear()
+    win = window_module.LessonWindow(store, settings(**kw), SilentSpeech(), mic, ear)
+    win.resize(900, 860)
+    win.open()
+    win.start()
+    return store, win, mic, ear
+
+
+def page_text(win):
+    from PySide6.QtWidgets import QLabel
+
+    return " ".join(lab.text() for lab in win.scroll.widget().findChildren(QLabel))
+
+
+def settle(app):
+    for _ in range(4):
+        app.processEvents()
+
+
+def test_a_word_is_said_and_checked_as_soon_as_it_is_heard(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    assert win.direction == "speak" and mic.listening and ear.warmed
+    assert "我" in page_text(win) and "wǒ" in page_text(win)  # new to say: with its pinyin
+    assert not win.inputs  # nothing to type
+    mic.hear()
+    settle(app)
+    assert win.results is not None and not mic.listening
+    r, = win.results
+    assert r.direction == "speak" and r.score == 1 and r.pinyin == "wo3" and r.recording.endswith(".wav")
+    assert "Next speaking test" not in page_text(win) and "Again in this round" in page_text(win)  # new: twice
+    win.play_mine()
+    assert win.speech.played == [[r.recording]]
+    win._next()
+    assert store.tries(WO, win.session.day, "speak") == [(1.0, False)]
+
+
+def test_a_word_known_is_shown_without_its_pinyin(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], known=[WO])
+    assert win.direction == "speak" and win.prompt == "hanzi"
+    assert "我" in page_text(win) and "wǒ" not in page_text(win)
+    mic.hear()
+    settle(app)
+    assert "Next speaking test: tomorrow" in page_text(win)
+    win._next()
+    assert win.session.current().kind == "done" and store.memory(WO, "speak").last_day == win.session.day
+
+
+def test_a_tone_said_wrong_is_shown_as_heard(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    ear.wrong = {WO}
+    mic.hear()
+    settle(app)
+    r, = win.results
+    assert r.score == pytest.approx(0.575) and r.pinyin == "wo4" and r.pinyin_half and not r.pinyin_ok
+    assert "wò" in page_text(win) and "Again in this round" in page_text(win)
+
+
+def test_a_word_heard_wrong_can_be_accepted_as_said_right(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], known=[WO])
+    ear.wrong = {WO}
+    mic.hear()
+    settle(app)
+    r, = win.results
+    assert win._can_accept(r) and "Accept my pronunciation" in " ".join(
+        b.text() for b in win.footer.findChildren(type(win.check_button)))
+    win.accept_meaning()  # the A key
+    assert r.accepted and r.score == 1 and not win._can_accept(r) and "(accepted)" in page_text(win)
+    win._next()
+    assert store.memory(WO, "speak").last_day == win.session.day  # passed
+    assert store.tone_mistakes(win.session.day) == []  # and not listed as a tone said wrong
+    assert store.db.execute("SELECT pinyin, accepted, score FROM attempts WHERE direction='speak'").fetchall() == [
+        ("wo4", 1, 1.0)]
+
+
+def test_a_word_heard_right_shows_how_sure_and_the_part_least_sure(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], known=[WO])
+    ear.sure = (None, 0.9, 0.3)  # the tone barely heard as a third
+    mic.hear()
+    settle(app)
+    r, = win.results
+    assert r.score == pytest.approx(1 - 0.25 * (1 - (0.3 * 0.9 + 0.5 * 0.3) / 0.8)) and not win._can_accept(r)
+    text = page_text(win)
+    assert "Least sure" in text and "the tone of wǒ" in text and "30%" in text and "Next speaking test: tomorrow" in text
+    win._next()
+    assert store.tries(WO, win.session.day, "speak") == [(pytest.approx(r.score), False)]
+    assert store.memory(WO, "speak").last_day == win.session.day  # under 90%, and right all the same
+
+
+def test_a_sound_heard_as_another_is_shown_and_explained_on_a_page_of_its_own(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [SHI, WO, NI], known=[SHI, WO, NI])
+    win.session.queue.sort(key=lambda st: [SHI, WO, NI].index(st.ref))
+    win.session._group = []
+    win.render()
+    while len(win.tested) > 1 or win.tested[0].id != SHI:  # a page with 是 alone
+        win.session._group = [win.session.queue[0]]
+        win.render()
+    ear.mishear = {SHI: ("x", "vn")}
+    mic.hear()
+    settle(app)
+    r, = win.results
+    assert r.score == pytest.approx(0.15) and "xùn" in page_text(win)  # ü is written u after x
+    win._next()
+    assert win.session.current().kind == "sound"
+    text = page_text(win)
+    assert "THE WORD'S SOUND" in text and "THE SOUND HEARD" in text
+    assert "curls up and back" in text and "stays down behind the lower teeth" in text  # sh, x and how they differ
+    assert "i after zh, ch, sh and r" in text and "ün" in text
+    assert "IN YOUR WORDS" in text and "是" in text
+    win._enter()  # Got it
+    assert win.session.current().kind == "test" and win.direction == "speak"
+
+
+def test_a_word_accepted_as_said_right_brings_no_page_on_its_sounds(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [SHI], known=[SHI])
+    ear.mishear = {SHI: ("x", "vn")}
+    mic.hear()
+    settle(app)
+    win.accept_meaning()
+    win._next()
+    assert win.session.current().kind == "done"
+
+
+def test_a_word_said_right_or_not_said_has_nothing_to_accept(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    mic.hear()
+    settle(app)
+    assert not win._can_accept(win.results[0])
+    win._next()
+    win.shown_at -= 2
+    win._check()  # nothing said
+    assert win.results[0].said is None and not win._can_accept(win.results[0])
+
+
+def test_without_tones_tested_a_tone_said_wrong_costs_nothing(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], test_tones=False)
+    ear.wrong = {WO}
+    mic.hear()
+    settle(app)
+    assert win.results[0].score == 1
+
+
+def test_a_sound_with_no_word_in_it_leaves_the_word_waiting(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    mic.hear(sound=False)  # a cough
+    settle(app)
+    assert win.results is None and mic.listening and win.spoken == [None]
+    mic.hear()
+    settle(app)
+    assert win.results is not None
+
+
+def test_words_on_one_page_are_said_one_after_another(app, tmp_path, monkeypatch):
+    import random
+
+    random.seed(5)
+    ids = [r[0] for r in Store(progress_path=tmp_path / "q.sqlite").db.execute(
+        "SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 30")]
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, ids)
+    while len(win.tested) < 2:  # a page of one word: say it and go on
+        mic.hear()
+        settle(app)
+        win._next()
+    n = len(win.tested)
+    ear.wrong = {win.tested[1].id}
+    for i in range(n):
+        assert win.results is None and win._saying() == i
+        mic.hear()
+        settle(app)
+    assert [r.score == 1 for r in win.results] == [i != 1 for i in range(n)]
+    assert [r.word.id for r in win.results] == [w.id for w in win.tested]
+
+
+def many_words(tmp_path):
+    return [r[0] for r in Store(progress_path=tmp_path / "q.sqlite").db.execute(
+        "SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 30")]
+
+
+def page_of_several(app, win, mic):
+    """Go on to a page with two or more words to say."""
+    while len(win.tested) < 2:
+        mic.hear()
+        settle(app)
+        win._next()
+
+
+def test_what_has_been_heard_of_a_page_can_be_forgotten_and_said_again(app, tmp_path, monkeypatch):
+    import random
+
+    random.seed(5)
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, many_words(tmp_path))
+    page_of_several(app, win, mic)
+    mic.hear()  # something else in the room, taken for the first word
+    settle(app)
+    assert win._saying() == 1 and win.results is None
+    win._backspace()
+    assert win._saying() == 0 and win.spoken == [None] * len(win.tested) and mic.listening and mic.cutter.resets == 1
+    for _ in win.tested:
+        mic.hear()
+        settle(app)
+    assert win.results is not None and all(r.score == 1 for r in win.results)
+
+
+def test_a_test_can_be_said_again_from_its_result_which_then_counts_for_nothing(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], known=[WO])
+    ear.wrong = {WO}
+    mic.hear()
+    settle(app)
+    assert win.results[0].score < 1 and "Say again" in " ".join(
+        b.text() for b in win.footer.findChildren(type(win.check_button)))
+    win._backspace()
+    assert win.results is None and mic.listening and win.direction == "speak" and win.tested[0].id == WO
+    assert store.tries(WO, win.session.day, "speak") == []  # the first result was never recorded
+    ear.wrong = set()
+    mic.hear()
+    settle(app)
+    win._next()
+    assert store.tries(WO, win.session.day, "speak") == [(1.0, False)]
+
+
+def buttons(win, where=None):
+    from PySide6.QtWidgets import QPushButton
+
+    return [b for b in (where or win).findChildren(QPushButton) if b.isVisibleTo(win) or where is not None]
+
+
+def test_one_word_heard_can_be_forgotten_and_said_again_before_the_check(app, tmp_path, monkeypatch):
+    import random
+
+    random.seed(5)
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, many_words(tmp_path))
+    page_of_several(app, win, mic)
+    n = len(win.tested)
+    mic.hear()
+    settle(app)
+    if n > 2:
+        mic.hear()
+        settle(app)
+    said = win._saying()
+    win.say_views[0][1].click()  # the first word's tick: say that one again
+    assert win._saying() == 0 and win.spoken[0] is None and win.results is None
+    assert all(heard is not None for heard in win.spoken[1:said])  # the others heard stay heard
+    for _ in range(n - said + 1):
+        mic.hear()
+        settle(app)
+    assert win.results is not None and len(win.results) == n
+
+
+def test_one_word_of_a_checked_page_can_be_said_again(app, tmp_path, monkeypatch):
+    import random
+
+    random.seed(5)
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, many_words(tmp_path))
+    page_of_several(app, win, mic)
+    words = list(win.tested)
+    ear.wrong = {words[1].id}
+    for _ in words:
+        mic.hear()
+        settle(app)
+    before = list(win.results)
+    assert not before[1].pinyin_ok and "Say all again" in " ".join(b.text() for b in buttons(win, win.footer))
+    assert sum(b.text() == "Say again" for b in buttons(win, win.scroll.widget())) == len(words)  # one on each card
+    win._say_word_again(1)
+    assert win.results is None and win.tested == [words[1]] and mic.listening and len(win.say_views) == 1
+    ear.wrong = set()
+    mic.hear()
+    settle(app)
+    assert [r.word.id for r in win.results] == [w.id for w in words] and win.tested == words
+    assert win.results[1].pinyin_ok and win.results[1] is not before[1]
+    assert win.results[0] is before[0] and win.results[2:] == before[2:]  # the other words' results stand
+    win._next()
+    day = win.session.day
+    assert [len(store.tries(w.id, day, "speak")) for w in words] == [1] * len(words)
+    assert store.tries(words[1].id, day, "speak")[0][0] == 1.0  # the try said again is the one that counts
+
+
+def test_a_word_said_again_but_not_said_keeps_its_result(app, tmp_path, monkeypatch):
+    import random
+
+    random.seed(5)
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, many_words(tmp_path))
+    page_of_several(app, win, mic)
+    for _ in win.tested:
+        mic.hear()
+        settle(app)
+    before = list(win.results)
+    win._say_word_again(0)
+    win.shown_at -= 2
+    win._enter()
+    win._enter()  # checked with nothing said
+    assert win.results == before and all(a is b for a, b in zip(win.results, before)) and not mic.listening
+
+
+def test_each_word_and_each_character_of_it_has_its_own_recording_to_play(app, tmp_path, monkeypatch):
+    import wave
+
+    from chinese_daily import microphone
+
+    women = "L1-0381"  # 我们
+    recording = tmp_path / "said.wav"
+    microphone.save_wav(recording, np.linspace(-0.5, 0.5, 16000))  # one second
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [women, WO], known=[women, WO])
+    ear.wav = str(recording)
+    win.session.queue.sort(key=lambda st: [women, WO].index(st.ref))
+    win.session._group = [win.session.queue[0]]
+    win.render()
+    mic.hear()
+    settle(app)
+    texts = [b.text() for b in buttons(win, win.scroll.widget())]
+    assert "▶   My recording  ·  P" in texts and "▶   我" in texts and "▶   们" in texts
+    next(b for b in buttons(win, win.scroll.widget()) if b.text() == "▶   们").click()
+    part, = win.speech.played[-1]
+    with wave.open(part) as f:  # the second half-second, with a little either side
+        assert f.getnframes() / f.getframerate() == pytest.approx(0.55, abs=0.01)
+    next(b for b in buttons(win, win.scroll.widget()) if b.text().startswith("▶   My recording")).click()
+    assert win.speech.played[-1] == [str(recording)]
+    win._next()
+    mic.hear()  # 我: one character, so one button
+    settle(app)
+    texts = [b.text() for b in buttons(win, win.scroll.widget())]
+    assert "▶   My recording  ·  P" in texts and "▶   我" not in texts
+
+
+def test_a_part_of_a_recording_is_cut_out_once(tmp_path):
+    import wave
+
+    from chinese_daily import microphone
+
+    recording = tmp_path / "said.wav"
+    microphone.save_wav(recording, np.arange(32000) / 32000)
+    first = microphone.part(recording, 0.5, 1.0)
+    with wave.open(first) as f:
+        assert f.getframerate() == 16000 and f.getnframes() == 0.6 * 16000
+        start = np.frombuffer(f.readframes(1), dtype="<i2")[0] / 32767
+    assert start == pytest.approx(0.45 * 16000 / 32000, abs=0.001)
+    assert microphone.part(recording, 0.5, 1.0) == first and microphone.part(recording, 0.0, 0.2) != first
+    assert microphone.part(tmp_path / "gone.wav", 0.0, 0.5) is None
+
+
+def to_the_sounds_page(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [SHI], known=[SHI])
+    ear.mishear = {SHI: ("x", "vn")}
+    mic.hear()
+    settle(app)
+    win._next()
+    assert win.session.current().kind == "sound" and not mic.listening
+    return store, win, mic, ear
+
+
+def test_the_word_can_be_said_again_on_the_sounds_page(app, tmp_path, monkeypatch):
+    store, win, mic, ear = to_the_sounds_page(app, tmp_path, monkeypatch)
+    assert "Say it  ·  ⌫" in [b.text() for b in buttons(win, win.footer)]
+    win._backspace()
+    assert mic.listening and win.drill_on and win.drill.id == SHI
+    mic.hear()  # heard as xün again
+    settle(app)
+    assert not mic.listening and not win.drill_on and win.drill_answer.score == pytest.approx(0.15)
+    assert "Heard" in page_text(win) and "xùn" in page_text(win) and "THE WORD'S SOUND" in page_text(win)
+    ear.mishear = {}
+    win._backspace()  # and again, right this time
+    mic.hear()
+    settle(app)
+    assert win.drill_answer.score == 1 and win.session.current().kind == "sound"
+    win.play_mine()
+    assert win.speech.played[-1] == [win.drill_answer.recording]
+    assert len(store.tries(SHI, win.session.day, "speak")) == 1  # only the test's own try is recorded
+    win._enter()  # Got it
+    assert win.drill is None and win.session.current().kind == "test"
+
+
+def test_a_sound_with_no_word_in_it_leaves_the_sounds_page_listening(app, tmp_path, monkeypatch):
+    store, win, mic, ear = to_the_sounds_page(app, tmp_path, monkeypatch)
+    win._backspace()
+    mic.hear(sound=False)
+    settle(app)
+    assert mic.listening and win.drill_on and win.drill_answer is None
+    win._enter()  # going on ends it: the next page is 是's own test again, listening for that
+    assert not win.drill_on and win.drill is None and win.session.current().kind == "test" and win.utterances == []
+
+
+def test_a_tone_explainer_lets_the_word_be_said_again_too(app, tmp_path, monkeypatch):
+    from chinese_daily.session import Step
+
+    women = "L1-0381"  # 我们: 们 is said in the neutral tone
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [women], known=[women])
+    win.session.queue.insert(0, Step("explain", women, at=(1,)))
+    win.render()
+    assert win.drill.id == women and "Say it  ·  ⌫" in [b.text() for b in buttons(win, win.footer)]
+    win._backspace()
+    mic.hear()
+    settle(app)
+    assert win.drill_answer is not None and win.drill_answer.score == 1 and "Heard" in page_text(win)
+    assert store.tries(women, win.session.day, "speak") == []
+
+
+def at_the_end(app, tmp_path, monkeypatch, words, log="", **kw):
+    """A window on its done page: the words were read and said today. `log` is its speech log."""
+    from chinese_daily import microphone
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    monkeypatch.setattr(microphone, "SPEECH_LOG", tmp_path / "speech.jsonl")
+    if log:
+        (tmp_path / "speech.jsonl").write_text(log)
+    from chinese_daily import window as window_module
+
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    for wid in words:
+        store.learn(wid, store.study_day(), half_life=8, days=4)
+        store.learn(wid, store.study_day(), direction="speak")
+    store.complete_day(store.study_day())
+    mic, ear = Mic(), Ear()
+    win = window_module.LessonWindow(store, settings(**kw), SilentSpeech(), mic, ear)
+    win.resize(1500, 900)
+    win.open()
+    return store, win, mic, ear
+
+
+def said_line(pinyin: str, initial: str, final: str, ok: bool) -> str:
+    import json
+
+    word = ph.word_sounds(pinyin)[0]
+    said = speaking.Said(initial, final, word.tone, ok, ok, True, [], 0.0, 0.5, [], 0.9 if ok else 0.0,
+                         0.9 if ok else 0.0, 0.8)
+    return json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "word": "w", "pinyin": pinyin, "wav": "",
+                       "heard": speaking.Heard(pinyin, [said], True).to_json()}) + "\n"
+
+
+def test_the_sounds_list_shows_every_sound_and_how_it_fared(app, tmp_path, monkeypatch):
+    log = said_line("shì", "x", "vn", False) * 2 + said_line("shì", "sh", "iii", True)
+    store, win, mic, ear = at_the_end(app, tmp_path, monkeypatch, [SHI, WO, NI], log)
+    assert win.page == "done" and "Sounds  ·  V" in [b.text() for b in buttons(win, win.scroll.widget())]
+    win.show_sounds()
+    text = page_text(win)
+    assert win.page == "sounds" and not mic.listening
+    for name in ("TONES", "TONE CHANGES", "INITIALS", "FINALS", "Third tone", "The neutral tone", "zh", "ü",
+                 "i after zh, ch, sh and r", "HEARD RIGHT", "HEARD AS"):
+        assert name in text, name
+    assert "1 of 3" in text and "×2" in text  # sh: right once in three, heard as x twice
+    win._enter()
+    assert win.page == "done"  # back where it was opened from
+
+
+def test_a_sound_has_a_page_of_its_own_to_read_hear_and_say(app, tmp_path, monkeypatch):
+    log = said_line("shì", "x", "vn", False) * 2 + said_line("shì", "sh", "iii", True)
+    store, win, mic, ear = at_the_end(app, tmp_path, monkeypatch, [SHI, WO, NI], log)
+    win.show_sounds()
+    win.render_sound("initial", "sh")
+    text = page_text(win)
+    assert win.page == "sound" and win.drill.id == SHI and not mic.listening
+    assert "curls up and back" in text and "1 of 3" in text and "WORDS WITH IT" in text and "OFTEN TAKEN FOR" in text
+    assert "是" in text and "s keeps it close behind the upper teeth" in text
+    words = win._sound_examples("initial", "sh")
+    assert words[0].id == SHI and len(words) == 6 and all(ph.word_sounds(w.pinyin) for w in words)  # filled from the course
+    said = [b for b in buttons(win, win.scroll.widget()) if b.text() == "Say it"]
+    assert len(said) == 6 and "Say it  ·  ⌫" in [b.text() for b in buttons(win, win.footer)]
+    ear.mishear = {SHI: ("x", "vn")}
+    win._backspace()  # say the first word
+    assert mic.listening and win.drill_on
+    mic.hear()
+    settle(app)
+    text = page_text(win)
+    assert not mic.listening and "This sound" in text and "heard as x" in text and "xùn" in text and "Said" in text
+    assert store.tries(SHI, win.session.day, "speak") == []  # said here, it is no try
+    ear.mishear = {}
+    said[1].click()  # another of the words
+    assert win.drill is words[1] or win.drill.id == words[1].id
+    mic.hear()
+    settle(app)
+    assert "This sound" in page_text(win) and "✓" in page_text(win)
+    win.play_mine()
+    assert win.speech.played[-1] == [win.drill_answer.recording]
+    win._enter()
+    assert win.page == "sounds" and win.drill is None
+
+
+def test_a_tone_and_a_tone_change_have_pages_too(app, tmp_path, monkeypatch):
+    women = "L1-0381"
+    store, win, mic, ear = at_the_end(app, tmp_path, monkeypatch, [SHI, WO, NI, women])
+    win.show_sounds()
+    win.render_sound("tone", "3")
+    text = page_text(win)
+    assert "Third tone" in text and "bottom of your voice" in text and "Second tone" in text  # and what it is taken for
+    assert {w.id for w in win._sound_examples("tone", "3")[:3]} == {WO, NI, women}
+    ear.wrong = {WO}
+    win._backspace()
+    mic.hear()
+    settle(app)
+    assert "This tone" in page_text(win) and "heard as" in page_text(win)
+    win.render_tone_rule("neutral")
+    text = page_text(win)
+    assert "The neutral tone" in text and "IN YOUR WORDS" in text and "们" in text and win.drill.id == women
+    win._enter()
+    assert win.page == "sounds"
+
+
+def test_without_a_microphone_the_sounds_can_still_be_read_and_heard(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+
+    store, win, mic, ear = at_the_end(app, tmp_path, monkeypatch, [SHI])
+    monkeypatch.setattr(microphone, "connected", lambda: False)
+    win.show_sounds()
+    assert "—" in page_text(win)
+    win.render_sound("final", "iong")
+    texts = [b.text() for b in buttons(win, win.scroll.widget())]
+    assert win.drill is None and "Say it" not in texts and any(t.startswith("▶   Listen") for t in texts)
+    win._backspace()
+    assert not mic.listening
+
+
+def test_backspace_still_takes_back_a_tone_and_does_nothing_on_other_pages(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], speech=False)
+    win._backspace()  # the done page
+    assert win.page == "done" and not mic.listening
+
+
+def test_a_word_not_said_is_marked_before_the_test_is_checked_and_scores_nothing(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    win.shown_at -= 2
+    win._enter()
+    assert win.results is None and win.warned  # the first Enter asks
+    win._enter()
+    r, = win.results
+    assert r.score == 0 and r.said is None and r.pinyin == "" and not mic.listening
+    assert "—" in page_text(win)
+    win._next()
+    assert store.tries(WO, win.session.day, "speak") == [(0.0, False)]
+
+
+def test_enter_takes_what_is_being_said_without_waiting_for_the_pause(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    mic.cutter.speaking = True
+    win.shown_at -= 2
+    win._enter()
+    assert mic.flushed == 1 and win.results is None and not win.warned
+
+
+def test_a_listening_process_that_fails_ends_the_speaking_tests(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO, NI])
+    ear.broken = True
+    mic.hear()
+    settle(app)
+    assert win.deaf and not win.speaking_possible() and not mic.listening
+    assert win.session.current().kind == "done" and not win.session.speaking  # nothing else was due
+    assert store.tries(WO, win.session.day, "speak") == [] and store.tries(NI, win.session.day, "speak") == []
+
+
+def test_speech_switched_off_or_no_microphone_means_no_speaking_tests(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO], speech=False)
+    assert not win.speaking_possible() and win.session.current().kind == "done"
+    store, win, mic, ear = lesson(app, tmp_path / "b", monkeypatch, [WO])
+    monkeypatch.setattr(microphone, "connected", lambda: False)
+    win.prepare()
+    assert not win.speaking_possible() and not win.session.speaking
+
+
+def test_the_word_list_shows_speaking_scores(app, tmp_path, monkeypatch):
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO, NI], known=[WO])
+    win.render_home()
+    win.show_word_list()
+    assert "SPEAKING" in page_text(win)
+    win.render_word(WO)
+    assert "speaking" in page_text(win)

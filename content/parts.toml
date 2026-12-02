@@ -1,0 +1,490 @@
+# Notes on the characters of the course that Make Me a Hanzi breaks into parts without naming
+# one of them (？). Written for this project, from the usual accounts (Shuowen and later
+# scholarship); where the origin is disputed, the note says "probably".
+#
+# part     what the unnamed part is; the app shows it drawn from the character's own strokes
+# origin   how the character came about, in place of Make Me a Hanzi's note (whose note is kept
+#          where this has none)
+# meanings what a named part means in this character, where that isn't its usual meaning
+# sound    the named part that gives the sound, in place of Make Me a Hanzi's ("" for none)
+# whole    true for a character that is one picture or a simplified shape, not built from
+#          parts: no parts are shown or drawn for you
+
+# ---------------------------------------------------------------- built from parts
+
+["有"]
+part = "a hand, written 又, which also gives the sound yòu"
+origin = "A hand holding a piece of meat: to have."
+meanings = { "月" = "meat, a form of 肉" }
+sound = ""
+
+["后"]
+part = "a person bending forward, written 人"
+origin = "A ruler giving orders with his mouth 口; later, a queen. Since the simplification it has also stood for 後, behind."
+
+["习"]
+part = "a wing: one half of 羽"
+origin = "A young bird beating its wings again and again: to practise. The simplification kept one wing."
+meanings = { "冫" = "feathers" }
+
+["右"]
+part = "a right hand, written 又, which also gives the sound yòu"
+origin = "A right hand and a mouth 口: the hand that feeds the mouth."
+
+["以"]
+part = "a plough, or a tool: 㠯"
+origin = "A person 人 with a tool: to use, by means of."
+
+["向"]
+part = "the walls and roof of a house"
+origin = "A window 口 in the wall of a house: the way it faces, towards."
+meanings = { "口" = "a window" }
+
+["春"]
+part = "plants 艸 sprouting from the ground 屯, the two run together; 屯 tún once gave the sound"
+origin = "Plants sprouting in the sun 日: spring."
+
+["每"]
+part = "an ornament in the hair"
+origin = "A woman 母 wearing an ornament in her hair; borrowed for 'every'. 母 mǔ gives the sound."
+
+["及"]
+part = "a person, written 人"
+origin = "A hand 又 catching a person from behind: to reach."
+meanings = { "又" = "a hand" }
+
+["择"]
+part = "the worn-down top of 睪 yì, which gave the sound"
+origin = "A hand 扌 picking things out: to choose."
+
+["释"]
+part = "the worn-down top of 睪 yì, which gave the sound"
+origin = "Sorting 釆 things out: to explain."
+
+["译"]
+part = "the worn-down top of 睪 yì, which gave the sound"
+origin = "Words 讠 put into another language: to translate."
+
+["劲"]
+part = "the worn-down 巠 jīng, which gave the sound"
+origin = "Strength 力: vigour."
+
+["览"]
+part = "a worn-down 監 jiān, someone looking at his reflection; it also gave the sound"
+origin = "To see 见: to look over."
+
+["惠"]
+part = "叀, a spindle"
+origin = "A heart 心 as careful as a spinner's hands: kindness."
+
+["监"]
+part = "an eye 臣 and a person 人 bending over"
+origin = "Simplified from 監, a person bending over a basin of water 皿 to see their reflection: to watch over."
+meanings = { "皿" = "a basin" }
+
+["鉴"]
+part = "a worn-down 監 jiān, someone looking at his reflection; it also gave the sound"
+origin = "A bronze 金 mirror: to reflect, to examine."
+meanings = { "金" = "metal" }
+
+["扁"]
+part = "writing tablets, 冊"
+origin = "Writing 冊 on a board over a door 户: a name board; flat."
+
+["绎"]
+part = "the worn-down top of 睪 yì, which gave the sound"
+origin = "Silk thread 纟: to unreel, to draw out."
+
+["熏"]
+part = "smoke rising from a chimney"
+origin = "Smoke rising from the fire 灬 below: to smoke, to fumigate."
+
+["黎"]
+part = "a worn-down 利 lì, which gave the sound"
+origin = "Millet 黍; borrowed for 'black' and for the common people (黎民)."
+
+["颈"]
+part = "the worn-down 巠 jīng, which gave the sound"
+origin = "What holds up the head 页: the neck."
+meanings = { "页" = "head" }
+
+["髓"]
+part = "遀 suí, which gave the sound"
+origin = "Inside the bone 骨: marrow."
+
+["泽"]
+part = "the worn-down top of 睪 yì, which gave the sound"
+origin = "Water 氵: a pool, a marsh."
+
+["媲"]
+part = "毗 pí, which gave the sound"
+origin = "A woman 女 matched with another: to compare."
+
+["茎"]
+part = "the worn-down 巠 jīng, which gave the sound"
+origin = "The part of a plant 艹 that holds it up: the stalk."
+meanings = { "艹" = "plant" }
+
+# ---------------------------------------------------------------- one picture or shape
+
+["也"]
+whole = true
+origin = "A picture, probably of a pouring vessel (匜); borrowed for its sound to mean 'also'."
+
+["用"]
+whole = true
+origin = "A picture, probably of a wooden bucket, something put to use: to use."
+
+["方"]
+whole = true
+origin = "A picture, probably of a plough, or of two boats tied side by side; borrowed for 'square' and 'direction'."
+
+["发"]
+whole = true
+origin = "A cursive form of 發, shooting an arrow from a bow 弓; it also stands for 髮, hair."
+
+["万"]
+whole = true
+origin = "An old form used for 萬, a scorpion, borrowed for 'ten thousand'."
+
+["永"]
+whole = true
+origin = "A river 水 with long winding branches, flowing on and on: forever."
+
+["单"]
+whole = true
+origin = "Simplified from 單, a picture of a forked weapon for hunting; borrowed for 'single'."
+
+["久"]
+whole = true
+origin = "A person 人 held from behind, or treated with moxa (灸), which takes a long time: long."
+
+["业"]
+whole = true
+origin = "Simplified from 業, the toothed board that bells and drums hang from; later 'trade, work'."
+
+["专"]
+whole = true
+origin = "Simplified from 專, a hand 寸 turning a spindle: to devote oneself to one thing."
+
+["刀"]
+whole = true
+origin = "A picture of a knife."
+
+["升"]
+whole = true
+origin = "A picture of a ladle scooping grain: a measure of volume; also 'to rise'."
+
+["齐"]
+whole = true
+origin = "Simplified from 齊, ears of grain standing level: even, together."
+
+["与"]
+whole = true
+origin = "Simplified from 與, hands passing something between them: to give; and."
+
+["临"]
+whole = true
+origin = "Simplified from 臨, a person looking down 臣 at things below: to face, to approach."
+
+["余"]
+whole = true
+origin = "A picture of a hut on posts; borrowed for 'I' and for 餘, 'surplus'."
+
+["巴"]
+whole = true
+origin = "A picture of a large snake; now mostly used for the sound bā."
+
+["虫"]
+whole = true
+origin = "A picture of a snake or worm: an insect."
+sound = ""
+
+["甲"]
+whole = true
+origin = "A picture of a seed's hard shell, or of armour: a shell; also 'first'."
+
+["肃"]
+whole = true
+origin = "Simplified from 肅, a hand 肀 at work over a deep pool, careful: solemn."
+
+["亏"]
+whole = true
+origin = "Simplified from 虧, keeping its right side 亏, a breath: to lose, to lack."
+
+["予"]
+whole = true
+origin = "Hands passing something on, or a weaving shuttle pushed through: to give."
+
+["奉"]
+whole = true
+origin = "Hands raising something up to offer it: to present respectfully."
+
+["乞"]
+whole = true
+origin = "A form of 气, breath, with a stroke left out; borrowed for 'to beg'."
+
+# ---------------------------------------------------------------- more built from parts
+# (Make Me a Hanzi's own note on how the character came about is kept unless one is given)
+
+["不"]
+part = "a bird flying up"
+meanings = { "一" = "the sky" }
+
+["友"]
+part = "a hand, written 又"
+meanings = { "又" = "a hand" }
+
+["介"]
+part = "two lines marking a border, as in 八"
+meanings = { "人" = "a person" }
+
+["左"]
+part = "a left hand"
+origin = "A left hand holding a tool 工: the left, the hand that helps the right."
+meanings = { "工" = "a tool, a carpenter's square" }
+
+["北"]
+part = "a person facing left"
+meanings = { "匕" = "a person facing right" }
+
+["司"]
+part = "a raised arm"
+
+["段"]
+part = "stones on a cliff"
+
+["黑"]
+part = "a chimney blackened by soot"
+
+["节"]
+part = "卩, from 即 jí, which gave the sound"
+meanings = { "艹" = "bamboo, a form of ⺮" }
+
+["印"]
+part = "a hand, written 爪"
+
+["曾"]
+part = "a steamer"
+meanings = { "丷" = "steam", "日" = "a pot over the heat" }
+
+["步"]
+part = "the other foot, a reversed 止"
+meanings = { "止" = "a foot" }
+
+["皮"]
+part = "the hide being pulled off"
+meanings = { "攴" = "a hand with a tool" }
+
+["布"]
+part = "a hand, or a worn-down 父 fù, which gave the sound"
+
+["足"]
+part = "a foot, 止"
+meanings = { "口" = "the knee" }
+
+["既"]
+part = "a bowl of food, 皀"
+meanings = { "旡" = "a person turning their head away" }
+
+["即"]
+part = "a bowl of food, 皀"
+meanings = { "卩" = "a kneeling person" }
+
+["归"]
+part = "the worn-down left side of 歸, from 追 zhuī, which gave the sound"
+meanings = { "彐" = "a broom (帚), standing for a wife" }
+
+["令"]
+part = "a kneeling person, written 卩"
+meanings = { "人" = "a mouth giving orders, upside down" }
+
+["灰"]
+part = "a hand, written 又"
+origin = "A hand 又 reaching to the fire 火, which has gone out: ashes."
+
+["寨"]
+part = "a short form of 塞 sài, which gave the sound"
+
+["泰"]
+part = "two hands 廾 and a person 大"
+origin = "Water 氺 slipping through two hands: smooth, at ease."
+
+["乔"]
+part = "stilts"
+meanings = { "夭" = "a person" }
+
+# ---------------------------------------------------------------- more pictures and shapes
+
+["年"]
+whole = true
+origin = "Grain 禾 carried on a person's back 人: the harvest, a year. The modern shape no longer shows the two."
+
+["今"]
+whole = true
+origin = "An upside-down mouth 亼 holding something in, as in 含; borrowed for 'now'."
+
+["非"]
+whole = true
+
+["水"]
+whole = true
+
+["门"]
+whole = true
+
+["书"]
+whole = true
+origin = "Simplified from 書, a hand holding a brush 聿 over 曰, speech: writing, a book."
+
+["五"]
+whole = true
+
+["白"]
+whole = true
+
+["飞"]
+whole = true
+
+["马"]
+whole = true
+
+["衣"]
+whole = true
+
+["气"]
+whole = true
+origin = "A picture of rising vapour or clouds: air, breath."
+
+["面"]
+whole = true
+
+["雨"]
+whole = true
+
+["页"]
+whole = true
+
+["自"]
+whole = true
+
+["己"]
+whole = true
+
+["才"]
+whole = true
+
+["长"]
+whole = true
+
+["力"]
+whole = true
+
+["片"]
+whole = true
+
+["声"]
+whole = true
+origin = "Simplified from 聲, a stone chime being struck and an ear 耳 hearing it: sound. 声 keeps part of the chime."
+
+["黄"]
+whole = true
+
+["世"]
+whole = true
+
+["互"]
+whole = true
+
+["羊"]
+whole = true
+
+["农"]
+whole = true
+
+["之"]
+whole = true
+
+["承"]
+whole = true
+
+["巨"]
+whole = true
+
+["斗"]
+whole = true
+
+["伞"]
+whole = true
+
+["瓜"]
+whole = true
+
+["耳"]
+whole = true
+
+["鬼"]
+whole = true
+
+["击"]
+whole = true
+
+["鼠"]
+whole = true
+
+["革"]
+whole = true
+
+["竹"]
+whole = true
+
+["亡"]
+whole = true
+
+["井"]
+whole = true
+
+["幻"]
+whole = true
+
+["奏"]
+whole = true
+
+["丧"]
+whole = true
+
+["乌"]
+whole = true
+
+["尸"]
+whole = true
+
+["亦"]
+whole = true
+
+["乃"]
+whole = true
+
+["卵"]
+whole = true
+
+["凹"]
+whole = true
+
+["丐"]
+whole = true
+
+["畏"]
+whole = true
+
+["爪"]
+whole = true
+
+["兆"]
+whole = true
+
+["鼎"]
+whole = true
+
+["舟"]
+whole = true

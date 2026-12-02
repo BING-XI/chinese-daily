@@ -1,0 +1,312 @@
+"""Pinyin helpers: tone marks, syllable splitting and checking typed answers."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+# Standard Mandarin syllables, taken from CC-CEDICT (without tones).
+SYLLABLES = frozenset(
+    """
+    a ai an ang ao ba bai ban bang bao bei ben beng bi bia bian biang biao bie bin bing
+    bo bu ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi
+    chong chou chu chua chuai chuan chuang chui chun chuo ci cong cou cu cuan cui cun
+    cuo da dai dan dang dao de dei den deng di dia dian diao die ding diu dong dou du
+    duan dui dun duo e ei en eng er fa fan fang fei fen feng fiao fo fou fu ga gai gan
+    gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo ha hai han hang
+    hao he hei hen heng hm hng hong hou hu hua huai huan huang hui hun huo ji jia jian
+    jiang jiao jie jin jing jiong jiu ju juan jue jun ka kai kan kang kao ke kei ken keng
+    kong kou ku kua kuai kuan kuang kui kun kuo la lai lan lang lao le lei leng li lia
+    lian liang liao lie lin ling liu lo long lou lu luan lun luo lü lüe m ma mai man mang
+    mao me mei men meng mi mian miao mie min ming miu mo mou mu n na nai nan nang nao ne
+    nei nen neng ng ni nian niang niao nie nin ning niu nong nou nu nuan nun nuo nü nüe o
+    ou pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu pua qi qia
+    qian qiang qiao qie qin qing qiong qiu qu quan que qun ran rang rao re ren reng ri
+    rong rou ru rua ruan rui run ruo sa sai san sang sao se sei sen seng sha shai shan
+    shang shao she shei shen sheng shi shou shu shua shuai shuan shuang shui shun shuo si
+    song sou su suan sui sun suo ta tai tan tang tao te tei teng ti tian tiao tie ting
+    tong tou tu tuan tui tun tuo wa wai wan wang wei wen weng wo wu xi xia xian xiang xiao
+    xie xin xing xiong xiu xu xuan xue xun ya yan yang yao ye yi yin ying yo yong you yu
+    yuan yue yun za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei
+    zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu
+    zuan zui zun zuo
+    """.split()
+)
+
+_TONE_MARKS = {
+    "a": "āáǎà",
+    "e": "ēéěè",
+    "i": "īíǐì",
+    "o": "ōóǒò",
+    "u": "ūúǔù",
+    "ü": "ǖǘǚǜ",
+}
+# marked vowel -> (plain vowel, tone)
+_MARKED: dict[str, tuple[str, int]] = {}
+for _base, _marks in _TONE_MARKS.items():
+    for _i, _m in enumerate(_marks):
+        _MARKED[_m] = (_base, _i + 1)
+        _MARKED[_m.upper()] = (_base, _i + 1)
+
+NEUTRAL = 5
+
+
+@dataclass(frozen=True)
+class Syllable:
+    base: str  # toneless, lower case, "ü" spelt out, may end in erhua "r"
+    tone: int | None  # 1-4, 5 = neutral, None = not given
+
+    def marked(self) -> str:
+        return mark(self.base, self.tone)
+
+    @property
+    def plain(self) -> str:
+        """Base without the erhua r, for comparisons."""
+        if self.base.endswith("r") and self.base != "er" and self.base[:-1] in SYLLABLES:
+            return self.base[:-1]
+        return self.base
+
+
+def mark(base: str, tone: int | None) -> str:
+    """Put the tone mark on the right vowel: a/e first, then the o of ou, else the last vowel."""
+    if not tone or tone == NEUTRAL:
+        return base
+    if "a" in base:
+        idx = base.index("a")
+    elif "e" in base:
+        idx = base.index("e")
+    elif "ou" in base:
+        idx = base.index("o")
+    else:
+        vowels = [i for i, c in enumerate(base) if c in "iouü"]
+        if not vowels:
+            return base
+        idx = vowels[-1]
+    return base[:idx] + _TONE_MARKS[base[idx]][tone - 1] + base[idx + 1 :]
+
+
+@lru_cache(maxsize=20000)
+def segment(base: str) -> tuple[str, ...] | None:
+    """Split toneless letters into the fewest valid syllables.
+
+    A syllable starting with a, e or o may only start a chunk, because pinyin
+    writes an apostrophe before it (xī'ān, nǚ'ér). A final syllable may carry an
+    erhua r (yìdiǎnr).
+    """
+    n = len(base)
+    best: list[tuple[str, ...] | None] = [None] * (n + 1)
+    best[0] = ()
+    for i in range(n):
+        if best[i] is None:
+            continue
+        for j in range(i + 1, min(n, i + 7) + 1):
+            s = base[i:j]
+            ok = s in SYLLABLES or (
+                j == n and s.endswith("r") and len(s) > 1 and s[:-1] in SYLLABLES and s != "er"
+            )
+            if not ok or (i > 0 and s[0] in "aeo"):
+                continue
+            cand = best[i] + (s,)
+            if best[j] is None or len(cand) < len(best[j]):
+                best[j] = cand
+    return best[n]
+
+
+def _letters_and_tones(chunk: str) -> tuple[str, list[int]]:
+    base_chars: list[str] = []
+    tones: list[int] = []
+    for ch in chunk:
+        if ch in _MARKED:
+            b, t = _MARKED[ch]
+            base_chars.append(b)
+            tones.append(t)
+        else:
+            base_chars.append(ch.lower())
+            tones.append(0)
+    return "".join(base_chars), tones
+
+
+def _normalise(text: str) -> str:
+    text = unicodedata.normalize("NFC", text.strip())
+    return text.replace("u:", "ü").replace("U:", "ü").replace("v", "ü").replace("V", "ü")
+
+
+def split_marked(pinyin: str) -> list[Syllable]:
+    """Split dictionary pinyin with tone marks ("àihào", "zhǐ shàng tán bīng") into syllables.
+
+    Unmarked syllables are neutral tone. Raises ValueError if it isn't pinyin.
+    """
+    out: list[Syllable] = []
+    for chunk in re.split(r"[\s'’\-·,，]+", _normalise(pinyin)):
+        if not chunk:
+            continue
+        base, tones = _letters_and_tones(chunk)
+        seg = segment(base)
+        if seg is None:
+            raise ValueError(f"not pinyin: {pinyin!r}")
+        pos = 0
+        for s in seg:
+            t = max(tones[pos : pos + len(s)]) or NEUTRAL
+            out.append(Syllable(s, t))
+            pos += len(s)
+    return out
+
+
+def parse_typed(text: str) -> list[Syllable] | None:
+    """Parse what the learner typed: "ni3 hao3", "ni3hao3", "nǐhǎo", "nihao" or "nü3er2".
+
+    Returns None if it can't be read as pinyin. Tones the learner didn't give are None;
+    a typed 0 or 5 means neutral tone.
+    """
+    text = _normalise(text).lower()
+    if not text:
+        return None
+    out: list[Syllable] = []
+    for chunk in re.split(r"[\s'’\-·,，]+", text):
+        if not chunk:
+            continue
+        runs = re.findall(r"([^\d\s]+)(\d?)", chunk)
+        if "".join(a + b for a, b in runs) != chunk:
+            return None
+        for letters, digit in runs:
+            base, tones = _letters_and_tones(letters)
+            if base == "r" and out:  # "dian3r": erhua typed after the tone number
+                prev = out[-1]
+                out[-1] = Syllable(prev.base + "r", prev.tone)
+                continue
+            seg = segment(base)
+            if seg is None:
+                return None
+            pos = 0
+            for k, s in enumerate(seg):
+                t: int | None = max(tones[pos : pos + len(s)]) or None
+                if k == len(seg) - 1 and digit:
+                    d = int(digit)
+                    t = NEUTRAL if d in (0, 5) else d
+                out.append(Syllable(s, t))
+                pos += len(s)
+    return out
+
+
+@dataclass
+class SyllableCheck:
+    expected: Syllable
+    typed: Syllable | None
+    sound_ok: bool
+    tone_ok: bool | None  # None when no tone was typed
+
+
+@dataclass
+class CheckResult:
+    readable: bool
+    syllables: list[SyllableCheck] = field(default_factory=list)
+    tones_given: bool = False
+
+    @property
+    def sounds_ok(self) -> bool:
+        return self.readable and all(s.sound_ok for s in self.syllables)
+
+    @property
+    def all_ok(self) -> bool:
+        return self.sounds_ok and self.tones_given and all(s.tone_ok for s in self.syllables)
+
+
+def tone_accepted(expected: list[Syllable], i: int, typed_tone: int) -> bool:
+    """Whether a tone typed for the i-th of the expected syllables counts as right: the tone
+    written, or the tone speech changes it to (一 yí/yì, 不 bú, a third tone before a third)."""
+    e = expected[i]
+    if typed_tone == e.tone:
+        return True
+    # Tone changes people write as they say them: 一 yí/yì, 不 bú, and 3-3 -> 2-3.
+    if e.plain == "yi" and e.tone == 1 and typed_tone in (2, 4):
+        return True
+    if e.plain == "bu" and e.tone == 4 and typed_tone == 2:
+        return True
+    if e.tone == 3 and typed_tone == 2 and i + 1 < len(expected) and expected[i + 1].tone == 3:
+        return True
+    return False
+
+
+def check(expected_pinyin: str, typed_text: str, tones: bool = True) -> CheckResult:
+    """The pinyin typed checked against the word's, syllable by syllable. With `tones` False
+    (tones not tested), every tone counts as right, given or not."""
+    try:
+        expected = split_marked(expected_pinyin)
+    except ValueError:
+        return CheckResult(readable=False)
+    typed = parse_typed(typed_text)
+    if typed is None:
+        return CheckResult(readable=False)
+    tones_given = any(t.tone is not None for t in typed) or not tones
+    result = CheckResult(readable=True, tones_given=tones_given)
+    for i, e in enumerate(expected):
+        t = typed[i] if i < len(typed) else None
+        sound_ok = t is not None and t.plain == e.plain
+        tone_ok: bool | None = None
+        if t is not None and not tones:
+            tone_ok = True
+        elif t is not None and tones_given:
+            typed_tone = t.tone if t.tone is not None else NEUTRAL
+            tone_ok = tone_accepted(expected, i, typed_tone)
+        result.syllables.append(SyllableCheck(e, t, sound_ok, tone_ok))
+    if len(typed) > len(expected):
+        result.syllables.append(
+            SyllableCheck(Syllable("", None), None, sound_ok=False, tone_ok=False)
+        )
+    return result
+
+
+def numbered_to_marked(numbered: str) -> str:
+    """CC-CEDICT style "ni3 hao3" / "lu:4" -> "nǐ hǎo" / "lǜ"."""
+    out = []
+    for tok in numbered.split():
+        m = re.fullmatch(r"([A-Za-zü:]+)([1-5])?", tok)
+        if not m:
+            out.append(tok)
+            continue
+        letters = m.group(1).replace("u:", "ü").replace("U:", "Ü")
+        tone = int(m.group(2)) if m.group(2) else NEUTRAL
+        cap = letters[:1].isupper()
+        marked = mark(letters.lower(), tone)
+        out.append(marked[:1].upper() + marked[1:] if cap else marked)
+    return " ".join(out)
+
+
+def numbered_spans(pinyin: str) -> list[tuple[str, int | None]]:
+    """Dictionary pinyin as typed with tone numbers, in pieces with each syllable's tone.
+
+    "nǐ hǎo" -> ni3 hao3, "nǚ'ér" -> nv3er2, "yìdiǎnr" -> yi4dian3r, "bàba" -> ba4ba5.
+    Neutral syllables get 5, ü is written v, apostrophes are dropped. Raises ValueError
+    if it isn't pinyin.
+    """
+    out: list[tuple[str, int | None]] = []
+    for i, word in enumerate(unicodedata.normalize("NFC", pinyin).split()):
+        if i:
+            out.append((" ", None))
+        for piece in re.split(r"(-)", word):
+            if piece == "-":
+                out.append(("-", None))
+                continue
+            first = True
+            for s in split_marked(piece):
+                tone = s.tone or NEUTRAL
+                base = s.base.replace("ü", "v")
+                text = f"{base[:-1]}{tone}r" if s.plain != s.base else f"{base}{tone}"
+                if first and piece[:1].isupper():
+                    text = text[:1].upper() + text[1:]
+                first = False
+                out.append((text, tone))
+    return out
+
+
+def to_numbered(pinyin: str) -> str:
+    return "".join(text for text, _tone in numbered_spans(pinyin))
+
+
+def tone_of(syllable_marked: str) -> int:
+    for ch in syllable_marked:
+        if ch in _MARKED:
+            return _MARKED[ch][1]
+    return NEUTRAL

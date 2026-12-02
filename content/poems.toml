@@ -1,0 +1,124 @@
+# Classical poems that unlock when you know their characters.
+# The build marks rare characters (outside HSK 3.0 levels 1-4) as glossed:
+# they are explained when the poem unlocks and don't block it.
+# Pinyin uses citation tones, as dictionaries do.
+
+[[poem]]
+id = "jing-ye-si"
+title = "静夜思"
+title_pinyin = "Jìng Yè Sī"
+title_en = "Quiet Night Thoughts"
+author = "Li Bai"
+dynasty = "Tang"
+lines = ["床前明月光", "疑是地上霜", "举头望明月", "低头思故乡"]
+pinyin = ["chuáng qián míng yuè guāng", "yí shì dì shàng shuāng", "jǔ tóu wàng míng yuè", "dī tóu sī gù xiāng"]
+translation = ["Before my bed the bright moonlight lies;", "I took it for frost on the ground.", "I raise my head to the bright moon,", "then lower it, thinking of home."]
+note = "Every Chinese child learns this poem by heart. The 床 of the first line may be a well railing, or a folding seat, and not a bed at all; the scholars are not agreed."
+
+[[poem]]
+id = "chun-xiao"
+title = "春晓"
+title_pinyin = "Chūn Xiǎo"
+title_en = "Spring Dawn"
+author = "Meng Haoran"
+dynasty = "Tang"
+lines = ["春眠不觉晓", "处处闻啼鸟", "夜来风雨声", "花落知多少"]
+pinyin = ["chūn mián bù jué xiǎo", "chù chù wén tí niǎo", "yè lái fēng yǔ shēng", "huā luò zhī duō shǎo"]
+translation = ["I sleep in spring and do not notice the dawn;", "everywhere I hear the birds call.", "In the night came the sound of wind and rain:", "who knows how many flowers fell?"]
+note = "Meng Haoran failed the jinshi examination and spent most of his life out of office. His poems of country life come from those years."
+
+[[poem]]
+id = "deng-guanque-lou"
+title = "登鹳雀楼"
+title_pinyin = "Dēng Guànquè Lóu"
+title_en = "Climbing Stork Tower"
+author = "Wang Zhihuan"
+dynasty = "Tang"
+lines = ["白日依山尽", "黄河入海流", "欲穷千里目", "更上一层楼"]
+pinyin = ["bái rì yī shān jìn", "Huáng Hé rù hǎi liú", "yù qióng qiān lǐ mù", "gèng shàng yī céng lóu"]
+translation = ["The white sun sinks behind the mountains;", "the Yellow River flows into the sea.", "To see a thousand li further,", "climb one more storey."]
+note = "The tower stood at Puzhou in Shanxi, above the Yellow River. The last line, 更上一层楼, is still quoted to mean 'go one better'."
+
+[[poem]]
+id = "min-nong"
+title = "悯农"
+title_pinyin = "Mǐn Nóng"
+title_en = "Pity the Farmers"
+author = "Li Shen"
+dynasty = "Tang"
+lines = ["锄禾日当午", "汗滴禾下土", "谁知盘中餐", "粒粒皆辛苦"]
+pinyin = ["chú hé rì dāng wǔ", "hàn dī hé xià tǔ", "shuí zhī pán zhōng cān", "lì lì jiē xīn kǔ"]
+translation = ["Hoeing the grain at noon,", "sweat falls on the earth below.", "Who knows that in the food on the plate", "every grain is bitter toil?"]
+note = "Chinese parents quote the last two lines at children who leave rice in their bowls. Li Shen rose to be a chief minister."
+
+[[poem]]
+id = "yong-e"
+title = "咏鹅"
+title_pinyin = "Yǒng É"
+title_en = "Ode to the Goose"
+author = "Luo Binwang"
+dynasty = "Tang"
+lines = ["鹅鹅鹅", "曲项向天歌", "白毛浮绿水", "红掌拨清波"]
+pinyin = ["é é é", "qū xiàng xiàng tiān gē", "bái máo fú lǜ shuǐ", "hóng zhǎng bō qīng bō"]
+translation = ["Goose, goose, goose,", "curving its neck, it sings to the sky.", "White feathers float on green water;", "red feet paddle the clear waves."]
+note = "Tradition says Luo Binwang wrote this at seven. In 684 he wrote the proclamation for Xu Jingye's rebellion against Wu Zetian, and vanished when it failed."
+
+[[poem]]
+id = "qi-bu-shi"
+title = "七步诗"
+title_pinyin = "Qī Bù Shī"
+title_en = "The Seven Steps Poem"
+author = "Cao Zhi (attributed)"
+dynasty = "Three Kingdoms (Wei)"
+lines = ["煮豆燃豆萁", "豆在釜中泣", "本是同根生", "相煎何太急"]
+pinyin = ["zhǔ dòu rán dòu qí", "dòu zài fǔ zhōng qì", "běn shì tóng gēn shēng", "xiāng jiān hé tài jí"]
+translation = ["Beans are boiled over a fire of bean stalks;", "the beans weep in the pot.", "We grew from the same root:", "why are you in such a hurry to cook me?"]
+note = "The story that Cao Pi ordered his brother to compose this within seven steps comes from the 5th-century Shishuo Xinyu, not from Cao Zhi's own works (history episode 23)."
+
+[[poem]]
+id = "jiang-xue"
+title = "江雪"
+title_pinyin = "Jiāng Xuě"
+title_en = "River Snow"
+author = "Liu Zongyuan"
+dynasty = "Tang"
+lines = ["千山鸟飞绝", "万径人踪灭", "孤舟蓑笠翁", "独钓寒江雪"]
+pinyin = ["qiān shān niǎo fēi jué", "wàn jìng rén zōng miè", "gū zhōu suō lì wēng", "dú diào hán jiāng xuě"]
+translation = ["Over a thousand mountains, no birds fly;", "on ten thousand paths, no footprints.", "In a lone boat, an old man in a straw cape and hat", "fishes alone in the snow on the cold river."]
+note = "Written in exile at Yongzhou, where Liu Zongyuan was sent in 805, after the reform faction he belonged to lost power."
+
+[[poem]]
+id = "xiang-si"
+title = "相思"
+title_pinyin = "Xiāng Sī"
+title_en = "Longing"
+author = "Wang Wei"
+dynasty = "Tang"
+lines = ["红豆生南国", "春来发几枝", "愿君多采撷", "此物最相思"]
+pinyin = ["hóng dòu shēng nán guó", "chūn lái fā jǐ zhī", "yuàn jūn duō cǎi xié", "cǐ wù zuì xiāng sī"]
+translation = ["Red beans grow in the southern lands;", "when spring comes, how many sprigs appear?", "I hope you gather plenty:", "these, more than anything, carry longing."]
+note = "Red beans (红豆) still stand for love and longing in Chinese. Wang Wei was also a painter, and a devout Buddhist."
+
+[[poem]]
+id = "deng-leyou-yuan"
+title = "登乐游原"
+title_pinyin = "Dēng Lèyóu Yuán"
+title_en = "Climbing Leyou Plain"
+author = "Li Shangyin"
+dynasty = "Tang"
+lines = ["向晚意不适", "驱车登古原", "夕阳无限好", "只是近黄昏"]
+pinyin = ["xiàng wǎn yì bù shì", "qū chē dēng gǔ yuán", "xī yáng wú xiàn hǎo", "zhǐ shì jìn huáng hūn"]
+translation = ["Towards evening, feeling uneasy,", "I drove my carriage up to the ancient plain.", "The setting sun is beautiful beyond measure,", "but the dusk is coming on."]
+note = "Leyou Plain was a hill park in Chang'an. Li Shangyin spent his career caught between the Niu and Li factions at the late Tang court."
+
+[[poem]]
+id = "chu-sai"
+title = "出塞"
+title_pinyin = "Chū Sài"
+title_en = "Beyond the Frontier"
+author = "Wang Changling"
+dynasty = "Tang"
+lines = ["秦时明月汉时关", "万里长征人未还", "但使龙城飞将在", "不教胡马度阴山"]
+pinyin = ["Qín shí míng yuè Hàn shí guān", "wàn lǐ cháng zhēng rén wèi huán", "dàn shǐ Lóngchéng fēi jiàng zài", "bù jiào hú mǎ dù Yīn Shān"]
+translation = ["The moon of Qin times, the passes of Han times;", "the men who marched ten thousand li have not come back.", "If only the Flying General of Dragon City were here,", "the nomads' horses would not cross the Yin Mountains."]
+note = "The Flying General is usually taken to be the Han general Li Guang, who fought the Xiongnu under Emperor Wu (history episode 9)."

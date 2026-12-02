@@ -1,0 +1,305 @@
+"""Characters written from memory against real stroke data: size, position, order, wrong
+places, wrong lengths, other characters, and strokes logged from the pen display."""
+
+import math
+import random
+
+import pytest
+
+from chinese_daily.paths import CONTENT_DB
+from chinese_daily.store import Store
+from chinese_daily.strokes import TURNS, Writing, _resample, legs, without_hook
+
+pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
+
+
+@pytest.fixture(scope="module")
+def store(tmp_path_factory):
+    return Store(progress_path=tmp_path_factory.mktemp("p") / "p.sqlite")
+
+
+def written(median, scale=1.0, shift=(0, 0), squash=1.0, wobble=6, seed=1):
+    """A hand-drawn version of a median: many points with a smooth wobble, scaled about the
+    centre (the width by `squash` as well) and shifted."""
+    rng = random.Random(seed)
+    phase = rng.uniform(0, 6.3)
+    pts = _resample(median, 40)
+    return [(512 + (x - 512) * scale * squash + shift[0] + wobble * math.sin(i / 5 + phase),
+             512 + (y - 512) * scale + shift[1] + wobble * math.cos(i / 7 + phase))
+            for i, (x, y) in enumerate(pts)]
+
+
+@pytest.mark.parametrize("ch", list("我你是的了在人大这们"))
+def test_a_character_is_accepted_in_order_reversed_or_shuffled(store, ch):
+    char = store.strokes(ch)
+    orders = [list(range(len(char.medians)))]
+    orders.append(orders[0][::-1])
+    orders.append(random.Random(ch).sample(orders[0], len(orders[0])))
+    for order in orders:
+        w = Writing(char)
+        for n in order:
+            v = w.add(written(char.medians[n], seed=n))
+            assert v.ok, (ch, order, n, v.reason)
+        assert w.complete
+
+
+def test_small_narrow_off_centre_writing_is_accepted(store):
+    char = store.strokes("我")
+    w = Writing(char)
+    for n, median in enumerate(char.medians):
+        assert w.add(written(median, scale=0.6, squash=0.8, shift=(-150, 120), seed=n)).ok, n
+    sx, sy, _, _ = w.frame
+    assert 0.5 < sy < 0.7 and sx < sy
+
+
+def test_a_stroke_in_the_wrong_place_fails(store):
+    char = store.strokes("是")
+    w = Writing(char)
+    for n in range(5):
+        assert w.add(written(char.medians[n], seed=n)).ok
+    v = w.add(written(char.medians[5], shift=(-260, 0)))  # the vertical under the long horizontal, far left
+    assert not v.ok and v.reason == "Wrong place"
+    assert w.add(written(char.medians[5])).ok
+
+
+def test_a_short_stroke_is_not_taken_for_a_long_one(store):
+    char = store.strokes("我")
+    w = Writing(char)
+    long_diagonal = char.medians[4]
+    v = w.add(written(long_diagonal, scale=0.2, shift=(150, -250)))
+    assert not v.ok and v.reason == "Too short"
+
+
+def test_a_stroke_of_the_wrong_length_says_so(store):
+    char = store.strokes("是")
+    w = Writing(char)
+    for n in (0, 1, 4):
+        assert w.add(written(char.medians[n], seed=n)).ok
+    m = char.medians[8]  # the last, sweeping stroke, drawn a third of its length
+    v = w.add(_resample(m, 40)[:14])
+    assert not v.ok and v.reason == "Too short"
+
+
+def test_strokes_from_the_pen_a_straight_line_is_not_taken_for_a_sweeping_stroke(store):
+    """Logged: 是's long horizontal, then a stroke far too long for any horizontal of 日. The
+    second used to turn the first into the sweeping last stroke so that both fitted."""
+    horizontal = [(263, 495), (261, 492), (261, 489), (272, 483), (293, 475), (319, 469), (352, 466), (393, 467),
+                  (443, 470), (503, 469), (568, 465), (629, 464), (683, 464), (729, 469), (766, 473), (790, 476)]
+    rising = [(289, 387), (284, 387), (280, 387), (282, 387), (294, 382), (315, 370), (345, 354), (379, 340),
+              (417, 328), (455, 319), (495, 311), (537, 303), (579, 292), (620, 281), (651, 276), (661, 277)]
+    w = Writing(store.strokes("是"))
+    assert w.add(horizontal).stroke == 4
+    assert not w.add(rising).ok
+    assert w.labels == [4]
+
+
+@pytest.mark.parametrize("ch,first,shift", [("我", 2, (200, 0)), ("是", 0, (0, 150)), ("的", 5, (-150, 60))])
+def test_a_stray_first_stroke_does_not_stop_the_rest(store, ch, first, shift):
+    """Logged: 我's vertical hook, written well right of the rest, set where every later stroke
+    was expected, so even strokes traced over the hint failed."""
+    char = store.strokes(ch)
+    w = Writing(char)
+    assert w.add(written(char.medians[first], shift=shift)).ok
+    rest = [w.add(written(m, seed=n)).ok for n, m in enumerate(char.medians) if n != first]
+    assert sum(rest) >= len(rest) - 1
+
+
+def test_an_early_stroke_is_relabelled_when_later_strokes_show_what_it_was(store):
+    char = store.strokes("是")
+    w = Writing(char)
+    w.add(written(char.medians[3]))  # the bottom of 日, alone: it could be any short horizontal
+    for n in (0, 1, 2, 4, 5, 6, 7, 8):
+        assert w.add(written(char.medians[n], seed=n)).ok, n
+    assert w.complete and w.labels[0] == 3
+
+
+def test_a_flick_at_the_end_of_a_stroke_is_forgiven(store):
+    char = store.strokes("人")
+    w = Writing(char)
+    stroke = written(char.medians[0])
+    end = stroke[-1]
+    stroke += [(end[0] + 12 * k, end[1] - 14 * k) for k in range(1, 6)]  # the pen skids up and right
+    assert w.add(stroke).stroke == 0
+
+
+def test_strokes_drawn_backwards_are_accepted(store):
+    char = store.strokes("我")
+    w = Writing(char)
+    for n, median in enumerate(char.medians):
+        assert w.add(written(median, seed=n)[::-1]).stroke == n, n
+    assert w.complete
+
+
+def test_a_tap_is_ignored_and_a_scribble_fails(store):
+    w = Writing(store.strokes("大"))
+    assert w.add([(500, 500), (503, 502)]).tap
+    v = w.add([(100, 100), (900, 900), (100, 900), (900, 100)])
+    assert not v.ok and not v.tap and v.reason
+
+
+def test_the_same_stroke_twice_is_already_written(store):
+    char = store.strokes("大")
+    w = Writing(char)
+    assert w.add(written(char.medians[0])).ok
+    assert w.add(written(char.medians[1])).ok
+    assert w.add(written(char.medians[0], seed=3)).reason == "Already written"
+
+
+@pytest.mark.parametrize("ch,other", [("是", "我"), ("的", "在"), ("你", "是")])
+def test_another_characters_strokes_mostly_fail(store, ch, other):
+    w = Writing(store.strokes(ch))
+    medians = store.strokes(other).medians
+    accepted = sum(w.add(written(m, seed=n)).ok for n, m in enumerate(medians))
+    assert accepted < len(medians) / 2 and not w.complete  # shared strokes, such as a long horizontal, may pass
+
+
+def test_every_course_character_has_strokes(store):
+    chars = set("".join(r[0] for r in store.db.execute("SELECT hanzi FROM c.words WHERE source='hsk'")))
+    missing = [c for c in chars if "一" <= c <= "鿿" and store.strokes(c) is None]
+    assert not missing
+
+
+@pytest.mark.parametrize("ch, n", [("会", 2), ("他", 1), ("想", 4), ("人", 0), ("一", 0)])
+def test_a_third_of_the_strokes_rounded_down_is_given_at_random(store, ch, n):
+    from chinese_daily.strokes import strokes_to_give
+
+    char = store.strokes(ch)
+    picks = [strokes_to_give(char) for _ in range(60)]
+    assert all(len(p) == n for p in picks)
+    if n:
+        assert set().union(*picks) == set(range(len(char.medians)))  # every stroke is given now and then
+
+
+def test_an_unnamed_part_is_the_strokes_no_named_part_has(store):
+    from chinese_daily.strokes import part_strokes
+
+    char = store.strokes("有")  # a hand Make Me a Hanzi doesn't name, and 月
+    assert part_strokes(char, char.components.index("？")) == {0, 1}
+
+
+def test_the_rest_fits_with_the_given_strokes(store):
+    from chinese_daily.strokes import strokes_to_give
+
+    random.seed(3)
+    for ch in "你是的在我有不了他好想会":
+        char = store.strokes(ch)
+        for _ in range(3):
+            given = strokes_to_give(char)
+            w = Writing(char, given=frozenset(given))
+            for k in range(len(char.medians)):
+                if k not in w.given:
+                    assert w.add(written(char.medians[k], scale=0.9, shift=(20, -15), seed=k)).ok, (ch, w.given, k)
+            assert w.complete
+
+
+def test_the_rest_has_to_fit_with_the_given_strokes(store):
+    char = store.strokes("你")
+    given = frozenset({0, 1})
+    w = Writing(char, given=given)
+    assert w.done == given and not w.complete
+    assert w.add(written(char.medians[0], seed=0)).reason == "Already written"
+    for k in range(2, len(char.medians)):
+        assert w.add(written(char.medians[k], scale=0.9, shift=(20, -15), seed=k)).ok
+    assert w.complete
+    far = Writing(char, given=given)
+    verdicts = [far.add(written(char.medians[k], scale=0.6, shift=(-150, 120), seed=k)) for k in range(2, 7)]
+    assert sum(v.ok for v in verdicts) <= 1 and not far.complete
+
+
+def test_the_build_splits_a_decomposition_into_its_top_level_parts():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    from build_strokes import top_parts
+
+    assert top_parts("⿰亻也") == ["亻", "也"]
+    assert top_parts("⿱⿰木木一") == ["⿰木木", "一"]
+    assert top_parts("⿲彳亍丨") == ["彳", "亍", "丨"]
+    assert top_parts("？") == [] and top_parts("") == [] and top_parts("⿰亻") == []
+
+
+def test_part_notes_fit_the_characters_they_are_on(store):
+    """content/parts.toml: a note naming an unnamed part is on a character that has one, its
+    meanings are for parts the character has, and a 'whole' character names no part."""
+    from chinese_daily.store import load_part_notes
+
+    notes = load_part_notes()
+    assert notes
+    for ch, note in notes.items():
+        char = store.strokes(ch)
+        assert char is not None and len(ch) == 1, ch
+        assert note.origin or store.char(ch).etym_hint, ch  # how the character came about
+        if note.whole:
+            assert not note.part and not note.meanings, ch
+        if note.part:
+            assert "？" in char.components and None in char.parts, ch
+        assert set(note.meanings) <= set(char.components), ch
+        assert note.sound in (None, "") or note.sound in char.components, ch
+
+
+@pytest.mark.parametrize("shift, ok, nearly", [(100, True, ""), (170, True, "Wrong place"), (180, False, ""),
+                                                (250, False, "")])  # 180 was nearly right before 2026-11-30
+def test_a_stroke_a_little_out_of_place_is_nearly_right(store, shift, ok, nearly):
+    """Strokes failing a check by less than a quarter of its limit again are taken, as nearly right."""
+    char = store.strokes("十")
+    w = Writing(char, given=frozenset({1}))
+    v = w.add([(x, y + shift) for x, y in char.medians[0]])  # the bar, too low
+    assert (v.ok, v.nearly) == (ok, nearly)
+    assert w.nearly_right == (1 if nearly else 0)
+
+
+@pytest.mark.parametrize("ch, k, hooked", [("就", 5, True), ("了", 1, True), ("他", 2, True), ("他", 4, True),
+                                           ("心", 1, True), ("中", 1, False), ("口", 1, False), ("家", 2, False),
+                                           ("断", 6, False), ("一", 0, False)])
+def test_only_a_hook_that_goes_back_up_can_be_left_out(store, ch, k, hooked):
+    """亅, 乚 and the like end in a hook going back up. 冖's hook goes down, as does the end of
+    口's 𠃍 in Make Me a Hanzi, so a bar written alone isn't taken for 𠃍 without its hook."""
+    assert (without_hook(store.strokes(ch).medians[k]) is not None) == hooked
+
+
+@pytest.mark.parametrize("ch, k, nearly", [("就", 5, "No hook"), ("小", 0, "")])
+def test_a_stroke_written_without_its_hook_is_taken(store, ch, k, nearly):
+    """就's 亅 written as a straight line was Wrong shape, however often it was tried: a straight
+    line looks more like 口's 丨 than like 亅. Now it is nearly right; with a shorter hook (小) it is
+    right already."""
+    char = store.strokes(ch)
+    w = Writing(char, given=frozenset(set(range(len(char.medians))) - {k}))
+    hookless = without_hook(char.medians[k])
+    v = w.add(written([hookless[0], hookless[-1]]))  # straight from where the stroke starts to where its hook begins
+    assert (v.ok, v.stroke, v.nearly) == (True, k, nearly)
+    assert w.complete
+
+
+def test_lifting_the_pen_at_a_corner_says_the_stroke_turns(store):
+    """又's ㇇ in 对 is one stroke: its horizontal alone gets TURNS, and the whole stroke is taken."""
+    char = store.strokes("对")
+    w = Writing(char)
+    for n in (3, 2, 4, 1):  # 寸 and the dot first, as written on 2026-11-29
+        assert w.add(written(char.medians[n])).ok
+    verdict = w.add(written(legs(char.medians[0])[0]))  # up to the corner
+    assert not verdict.ok and verdict.reason == TURNS
+    assert w.add(written(char.medians[0])).ok and w.complete
+
+
+def test_two_strokes_meeting_at_a_corner_stay_two_strokes(store):
+    """女's 撇 and the rising stroke written after it meet like ㇇ but are separate strokes."""
+    char = store.strokes("她")
+    w = Writing(char)
+    assert all(w.add(written(m)).ok for m in char.medians) and w.complete
+
+
+def test_the_part_after_the_corner_says_so_too(store):
+    """艮's 𠃍 in 很 written as a horizontal and then a vertical: the vertical gets TURNS."""
+    char = store.strokes("很")
+    k = next(k for k, m in enumerate(char.medians) if len(legs(m)) == 2 and char.parts and char.parts[k] == 1)
+    w = Writing(char)
+    for n in range(k):  # 彳 first
+        assert w.add(written(char.medians[n])).ok
+    verdict = w.add(written(legs(char.medians[k])[1]))  # from the corner on
+    assert not verdict.ok and verdict.reason == TURNS
+
+
+def test_hooks_are_not_corners(store):
+    corners = {ch: [len(legs(m)) // 2 for m in store.strokes(ch).medians] for ch in "对我口马"}
+    assert corners == {"对": [1, 0, 0, 0, 0], "我": [0] * 7, "口": [0, 1, 0], "马": [1, 2, 0]}  # 亅 and 戈 hook

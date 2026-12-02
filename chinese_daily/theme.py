@@ -1,0 +1,675 @@
+"""Colours, the stylesheet and a few drawn widgets shared by the lesson window and the pinyin guide."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+    QTextBlockFormat,
+    QTextCursor,
+)
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QSizePolicy,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+# Warm paper, ink and a seal red.
+BG = "#f3eee5"
+SURFACE = "#fffdf9"
+TINT = "#f6f0e6"
+LINE = "#e4dccd"
+INK = "#2a2723"
+MUTED = "#857d71"
+ACCENT = "#b8322a"
+ACCENT_HOVER = "#9c2a23"
+
+TONE_COLOURS = {1: "#d9302c", 2: "#e07b00", 3: "#2c9a4a", 4: "#1f6fd1", 5: "#7d766b"}
+TONE_NAMES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "neutral"}
+
+SERIF_CJK = "Noto Serif CJK SC"  # its Latin letters (from Source Serif) suit long English text too
+SANS_CJK = "Noto Sans CJK SC"
+
+STYLE = f"""
+QMainWindow, QDialog {{ background: {BG}; }}
+QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {BG}; }}
+QFrame#card {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 18px; }}
+QFrame#tint {{ background: {TINT}; border-radius: 12px; }}
+QFrame#tile {{ background: {TINT}; border-radius: 12px; }}
+QFrame#row {{ border-radius: 10px; }}
+QFrame#row:hover {{ background: {TINT}; }}
+QFrame#rule {{ background: {LINE}; max-height: 1px; min-height: 1px; border: none; }}
+QLabel {{ color: {INK}; background: transparent; }}
+QLabel#chip {{ background: {TINT}; color: {MUTED}; border-radius: 9px; padding: 2px 10px; }}
+QLabel#section {{ color: {MUTED}; font-weight: 600; letter-spacing: 1px; }}
+QPushButton#fold {{
+    background: {TINT}; color: {INK}; border: none; border-radius: 10px; padding: 8px 14px; min-height: 0;
+    font-weight: 600; letter-spacing: 1px; text-align: left;
+}}
+QPushButton#fold:hover {{ background: #efe4d4; }}
+QPushButton {{
+    background: {SURFACE}; color: {INK}; border: 1px solid {LINE}; border-radius: 10px;
+    padding: 8px 20px; min-height: 22px;
+}}
+QPushButton:hover {{ background: #fbf6ee; border-color: #cdbfa8; }}
+QPushButton#primary {{ background: {ACCENT}; color: white; border: none; font-weight: 600; }}
+QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
+QPushButton#primary:disabled {{ background: #dfa29c; }}
+QPushButton#pill {{
+    background: {TINT}; color: {ACCENT}; border: none; border-radius: 14px; padding: 5px 16px; font-weight: 600;
+}}
+QPushButton#pill:hover {{ background: #efe4d4; }}
+QPushButton#link {{ background: transparent; color: {ACCENT}; border: none; padding: 2px 4px; }}
+QPushButton#choice {{ padding: 6px 16px; }}
+QPushButton#choice:checked {{ background: {ACCENT}; color: white; border-color: {ACCENT}; }}
+QPushButton#link:hover {{ text-decoration: underline; }}
+QPushButton#toggle {{
+    background: {SURFACE}; color: {MUTED}; border: 1px solid {LINE}; border-radius: 15px;
+    padding: 5px 16px; min-height: 0;
+}}
+QPushButton#toggle:hover {{ color: {INK}; border-color: #cdbfa8; }}
+QPushButton#toggle:checked {{ background: {ACCENT}; color: white; border-color: {ACCENT}; }}
+QPushButton#toggle:checked:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
+QPushButton#toggle:checked:disabled {{ background: #dfa29c; border-color: #dfa29c; }}
+QComboBox#field, QLineEdit#field {{
+    background: white; color: {INK}; border: 1px solid {LINE}; border-radius: 10px; padding: 6px 12px;
+    selection-background-color: {ACCENT};
+}}
+QComboBox#field:focus, QLineEdit#field:focus {{ border-color: {ACCENT}; }}
+QComboBox#field:hover {{ border-color: #cdbfa8; }}
+QComboBox#field::drop-down {{ border: none; width: 30px; }}
+QComboBox#field::down-arrow {{ image: none; width: 0; height: 0; }}
+QPushButton#step {{
+    background: {TINT}; color: {INK}; border: none; border-radius: 15px; padding: 0; font-weight: 600;
+    min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px;
+}}
+QPushButton#step:hover {{ background: #efe4d4; }}
+QPushButton#step:disabled {{ color: #cfc6b8; }}
+QComboBox#field QAbstractItemView {{
+    background: {SURFACE}; color: {INK}; border: 1px solid {LINE}; outline: none;
+    selection-background-color: {TINT}; selection-color: {INK};
+}}
+QSlider::groove:horizontal {{ background: {LINE}; height: 4px; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {ACCENT}; width: 16px; margin: -6px 0; border-radius: 8px; }}
+QLineEdit#answer {{
+    background: white; color: {INK}; border: 2px solid {LINE}; border-radius: 14px; padding: 8px 16px;
+    selection-background-color: {ACCENT};
+}}
+QLineEdit#answer:focus {{ border-color: {ACCENT}; }}
+QLineEdit#answer[unfinished="true"] {{ border-color: {TONE_COLOURS[2]}; }}
+QProgressBar#progress {{ background: {LINE}; border: none; border-radius: 2px; }}
+QProgressBar#progress::chunk {{ background: {ACCENT}; border-radius: 2px; }}
+QProgressBar#meter, QProgressBar#meterLow {{ background: {LINE}; border: none; border-radius: 3px; }}
+QProgressBar#meter::chunk {{ background: {TONE_COLOURS[3]}; border-radius: 3px; }}
+QProgressBar#meterLow::chunk {{ background: {ACCENT}; border-radius: 3px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
+QScrollBar::handle:vertical {{ background: #d6cdbd; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: #bfb4a1; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+"""
+
+
+def apply(widget: QWidget) -> None:
+    widget.setStyleSheet(STYLE)
+    pal = widget.palette()
+    pal.setColor(QPalette.PlaceholderText, QColor("#b3aa9c"))
+    pal.setColor(QPalette.Window, QColor(BG))
+    widget.setPalette(pal)
+
+
+def font(size: float | None = None, family: str | None = None, bold: bool = False,
+         weight: QFont.Weight | None = None) -> QFont:
+    f = QFont(family) if family else QFont()
+    if size:
+        f.setPointSizeF(size)
+    if bold:
+        f.setWeight(QFont.DemiBold)
+    if weight is not None:
+        f.setWeight(weight)
+    return f
+
+
+def label(text: str = "", size: float | None = None, colour: str | None = None, bold: bool = False,
+          family: str | None = None, align=Qt.AlignLeft, wrap: bool = True, selectable: bool = False,
+          name: str | None = None) -> QLabel:
+    lab = QLabel(text)
+    lab.setTextFormat(Qt.RichText)
+    lab.setWordWrap(wrap)
+    lab.setAlignment(align)
+    lab.setFont(font(size, family, bold))
+    if name:
+        lab.setObjectName(name)
+    if colour:
+        lab.setStyleSheet(f"color:{colour}")
+    if selectable:
+        lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    # Keep the height-for-width flag that setWordWrap set, or wrapped text gets squeezed.
+    policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+    policy.setHeightForWidth(wrap)
+    lab.setSizePolicy(policy)
+    return lab
+
+
+def section(text: str) -> QLabel:
+    return label(text.upper(), 8.5, name="section")
+
+
+def chip(text: str) -> QLabel:
+    lab = label(text, 9, wrap=False, name="chip")
+    lab.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+    return lab
+
+
+def toggle(text: str, on: bool, changed: Callable[[bool], None] | None = None) -> QPushButton:
+    """A button that switches something on and off: filled in the accent colour while on."""
+    b = QPushButton(text)
+    b.setObjectName("toggle")
+    b.setCheckable(True)
+    b.setChecked(on)
+    b.setFocusPolicy(Qt.NoFocus)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setFont(font(10))
+    if changed is not None:
+        b.toggled.connect(changed)
+    return b
+
+
+class Stepper(QWidget):
+    """A whole number from `low` to `high`, set with a − and a + button."""
+
+    def __init__(self, low: int, high: int, value: int, size: float = 11):
+        super().__init__()
+        self.low, self.high = low, high
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.minus = self._button("−", -1)
+        self.number = label("", size, wrap=False, align=Qt.AlignCenter)
+        self.number.setFixedWidth(36)
+        self.plus = self._button("+", 1)
+        for w in (self.minus, self.number, self.plus):
+            lay.addWidget(w)
+        self.set_value(value)
+
+    def _button(self, text: str, by: int) -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName("step")
+        b.setFont(font(12))
+        b.setFocusPolicy(Qt.NoFocus)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setAutoRepeat(True)
+        b.clicked.connect(lambda: self.set_value(self._value + by))
+        return b
+
+    def value(self) -> int:
+        return self._value
+
+    def set_value(self, value: int) -> None:
+        self._value = max(self.low, min(self.high, value))
+        self.number.setText(str(self._value))
+        self.minus.setEnabled(self._value > self.low)
+        self.plus.setEnabled(self._value < self.high)
+
+
+class Select(QComboBox):
+    """A list to pick from, with a chevron drawn by itself (the style sheet hides the style's arrow)."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(MUTED), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y = self.width() - 17.0, self.height() / 2
+        path = QPainterPath(QPointF(x - 4, y - 2))
+        path.lineTo(QPointF(x, y + 2))
+        path.lineTo(QPointF(x + 4, y - 2))
+        p.drawPath(path)
+        p.end()
+
+
+def rule() -> QFrame:
+    line = QFrame()
+    line.setObjectName("rule")
+    return line
+
+
+def frame(name: str, margins=(16, 12, 16, 12), spacing: int = 6) -> tuple[QFrame, QVBoxLayout]:
+    f = QFrame()
+    f.setObjectName(name)
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(*margins)
+    lay.setSpacing(spacing)
+    return f, lay
+
+
+class RangeMeter(QWidget):
+    """A score as a bar: filled to the low end of its range, lighter on to the high end, with a
+    tick at the score itself; green from THRESHOLD up, else red."""
+
+    def __init__(self, low: float, score: float, high: float, threshold: float, width: int = 60):
+        super().__init__()
+        self.low, self.score, self.high, self.threshold = low, score, high, threshold
+        self.setFixedSize(width, 8)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        w, h = self.width(), 6.0
+        top = (self.height() - h) / 2
+        colour = QColor(TONE_COLOURS[3] if self.score >= self.threshold else ACCENT)
+        p.setBrush(QColor(LINE))
+        p.drawRoundedRect(QRectF(0, top, w, h), 3, 3)
+        light = QColor(colour)
+        light.setAlphaF(0.35)
+        p.setBrush(light)
+        p.drawRoundedRect(QRectF(0, top, w * min(1.0, self.high), h), 3, 3)
+        p.setBrush(colour)
+        p.drawRoundedRect(QRectF(0, top, w * min(1.0, self.low), h), 3, 3)
+        p.drawRect(QRectF(w * min(1.0, self.score) - 1, 0, 2, self.height()))
+        p.end()
+
+
+class Fold(QWidget):
+    """A section heading that shows or hides the section under it when clicked. With `auto`, the
+    window opens it where that costs no height (LessonWindow._open_folds), until it is clicked."""
+
+    def __init__(self, title: str, body: QWidget, folded: bool = True, auto: bool = False):
+        super().__init__()
+        self.title = title.upper()
+        self.auto = auto
+        self.clicked = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.button = QPushButton()
+        self.button.setObjectName("fold")
+        self.button.setFont(font(9.5))
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.button.clicked.connect(self._click)
+        self.body = body
+        lay.addWidget(self.button)
+        lay.addWidget(body)
+        self.set_folded(folded)
+
+    def _click(self) -> None:
+        self.clicked = True
+        self.set_folded(self.body.isVisible())
+
+    def set_folded(self, folded: bool) -> None:
+        self.body.setVisible(not folded)
+        self.button.setText(f"{'▶' if folded else '▼'}   {self.title}")
+
+
+class Flow(QLayout):
+    """Widgets in a row that wraps onto more rows where the width runs out."""
+
+    def __init__(self, spacing: int = 8):
+        super().__init__()
+        self.items: list = []
+        self.gap = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:
+        self.items.append(item)
+
+    def count(self) -> int:
+        return len(self.items)
+
+    def itemAt(self, i: int):
+        return self.items[i] if 0 <= i < len(self.items) else None
+
+    def takeAt(self, i: int):
+        return self.items.pop(i) if 0 <= i < len(self.items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._place(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect: QRect) -> None:
+        super().setGeometry(rect)
+        self._place(rect, move=True)
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self.items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _place(self, rect: QRect, move: bool) -> int:
+        x, y, line = rect.x(), rect.y(), 0
+        for item in self.items:
+            hint = item.sizeHint()
+            if x > rect.x() and x + hint.width() > rect.right() + 1:
+                x, y, line = rect.x(), y + line + self.gap, 0
+            if move:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + self.gap
+            line = max(line, hint.height())
+        return y + line - rect.y()
+
+
+def pane(spacing: int = 10) -> tuple[QWidget, QVBoxLayout]:
+    """A plain widget to fill, with no margins."""
+    w = QWidget()
+    lay = QVBoxLayout(w)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(spacing)
+    return w, lay
+
+
+class _ColumnsGrid(QGridLayout):
+    """The grid of a Columns, which measures its height as Columns.heightForWidth does: Qt asks a
+    widget's layout, not the widget, how tall it is at a width, so a widget's own heightForWidth
+    goes unused while it has a layout (rows that don't wrap then got no height at all)."""
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self.parentWidget().heightForWidth(width)
+
+
+class Columns(QWidget):
+    """Widgets in as many columns as fit, each at least `min_width` wide and at most `most` of
+    them. They move between columns as the width changes. They are placed row by row, or with
+    `down` down each column in turn (for a list); with `even` the widgets in a row are made as
+    tall as each other; with `stack` each column stacks its widgets (the first, the n+1th, …)
+    whatever the height of those beside them; `head` makes a heading for the top of each column."""
+
+    def __init__(self, widgets: list[QWidget], min_width: int, most: int = 3, spacing: tuple[int, int] = (24, 12),
+                 even: bool = False, down: bool = False, stack: bool = False,
+                 head: Callable[[], QWidget] | None = None):
+        super().__init__()
+        self.widgets = widgets
+        self.min_width = min_width
+        self.most = max(1, min(most, len(widgets)))
+        self.even = even
+        self.down = down
+        self.stack = stack
+        self.stacks: list[QVBoxLayout] = []
+        self.head = head
+        self.heads: list[QWidget] = []
+        self.grid = _ColumnsGrid(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(spacing[0])
+        self.grid.setVerticalSpacing(spacing[1])
+        self.columns = 0
+        self.arrange(1)
+        # As narrow as one column can be; else the grid would keep the width of the columns it has.
+        self.setMinimumWidth(max(1, self.grid.minimumSize().width()))
+
+    def fit(self, width: int) -> int:
+        """How many columns fit in `width`."""
+        gap = self.grid.horizontalSpacing()
+        return max(1, min(self.most, (width + gap) // (self.min_width + gap)))
+
+    def arrange(self, n: int) -> None:
+        if n == self.columns:
+            return
+        for w in self.widgets + self.heads:
+            self.grid.removeWidget(w)
+        for s in self.stacks:
+            for w in self.widgets:
+                s.removeWidget(w)
+            self.grid.removeItem(s)
+            s.deleteLater()
+        self.stacks = []
+        for h in self.heads:
+            h.deleteLater()
+        self.heads = [self.head() for _ in range(n)] if self.head else []
+        for c, h in enumerate(self.heads):
+            self.grid.addWidget(h, 0, c)
+        for c in range(max(n, self.columns)):
+            self.grid.setColumnStretch(c, 1 if c < n else 0)
+        top = 1 if self.heads else 0
+        if self.stack:
+            for c in range(n):
+                s = QVBoxLayout()
+                s.setSpacing(self.grid.verticalSpacing())
+                for w in self.widgets[c::n]:
+                    s.addWidget(w)
+                s.addStretch(1)
+                self.grid.addLayout(s, top, c)
+                self.stacks.append(s)
+            self.columns = n
+            return
+        rows = -(-len(self.widgets) // n)
+        align = Qt.Alignment() if self.even else Qt.AlignTop
+        for i, w in enumerate(self.widgets):
+            row, col = (i % rows, i // rows) if self.down else (i // n, i % n)
+            self.grid.addWidget(w, top + row, col, align)
+        self.columns = n
+
+    def resizeEvent(self, event):
+        self.arrange(self.fit(event.size().width()))
+        super().resizeEvent(event)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        """The height at `width`, as the widgets will be arranged at that width, whichever way
+        they are arranged now (which follows the width the widget has)."""
+        n = self.fit(width)
+        across, down = self.grid.horizontalSpacing(), self.grid.verticalSpacing()
+        column = max(1, (width - across * (n - 1)) // n)
+
+        def tall(w: QWidget) -> int:
+            if w.isHidden():
+                return 0
+            h = w.heightForWidth(column)
+            if h < 0:
+                h = w.sizeHint().height()
+            return min(max(h, w.minimumHeight()), w.maximumHeight())
+
+        def stacked(ws: list[QWidget]) -> int:
+            shown = [tall(w) for w in ws if not w.isHidden()]
+            return sum(shown) + down * max(0, len(shown) - 1)
+
+        top = (max(tall(h) for h in self.heads) + down) if self.heads else 0
+        if self.stack:
+            return top + max(stacked(self.widgets[c::n]) for c in range(n))
+        rows = -(-len(self.widgets) // n)
+        if self.down:
+            lines = [[self.widgets[i] for i in range(len(self.widgets)) if i % rows == r] for r in range(rows)]
+        else:
+            lines = [self.widgets[r * n:(r + 1) * n] for r in range(rows)]
+        heights = [max((tall(w) for w in line), default=0) for line in lines]
+        return top + sum(heights) + down * max(0, len(heights) - 1)
+
+
+class Prose(QTextBrowser):
+    """Rich text that sizes itself to its content, with real line spacing (QLabel can't do that)."""
+
+    def __init__(self, html_text: str, size: float = 13, family: str | None = None, line_height: int = 135,
+                 paragraph_gap: int = 10):
+        super().__init__()
+        self.setFrameShape(QFrame.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setOpenLinks(False)
+        self.setStyleSheet(f"QTextBrowser {{ background: transparent; color: {INK}; border: none; }}")
+        self.setFont(font(size, family))
+        self.document().setDocumentMargin(0)
+        self.setHtml(html_text)
+        cursor = QTextCursor(self.document())
+        cursor.select(QTextCursor.Document)
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(line_height, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        fmt.setBottomMargin(paragraph_gap)
+        cursor.mergeBlockFormat(fmt)
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        doc = self.document().clone()
+        doc.setTextWidth(width)
+        return int(doc.size().height()) + 2
+
+    def sizeHint(self) -> QSize:
+        return QSize(400, self.heightForWidth(self.width() if self.width() > 50 else 400))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(100, self.heightForWidth(self.width() if self.width() > 50 else 400))
+
+    def wheelEvent(self, event):  # let the page scroll
+        event.ignore()
+
+
+# Pitch on a 1 (low) to 5 (high) scale, the usual way the four tones are drawn.
+TONE_SHAPES = {1: [(0, 5), (1, 5)], 2: [(0, 3), (1, 5)], 3: [(0, 2), (0.45, 1), (1, 4)], 4: [(0, 5), (1, 1)]}
+
+
+def _draw_pitch(p: QPainter, at, shape: list[tuple[float, float]], colour: str, width: float = 4) -> None:
+    """One syllable's pitch, as (place, level) points: a line, or for three points a dip down to
+    the low point, level there, then up."""
+    path = QPainterPath(at(*shape[0]))
+    if len(shape) == 3:
+        (x0, l0), (x1, l1), (x2, l2) = shape
+        path.cubicTo(at(x0 + 0.3 * (x1 - x0), l1 + 0.2 * (l0 - l1)), at(x1 - 0.25 * (x1 - x0), l1), at(x1, l1))
+        path.cubicTo(at(x1 + 0.4 * (x2 - x1), l1), at(x2 - 0.2 * (x2 - x1), l2 - 0.5 * (l2 - l1)), at(x2, l2))
+    else:
+        path.lineTo(at(*shape[1]))
+    p.setPen(QPen(QColor(colour), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+
+
+def _staff(p: QPainter, r: QRectF) -> None:
+    """Five lines, low (1) to high (5)."""
+    p.setPen(QPen(QColor(LINE), 1))
+    for level in range(1, 6):
+        y = r.bottom() - (level - 1) / 4 * r.height()
+        p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
+
+
+class ToneLine(QWidget):
+    """The pitch of one tone drawn on five lines, low (1) to high (5)."""
+
+    def __init__(self, tone: int, height: int = 70):
+        super().__init__()
+        self.tone = tone
+        self.setMinimumHeight(height)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(8, 6, self.width() - 16, self.height() - 12)
+        _staff(p, r)
+
+        def at(x: float, level: float) -> QPointF:
+            return QPointF(r.left() + x * r.width(), r.bottom() - (level - 1) / 4 * r.height())
+
+        _draw_pitch(p, at, TONE_SHAPES[self.tone], TONE_COLOURS[self.tone])
+        p.end()
+
+
+NEUTRAL_AFTER = {1: 2, 2: 3, 3: 4, 4: 1}  # the level of a neutral tone after each tone (Chao)
+
+
+def pair_shapes(first: int, second: int) -> list[list[tuple[float, float]]]:
+    """The pitch of two syllables as they are said together, on Chao's five levels: a third tone
+    before another third rises like a second (35), and before any other tone stays low (21, the
+    half third); a fourth tone before another fourth falls only halfway (53); a neutral tone is
+    short, at a height set by the tone before it (NEUTRAL_AFTER)."""
+    if first == 3:
+        a = TONE_SHAPES[2] if second == 3 else [(0, 2), (1, 1)]
+    elif first == 4 and second == 4:
+        a = [(0, 5), (1, 3)]
+    else:
+        a = TONE_SHAPES[first]
+    if second == 5:
+        level = NEUTRAL_AFTER[first]
+        b = [(0, level), (0.45, level - 0.4)]
+    else:
+        b = TONE_SHAPES[second]
+    return [a, b]
+
+
+class PairLine(QWidget):
+    """The pitch of a tone pair as said (pair_shapes), each syllable in its written tone's colour."""
+
+    def __init__(self, first: int, second: int, height: int = 44):
+        super().__init__()
+        self.tones = (first, second)
+        self.setMinimumHeight(height)
+        self.setMinimumWidth(2 * height)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(6, 5, self.width() - 12, self.height() - 10)
+        _staff(p, r)
+        gap = 0.12  # of the width, between the syllables
+        half = (1 - gap) / 2
+        for k, (tone, shape) in enumerate(zip(self.tones, pair_shapes(*self.tones))):
+            left = k * (half + gap)
+
+            def at(x: float, level: float, left=left) -> QPointF:
+                return QPointF(r.left() + (left + x * half) * r.width(), r.bottom() - (level - 1) / 4 * r.height())
+
+            _draw_pitch(p, at, shape, TONE_COLOURS[tone], width=3.5)
+        p.end()
+
+
+class ToneCard(QFrame):
+    """One tone: its pitch line, the example syllable and character. Click to hear it."""
+
+    clicked = Signal(int)
+
+    def __init__(self, tone: int, syllable: str, hanzi: str, meaning: str, how: str):
+        super().__init__()
+        self.tone = tone
+        self.setObjectName("tile")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumWidth(130)
+        self.setToolTip("Click to hear it")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 12)
+        lay.setSpacing(2)
+        colour = TONE_COLOURS[tone]
+        lay.addWidget(label(f"{TONE_NAMES[tone].capitalize()} tone  ·  {tone}", 9, MUTED, bold=True,
+                            align=Qt.AlignCenter))
+        lay.addWidget(ToneLine(tone))
+        lay.addWidget(label(f"<span style='color:{colour}'>{syllable}</span>&nbsp; {hanzi}", 20,
+                            family=SERIF_CJK, align=Qt.AlignCenter))
+        lay.addWidget(label(meaning, 10, MUTED, align=Qt.AlignCenter))
+        lay.addWidget(label(how, 9.5, align=Qt.AlignCenter))
+        lay.addStretch(1)
+        lay.addWidget(label("▶ listen", 9, ACCENT, bold=True, align=Qt.AlignCenter))
+
+    def mouseReleaseEvent(self, event):
+        if self.rect().contains(event.position().toPoint()):
+            self.clicked.emit(self.tone)
+        super().mouseReleaseEvent(event)
