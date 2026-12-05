@@ -2027,6 +2027,156 @@ def test_only_the_characters_not_written_right_are_copied(app, tmp_path, monkeyp
     assert win.direction == "copy" and [b.char.ch for b in win.pad.boxes] == ["们", "们"]
 
 
+def test_the_copy_page_names_the_character_copied_alone(app, tmp_path, monkeypatch):
+    """Until 6 December 2026 a copy was labelled with its word's pinyin and meanings, so that dìdiǎn
+    over the printed 地 and an empty box read as 地点 with 点 still to write, and 点 was drawn; for a
+    few hours that day the syllable copied was bold and underlined instead, which left zài, and
+    现在's meanings, on the copy of 现."""
+    import re
+
+    from PySide6.QtWidgets import QLabel
+
+    none_given(monkeypatch)
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0399"])  # 现在
+    for k, median in enumerate(store.strokes("在").medians):
+        if k not in win.pad.boxes[1].given:
+            draw(win.pad, 1, median)
+    win.shown_at -= 2.0
+    win._check()  # 现 not written
+    win._next()
+    assert win.direction == "copy" and [b.char.ch for b in win.pad.boxes] == ["现", "现"]
+    reading, meanings = store.reading_in("现", "现在", "xiànzài")
+    assert (reading, meanings) == ("xiàn", store.char_readings("现")["xiàn"])
+    assert win.pad.labels == [win._copy_label(reading, meanings)]
+    assert win.pad.short_labels == [win._copy_label(reading, meanings, short=True)]
+    on_pad = re.sub(r"<[^>]+>", "", win.pad.labels[0])
+    shown = " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
+    for text in (on_pad, shown):
+        assert "xiàn" in text and "zài" not in text and "currently" not in text  # 现在 is now; currently
+    assert "在" not in shown
+
+
+def test_the_copy_page_shows_the_parts_and_origin_of_the_character_copied(app, tmp_path, monkeypatch):
+    """Their request, 6 December 2026: the copy of 候 showed its reading and meanings alone."""
+    import re
+
+    from PySide6.QtWidgets import QLabel
+
+    none_given(monkeypatch)
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0399"])  # 现在
+    for k, median in enumerate(store.strokes("在").medians):
+        if k not in win.pad.boxes[1].given:
+            draw(win.pad, 1, median)
+    win.shown_at -= 2.0
+    win._check()  # 现 not written
+    win._next()
+    assert win.direction == "copy"
+    parts, origin = win._parts_html(store.char("现"), size=20)
+    assert parts and origin
+    shown = [w.text() for w in win.scroll.widget().findChildren(QLabel)]
+    plain = lambda s: re.sub(r"<[^>]+>|&nbsp;|[+\s]", "", s)  # noqa: E731
+    assert plain(parts) in map(plain, shown) and plain(origin) in map(plain, shown)
+    assert any("<br>" in s and plain(s) == plain(parts) for s in shown)  # a part a line
+
+
+def test_each_character_copied_has_its_boxes_and_label_of_its_own(app, tmp_path, monkeypatch):
+    import re
+
+    none_given(monkeypatch)
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0381"])  # 我们
+    win.shown_at -= 2.0
+    win._check()  # nothing written
+    win._next()
+    assert [b.char.ch for b in win.pad.boxes] == ["我", "我", "们", "们"] and win.pad.words == [2, 2]
+    assert [re.sub(r"<[^>]+>", "", lab).split("&nbsp;")[0] for lab in win.pad.labels] == ["wǒ", "men"]
+
+
+def test_a_character_s_reading_in_a_word_comes_with_that_reading_s_meanings(tmp_path):
+    store = Store(progress_path=tmp_path / "p.sqlite")  # no word learned, for the character's own reading
+    assert store.reading_in("地", "地点", "dìdiǎn") == ("dì", store.char_readings("地")["dì"])  # not de
+    assert store.reading_in("候", "时候", "shíhou")[0] == "hòu"  # the reading said in the neutral tone there
+    assert store.reading_in("点", "一点儿", "yīdiǎnr")[0] == "diǎn"  # its syllable there is diǎnr
+    assert store.reading_in("地", "地点", "dì")[0] == "de"  # syllables not lined up: the character's own
+
+
+# ---------------------------------------------------------------- a character written as another
+def mixed_up_lesson(app, tmp_path, monkeypatch):
+    """A lesson writing 地点 whole, both its characters written reliably, with a reader that reads
+    whatever is drawn in 地's box as 点."""
+    from datetime import timedelta
+
+    from chinese_daily.recognise import Reading
+
+    class Reader(FakeReader):
+        def read(self, strokes, asked, most=5):
+            self.asked.append(asked)
+            if asked == "地":
+                return Reading("地", 0.001, (("点", 0.95), ("地", 0.001)))
+            return Reading(asked, 0.9, ((asked, 0.9),))
+
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0070", day - timedelta(days=2), half_life=1, days=1)  # 地点, read and written
+    store.learn("L1-0070", day - timedelta(days=2), half_life=1, days=1, direction="write")
+    reliably(store, "地点")
+    win.session = None
+    win.prepare()
+    win.start()
+    assert win.direction == "write" and win.pad.whole == {0, 1}
+    win.pad.reader = Reader()
+    return store, win
+
+
+def test_a_character_written_as_another_you_know_brings_the_two_characters_page(app, tmp_path, monkeypatch):
+    """Asked for on 2026-12-06: 点 drawn for 地 in 地点 is not 地 written wrong. The try isn't counted,
+    地 isn't copied, no writing test of 地点 comes again for it, and the page of 地 and 点 follows the
+    result, with their test after it."""
+    from PySide6.QtWidgets import QLabel
+
+    from chinese_daily.store import MIXUP_PREFIX
+
+    store, win = mixed_up_lesson(app, tmp_path, monkeypatch)
+    pad, dian = win.pad, store.strokes("点")
+    for median in dian.medians:
+        draw(pad, 0, median)  # 点 in 地's box
+        draw(pad, 1, median)  # and in its own
+    pad.finish_word(0)
+    day = store.study_day()
+    win.shown_at -= 2.0
+    win._check()
+    [r] = win.results
+    assert r.mixed == (("地", "点"),)
+    shown = " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
+    assert "Written as" in shown and "Read as" not in shown and "Not counted" in shown
+    win._next()
+    assert store.tries("L1-0070", day, "write") == []  # no try on record
+    assert win.direction != "copy"  # 地 is not copied, and 点 was written right
+    group = MIXUP_PREFIX + "地点"
+    assert win.session.queue[0].kind == "similar" and win.session.queue[0].ref == group
+    assert win.title.text() == "Mixed-up characters"
+    assert not any(st.ref == "L1-0070" and st.direction == "write" for st in win.session.queue)
+    win._finish_similar()
+    assert any(st.kind == "test" and st.ref == group and st.direction == "similar" for st in win.session.queue)
+
+
+def test_a_character_written_badly_that_reads_as_another_is_still_copied(app, tmp_path, monkeypatch):
+    """Three strokes of 地 that read as 点 are 地 written badly, not 点 written for it: fewer strokes
+    than 点 has, and nearer 地's six than 点's nine."""
+    store, win = mixed_up_lesson(app, tmp_path, monkeypatch)
+    pad, di, dian = win.pad, store.strokes("地"), store.strokes("点")
+    for median in di.medians[:3]:
+        draw(pad, 0, median)
+    for median in dian.medians:
+        draw(pad, 1, median)
+    pad.finish_word(0)
+    win.shown_at -= 2.0
+    win._check()
+    [r] = win.results
+    assert r.drawing.misread == (("地", "点"),) and r.mixed == ()
+    win._next()
+    assert win.direction == "copy" and [b.char.ch for b in win.pad.boxes] == ["地", "地"]
+
+
 def test_a_word_written_right_has_no_copy_page(app, tmp_path, monkeypatch):
     none_given(monkeypatch)
     store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我

@@ -79,6 +79,19 @@ A sound said as another is taught as it is heard: when a speaking test hears ano
 than the word's, and the two are a pair that sounds.toml has a note on (sh and x, e and ou), a page on
 the two sounds follows the result, once a day for each pair (_sounds_after).
 
+A character written as another is taught as the two characters: when a character drawn whole in a
+writing test is another character you know (LessonWindow._mixed_up: 点 drawn for 地), the try isn't
+counted, no writing test of the word comes again for it, and the character isn't copied; the page of
+the two follows the result instead, once a day for each pair, and its test after the page
+(_mixups_after). The pair is a group of look-alikes of its own (Store.mixup_group), unless a group of
+content/lookalikes.toml, or of characters read alike (Store._sound_groups), has both, and its memory
+brings its test back as any group's does (their request of 2026-12-06: copying 地 and writing it again
+was pointless where 点 had been written for it).
+
+Characters read alike, as 到 and 道 are, come in groups of look-alikes too (Store._sound_groups),
+made from the words learned: their page and test are those of the look-alikes, and up to NEW_SOUNDS
+groups a day are taught for the first time (Store.due_similar; their request of 2026-12-06).
+
 A tone a word changes is taught as it is got wrong: when a try gets wrong the tone of a syllable that
 the word says otherwise than its character alone, or in the neutral tone (tones.changes), an explainer
 page of that tone's rule follows the result, once a day for each word.
@@ -181,6 +194,9 @@ class Attempt:
     chars: tuple[tuple[str, float], ...] = ()  # a writing try's characters, each with its own stroke score
     # a speaking try's sounds heard as others (speaking.Heard.mistaken)
     sounds: tuple[tuple[str, str, str], ...] = ()
+    # a writing try's characters written as others you know, (asked for, written) each
+    # (LessonWindow._mixed_up): the try isn't counted (answer_group, _mixups_after)
+    mixed: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -210,6 +226,7 @@ class Session:
         self.next_page = 0  # the number for the next page put together (Step.page)
         self.explained: set[str] = set()  # words whose tone explainer has come today
         self.sounds_explained: set[tuple[str, str, str]] = set()  # the sounds whose page has come today
+        self.mixups_reviewed: set[str] = set()  # the groups whose page a mix-up has brought today
         self.build()
 
     def build(self, more: bool = False) -> None:
@@ -663,8 +680,13 @@ class Session:
         """A test's `prompt`: what a writing or a speaking test of the word shows."""
         return {"write": self._prompt, "speak": self._spoken_from}.get(direction, lambda _wid: "both")(wid)
 
-    def preview(self, step: Step, score: float, direction: str | None = None) -> Outcome:
+    def preview(self, step: Step, score: float, direction: str | None = None, counted: bool = True) -> Outcome:
+        """What answer_group will make of a try with this score: a try not `counted` (a character
+        written as another, Attempt.mixed) leaves the word's memory as it is and doesn't bring it
+        back."""
         direction = direction or step.direction
+        if not counted:
+            return Outcome(False, None, memory=self.store.memory(step.ref, direction))
         mem, passed = self._plan(step, score, direction)
         if not passed:
             return Outcome(False, None, returns=self._returns(step, score, direction), memory=mem)
@@ -855,6 +877,18 @@ class Session:
         on_page = {st.ref for st in steps}
         for step, a in zip(steps, attempts):
             direction = a.direction or step.direction
+            if direction == "write" and a.mixed:
+                # A character written as another you know is no try at the word: nothing is recorded
+                # and no writing test of it comes again; the two characters' page follows instead
+                # (_mixups_after). Its other characters written right still count for their own words.
+                credited += self._credit(step.ref, a.chars, on_page)
+                turn = self._turn(step.ref, direction) if not step.practice and self._learning(step.ref) else None
+                if turn not in (None, direction):
+                    again.append((RIGHT_GAP, Step("test", step.ref, direction=turn, prompt=self._shown(step.ref, turn))))
+                if step.ref in self.held:
+                    released.append(self.held.pop(step.ref))
+                outcomes.append(Outcome(False, None, memory=self.store.memory(step.ref, direction)))
+                continue
             mem, passed = self._plan(step, float(a.score), direction)
             self.store.record_attempt(step.ref, self.day, float(a.score), a.pinyin, a.pinyin_ok, a.meaning,
                                       a.meaning_ok, a.accepted, a.duration_ms, practice=step.practice,
@@ -904,6 +938,7 @@ class Session:
         if steps[0].direction != "similar":
             self._tones_after(steps, attempts)
             self._sounds_after(steps, attempts)
+            self._mixups_after(attempts)
         if not self.queue:
             self.current()
         return outcomes
@@ -935,6 +970,21 @@ class Session:
             if new:
                 self.sounds_explained |= set(new)
                 front.append(Step("sound", step.ref, practice=step.practice, follow=step.follow, sounds=new))
+        self.queue[:0] = front
+
+    def _mixups_after(self, attempts: list[Attempt]) -> None:
+        """After a page of writing tests, the page of each pair of characters mixed up on it (a
+        character written as another you know, Attempt.mixed), once a day for each pair. The pair
+        is a group of look-alikes (Store.mixup_group): its page shows the two side by side, its test
+        follows the page (finish_similar), and its memory brings the test back as any group's does."""
+        front = []
+        for a in attempts:
+            for asked, written in a.mixed:
+                group = self.store.mixup_group(asked, written, self.day)
+                if group not in self.mixups_reviewed and len(self.store.similar_words(group)) >= 2:
+                    self.mixups_reviewed.add(group)
+                    self.words_today.add(group)
+                    front.append(Step("similar", group))
         self.queue[:0] = front
 
     def finish_sound(self) -> None:

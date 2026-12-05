@@ -373,6 +373,44 @@ DA, TAI, DAXUE, BUDA, ZUO, GONGZUO = "L1-0061", "L1-0358", "L1-0062", "L1-0030",
 SHIJIAN, SHIHOU, XIAOSHI = "L1-0334", "L1-0333", "L1-0405"  # 时间, 时候, 小时
 
 
+def test_a_pair_of_characters_mixed_up_becomes_a_look_alike_group_of_its_own(store):
+    """Asked for on 2026-12-06, after 点 was drawn for 地 in 地点 (Session._mixups_after)."""
+    from chinese_daily.store import MIXUP_PREFIX
+
+    learn(store, "L1-0070", days_ago=3)  # 地点
+    day = store.study_day()
+    assert store.learned_chars() >= {"地", "点"}
+    group = store.mixup_group("地", "点", day)
+    assert group == MIXUP_PREFIX + "地点" and store.mixup_group("点", "地", day) == group  # either way round
+    g = store.similar_group(group)
+    assert g.kind == "shape" and g.chars == "地点" and g.examples  # words with a gap for each
+    assert store.similar_words(group) == ["char:地", "char:点"]
+    assert group not in store.due_similar(day)  # taught when it is mixed up, never as new
+    assert store.db.execute("SELECT chars, times FROM mixups").fetchall() == [("地点", 2)]
+
+
+def test_a_pair_mixed_up_that_a_look_alike_group_has_is_taught_by_that_group(store):
+    from chinese_daily.store import MIXUP_PREFIX
+
+    assert store.mixup_group("末", "未", store.study_day()) == "shape-未末"
+    assert not any(g.id.startswith(MIXUP_PREFIX) for g in store.similar_groups())
+
+
+def test_a_mix_up_is_no_try_and_brings_the_pair_s_page_once_a_day(store):
+    from chinese_daily.session import Step
+
+    learn(store, "L1-0070", days_ago=3)  # 地点
+    s = session(store)
+    tried = Attempt(0.3, chars=(("地", 0.1), ("点", 1.0)), mixed=(("地", "点"),))
+    for _ in range(2):
+        s.queue[:0] = [Step("test", "L1-0070", direction="write")]
+        [outcome] = s.answer_group([tried])
+        assert not outcome.passed and not outcome.returns
+    assert store.tries("L1-0070", s.day, "write") == []
+    assert [st.ref for st in s.queue if st.kind == "similar"] == ["mixup-地点"]  # once
+    assert not any(st.ref == "L1-0070" and st.direction == "write" for st in s.queue)  # 地点 isn't written again
+
+
 def test_a_look_alike_group_begins_once_your_words_have_two_of_its_characters(store):
     from chinese_daily.store import NEW_SHAPES
 
@@ -574,3 +612,112 @@ def test_the_look_alike_page_and_its_results_say_what_each_character_is_for(app,
     box = win._shapes_box([store.word(w) for w in store.similar_words(group.id)], group.uses)  # after its test
     text = re.sub(r"<[^>]+>", "", " ".join(w.text() for w in box.findChildren(type(win.title))))
     assert "做饭 (to cook)" in text and "工作 (work)" in text
+
+
+# ---------------------------------------------------------------- characters read alike
+ZHIDAO, KANDAO, LAIDAO, XIANGDAO = "L1-0474", "L1-0194", "L1-0206", "L2-0596"  # 知道, 看到, 来到, 想到
+HOU, DE, MUDI, DIDI, ZUO_SIT = "L1-0147", "L1-0067", "L2-0384", "L1-0074", "L1-0498"  # 后, 的, 目的, 弟弟, 坐
+TA, TA_F, TA_IT, QITA, ZAI_AGAIN = "L1-0354", "L1-0356", "L2-0515", "L2-0426", "L1-0453"  # 他, 她, 它, 其他, 再
+SHI_THING, DIANSHI, KAOSHI, SHI_CITY, SHI_ROOM = "L1-0335", "L1-0080", "L1-0197", "L2-0491", "L3-0666"
+# 事, 电视, 考试, 市, 室
+
+
+def sound_groups(store):
+    return {g.id: set(g.chars) for g in store.similar_groups() if g.id.startswith("sound-")}
+
+
+def test_characters_read_alike_are_a_group_once_your_words_have_two(store):
+    """Asked for on 2026-12-06: 到 and 道, both dào, had never been set side by side."""
+    learn(store, DAO)
+    assert sound_groups(store) == {}
+    learn(store, ZHIDAO)
+    group = store.similar_group("sound-dao4")
+    assert group.kind == "shape" and set(group.chars) == {"到", "道"}
+    assert set(store.similar_words("sound-dao4")) == {"char:到:dào", "char:道:dào"}
+    dao = store.word("char:道:dào")
+    assert (dao.hanzi, dao.pinyin) == ("道", "dào") and "road" in dao.meanings
+    assert "sound-dao4" in store.due_similar(store.study_day())
+
+
+def test_a_syllable_in_the_neutral_tone_counts_as_the_characters_own_reading(store):
+    learn(store, HOU, SHIHOU, DE, DE_LY)  # 后 hòu and 时候 shíhou; 的 and 地 de, which are de by themselves
+    groups = sound_groups(store)
+    assert groups["sound-hou4"] == {"后", "候"} and groups["sound-de5"] == {"的", "地"}
+    de = store.word("char:的:de")
+    assert de.pinyin == "de" and "of" in de.meanings  # not "particle", which 地 de is as well
+    assert store.word("char:地:de").meanings == ["-ly"]
+    assert store.sounds("中国", "Zhōngguó") == ["zhōng", "guó"]  # a capital is no other sound
+    assert store.sounds("一点儿", "yīdiǎnr") == ["yī", "diǎn", None]  # 儿 said as an r is no syllable
+
+
+def test_a_character_is_in_the_group_of_each_reading_your_words_give_it(store):
+    learn(store, DE, DE_LY, DIDIAN, DIDI, MUDI)  # 地 de and 地点 dìdiǎn; 弟弟 dìdi; 目的 mùdì
+    groups = sound_groups(store)
+    assert groups["sound-de5"] == {"的", "地"} and groups["sound-di4"] == {"地", "弟", "的"}
+    assert store.has_char(store.word(DE_LY), "char:地:de") and not store.has_char(store.word(DIDIAN), "char:地:de")
+    assert store.has_char(store.word(DIDIAN), "char:地")  # a look-alike, in any reading
+    examples = [e.zh for e in store.similar_group("sound-de5").examples]
+    assert "目[的]" not in examples and "有[的]" in examples
+    assert "[地]" in examples  # in no longer word read de, so asked for by itself
+
+
+def test_characters_read_alike_that_a_look_alike_group_has_are_left_to_it(store):
+    learn(store, ZUO, GONGZUO)  # 做 and 作, both zuò: the look-alike group 做作 teaches them
+    assert sound_groups(store) == {}
+    learn(store, ZUO_SIT)  # 坐 joins them
+    assert sound_groups(store) == {"sound-zuo4": {"做", "作", "坐"}}
+
+
+def test_a_reading_with_more_than_four_characters_makes_groups_of_four(store):
+    learn(store, SHI, SHI_THING, DIANSHI, KAOSHI, days_ago=3)  # 是, 事, 视 and 试
+    assert sound_groups(store) == {"sound-shi4": {"是", "事", "视", "试"}}
+    store.teach("sound-shi4", store.similar_words("sound-shi4"), store.study_day())
+    learn(store, SHI_CITY, days_ago=10)  # 市, begun before the others, still makes a group of its own
+    assert sound_groups(store) == {"sound-shi4": {"是", "事", "视", "试"}}
+    learn(store, SHI_ROOM)  # 室
+    assert sound_groups(store) == {"sound-shi4": {"是", "事", "视", "试"}, "sound-shi4-2": {"市", "室"}}
+
+
+def test_one_new_group_read_alike_a_day_the_one_in_most_of_your_words_first(store):
+    from chinese_daily.store import NEW_SOUNDS
+
+    learn(store, ZAI, ZAI_AGAIN, DAO, ZHIDAO, KANDAO, LAIDAO)  # 在 and 再 in two words, 到 and 道 in four
+    day = store.study_day()
+    assert [g for g in store.due_similar(day) if g.startswith("sound-")] == ["sound-dao4"][:NEW_SOUNDS]
+    store.teach("sound-dao4", store.similar_words("sound-dao4"), day)
+    assert "sound-zai4" not in store.due_similar(day)
+    assert "sound-zai4" in store.due_similar(day + timedelta(days=1))
+
+
+def test_a_test_of_characters_read_alike_leaves_out_a_word_another_of_them_also_makes(store):
+    learn(store, TA, TA_F, TA_IT, QITA)  # 其它 is qítā too (tools/build_twins.py)
+    examples = [e.zh for e in store.similar_group("sound-ta1").examples]
+    assert "其[他]" not in examples and "[她]" in examples  # 她们 is left out beside 他们, a course word
+
+
+def test_a_pair_mixed_up_that_is_read_alike_is_taught_by_its_group(store):
+    learn(store, ZAI, ZAI_AGAIN)
+    assert store.mixup_group("在", "再", store.study_day()) == "sound-zai4"
+
+
+def test_the_page_of_characters_read_alike_and_its_test(app, store):
+    from PySide6.QtWidgets import QPushButton
+
+    learn(store, DAO, KANDAO, ZHIDAO)
+    win = window(app, store)
+    while win.session.current().kind != "similar" or not win.session.current().ref.startswith("sound-"):
+        win.session.queue.pop(0)
+    win.render()
+    text = re.sub(r"<[^>]+>", "", page_text(win))
+    assert win.title.text() == "Sound-alike characters" and "知道" in text and "看到" in text
+    win._enter()  # Got it
+    assert win.direction == "similar" and win.title.text().endswith("sound-alike characters")
+    choices = {b.text() for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "choice"}
+    assert {c[-1] for c in choices} == {"到", "道"}
+    for gap in win.gaps:
+        win._pick_key([w.id for w in win.choices].index(gap.fits[0]) + 1)
+    win.shown_at -= 1.0
+    win._enter()
+    assert win.gaps_checked and "100%" in page_text(win) and "SOUND-ALIKE CHARACTERS" in page_text(win)
+    win._enter()
+    assert store.attempts("sound-dao4", store.study_day(), direction="similar") == [1.0]

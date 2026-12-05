@@ -732,7 +732,7 @@ def test_a_test_that_would_come_straight_back_waits_behind_the_sentences(env):
     day = store.study_day()
     for (wid,) in store.db.execute("SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 80").fetchall():
         store.learn(wid, day - timedelta(days=1), half_life=30, days=4)  # sentences can be read; nothing is due
-    store._similar = []  # no groups of similar words either
+    store.similar_groups = lambda: []  # no groups of similar words either, nor of characters read alike
     settings.new_per_day = 1
     s = Session(store, settings)
     assert [st.kind for st in s.queue] == ["intro"]

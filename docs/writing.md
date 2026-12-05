@@ -165,8 +165,14 @@ freehand and was lost, and with it the strokes drawn for you.
 When a writing test leaves a character not written right (its own score under 75%, or its word
 skipped), a **Copy** page follows the result (since 4 December 2026). The pad shows the printed
 character in one box and an empty box beside it, and you write the character in the empty box while
-looking at the printed one; the window shows the word, its pinyin and its meaning. Every copy is
-drawn whole (freehand), with **Undo** at the start of its word's label line and **Done** at its end,
+looking at the printed one. Each character copied has its pair of boxes and a label of its own,
+which names it alone: its reading in its word and that reading's meanings, such as xiàn, "to appear;
+present", for 现 copied from 现在. The window shows the character with the same reading and meanings.
+Until 6 December 2026 the label was the word's pinyin and meanings, so that over the printed 地 and
+an empty box, dìdiǎn read as 地点 with 点 still to write, and 点 was drawn. For a few hours that day
+the syllable copied was bold and underlined instead, which left zài, and the meanings of 现在, on the
+copy of 现 (their request both times). Every copy is
+drawn whole (freehand), with **Undo** at the start of its label line and **Done** at its end,
 since the evening of 5 December, at their request. That morning only a character drawn whole in the
 test was copied whole, and the rest were written stroke by stroke, each stroke checked as the pen
 lifted with the printed character beside it (so were 时候 and 从 that evening); before that every
@@ -186,6 +192,30 @@ in nine tries. Copying moves no memory and counts as no try, and it is not a day
 character was written with no stroke shown, so it brings neither the strokes drawn for you nor whole
 drawing any closer. The pad has no Autocorrect | Freehand switch while copying, and the strokes are
 logged to `data/strokes.jsonl` with `"copy": true`.
+
+## A character written as another
+
+A character drawn whole that is another character you know, written in its place, is not taken for
+the character asked for written wrong (since 6 December 2026, at their request: 点 drawn for 地 in
+地点 brought a Copy page of 地 and a writing test of 地点 again, though writing 地 was never what went
+wrong). It is taken as the other character when all of these hold:
+
+- the reader reads the drawing as the other character, and finds it at least 50% likely;
+- both characters are in words you have learned;
+- the strokes don't pass as the character asked for (its own score is under 75%);
+- as many strokes were drawn as the other character has, or a number nearer its count than the
+  count of the character asked for. Three strokes of 地 that happen to read as 点 are therefore 地
+  written badly, and 地 is still copied.
+
+The result then says **Written as 点** where it would say Read as, and **Not counted** where it would
+say whether the word comes again. The try is not recorded, the word does not come back for it in the
+round, and the character is not copied; a character drawn whole goes on being drawn whole. The page
+of the two characters follows the result instead, with their test after it
+([Look-alike characters](reading.md#look-alike-characters)). **Accept my writing** (A) takes the
+drawing as the character asked for after all, and the try then counts as any other does.
+
+A character written stroke by stroke is never taken for another: each stroke is checked against the
+character asked for as the pen lifts, so that another character cannot be written in full that way.
 
 ## Scoring
 

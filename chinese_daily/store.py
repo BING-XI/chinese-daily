@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS course_tries(
 CREATE TABLE IF NOT EXISTS course_units(unit TEXT PRIMARY KEY, ord INTEGER NOT NULL, added_on TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS family_tests(family TEXT PRIMARY KEY, day TEXT NOT NULL, words TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS whole_misses(ch TEXT PRIMARY KEY, day TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mixups(
+    chars TEXT PRIMARY KEY, first_day TEXT NOT NULL, last_day TEXT NOT NULL, times INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS added_meanings(
     word_id TEXT NOT NULL, text TEXT NOT NULL, added_on TEXT NOT NULL, PRIMARY KEY(word_id, text));
 CREATE TABLE IF NOT EXISTS sentence_tries(
@@ -90,7 +92,8 @@ CREATE TABLE IF NOT EXISTS sentence_tries(
 # test takes them from then on, and the word's meanings list them in their own colour, to be revised.
 # course_units lists the sound units in the course's order, each added once its sound was failed.
 # similar holds a memory for each group of similar words (content/similar.toml), keyed by the
-# group's id; `words` lists the group's words its page last taught.
+# group's id; `words` lists the group's words its page last taught. Of a group of characters read
+# alike, these keep each character in its group (Store._sound_groups).
 # tone_tries holds the answers to tone questions (Session.answer_tone): `kind` is "hear" (a word's
 # tones from its sound) and `typed` the tones given, as digits. They move no memory. A "hear" answer
 # with a `voice` was to a word not begun, said in that voice (hearing.py); one without was to a
@@ -103,6 +106,9 @@ COMBINED_REACH = 1  # a combined word may come from this many HSK levels beyond 
 TABLES = {"read": "memory", "write": "writing", "speak": "speaking", "similar": "similar"}  # each direction's memories
 NEW_SIMILAR = 2  # groups of similar words taught for the first time on one day, at most
 NEW_SHAPES = 1  # and groups of look-alike characters
+NEW_SOUNDS = 1  # and groups of characters read alike (Store._sound_groups)
+NEW_GROUPS = {"meaning": NEW_SIMILAR, "shape": NEW_SHAPES, "sound": NEW_SOUNDS}
+SOUND_MOST = 4  # the characters of a group read alike, at most: as many as a look-alike group's
 SHAPE_EXAMPLES = 3  # the words with each look-alike character that its test draws from
 TONE_MISTAKE_DAYS = 7  # the tone mistakes listed are those of this many study days, today included
 GAP = re.compile(r"\[([^\]]+)\]")  # the gap in a similar-words example: 我们几点[到]北京？
@@ -285,6 +291,17 @@ def load_similar(path: Path = CONTENT_DIR / "similar.toml") -> list[SimilarGroup
 
 
 SHAPE_PREFIX = "char:"  # a look-alike character as a group's word: "char:己"
+# a group of two characters mixed up in a writing test (Store.mixup_group), the one asked for first: "mixup-地点"
+MIXUP_PREFIX = "mixup-"
+# a group of characters read alike (Store._sound_groups), by its sound and tone: "sound-dao4", "sound-shi4-2"
+SOUND_PREFIX = "sound-"
+
+
+def char_of(word_id: str) -> tuple[str, str]:
+    """The character of a group's word (SHAPE_PREFIX), and the reading it has in a group of characters
+    read alike, else "": ("道", "dào") for "char:道:dào", ("己", "") for "char:己"."""
+    ch, _, reading = word_id[len(SHAPE_PREFIX):].partition(":")
+    return ch, reading
 
 
 def load_built_on(path: Path = CONTENT_DIR / "built_on.toml") -> list[tuple[str, tuple[str, ...]]]:
@@ -370,6 +387,9 @@ class Store:
         self._alone: dict[str, list[list[str]]] = {}  # written_alone, by character
         self._built: dict[tuple[str, str], str] | None = None  # content/built_on.toml, by (word, character)
         self._similar: list[SimilarGroup] | None = None
+        self._fixed: list[SimilarGroup] | None = None  # the groups of content/similar.toml and lookalikes.toml
+        self._similar_learned: set[str] = set()  # the words learned when _similar was made
+        self._sound_twin_words: set[tuple[str, str, str]] | None = None
         self._migrate()
 
     def _migrate(self) -> None:
@@ -484,14 +504,112 @@ class Store:
                                                (r[0],))]
         return Word(r[0], r[1], r[2], meanings, r[4], r[5], bool(r[6]), glosses, examples, accept, uses, added)
 
+    def reading_in(self, ch: str, hanzi: str, pinyin: str) -> tuple[str, list[str]]:
+        """A character's reading as a word (`hanzi`, `pinyin`) says it, with that reading's meanings
+        (char_readings): 现 in 现在 is xiàn, "to appear; present; now". Where the dictionary has no
+        reading of the character with that syllable's tone (候 in 时候 is hou), its reading with the
+        same sound; with none of that sound, or where the word's syllables don't line up with its
+        characters, the character's own reading and meanings (_char_word)."""
+        sylls = tones.syllables(hanzi, pinyin)
+        if sylls is not None and ch in hanzi:
+            said = sylls[hanzi.index(ch)]
+            same = []
+            for r, meanings in self.char_readings(ch).items():
+                try:
+                    s = py.split_marked(r)[0]
+                except (ValueError, IndexError):
+                    continue
+                if meanings and s.base == said.base:
+                    same.append((s.tone != said.tone, r, meanings))
+            if same:
+                _, r, meanings = min(same)
+                return r, meanings
+        own = self._char_word(SHAPE_PREFIX + ch)
+        return own.pinyin, own.meanings
+
+    def word_of(self, ch: str, reading: str) -> str | None:
+        """The course word that is the character alone, read so, if there is one."""
+        for (wid,) in self.db.execute("SELECT id FROM c.words WHERE hanzi=? AND source='hsk' ORDER BY ord", (ch,)):
+            if self.word(wid).pinyin == reading:
+                return wid
+        return None
+
+    def sounds(self, hanzi: str, pinyin: str) -> list[str | None]:
+        """Each character's reading in the word, as the dictionary has it (char_readings): the one of
+        the same sound and tone, or for a syllable said otherwise (in the neutral tone, or changed as
+        一 is in 一下), the character's own reading of that sound, the dictionary's first: 是 in 还是 is
+        shì and 候 in 时候 hòu, but 的 is de, which the dictionary has in the neutral tone. None for 儿
+        said as an r, for a sound the character has no reading of, and for each character of a word
+        whose syllables don't line up with its characters."""
+        sylls = tones.syllables(hanzi, pinyin)
+        if sylls is None:
+            return [None] * len(hanzi)
+        return [self._sound(ch, s) for ch, s in zip(hanzi, sylls)]
+
+    def _sound(self, ch: str, said: py.Syllable) -> str | None:
+        """The reading of the dictionary's that a character said as `said` has (sounds)."""
+        if said.tone is None:  # 儿 said as an r
+            return None
+        base = said.base.lower()  # Zhōngguó
+        base = base[:-1] if base.endswith("r") and base != "er" else base  # 点 in 一点儿
+        same = []
+        for r, meanings in self.char_readings(ch).items():
+            try:
+                s = py.split_marked(r)[0]
+            except (ValueError, IndexError):
+                continue
+            if meanings and s.base == base:
+                same.append((s.tone != said.tone, r))
+        return min(same, key=lambda x: x[0])[1] if same else None
+
+    def has_char(self, w: Word, member: str) -> bool:
+        """Whether the word has a group's character (`member`, SHAPE_PREFIX), and for a group of
+        characters read alike, has it in the group's reading: 知道 has 道 dào, and 地方 has no 地 de."""
+        ch, reading = char_of(member)
+        if ch not in w.hanzi:
+            return False
+        return not reading or any(c == ch and r == reading for c, r in zip(w.hanzi, self.sounds(w.hanzi, w.pinyin)))
+
     def _char_word(self, word_id: str) -> Word:
-        """A look-alike character as a group's word (SHAPE_PREFIX): its reading and the first senses
-        of its definition (Make Me a Hanzi)."""
-        ch = word_id[len(SHAPE_PREFIX):]
-        info = self.char(ch)
-        senses = [x.strip() for x in re.split(r"[;,]", info.definition or "") if x.strip()] if info else []
-        reading = (info.pinyin or "").split(",")[0].strip() if info else ""
-        return Word(word_id, ch, reading, senses[:2], None, 0, False)
+        """A look-alike character as a group's word (SHAPE_PREFIX): the reading it has in most of the
+        words passed by reading that have it (the first of the dictionary's on a tie), with that
+        reading's first meanings (char_readings); with no reading that has meanings, Make Me a
+        Hanzi's first reading and the first senses of its definition. Until 2026-12-06 it was always
+        the latter, which can give one reading the senses of another: 地 de with "earth; ground", and
+        长 zhǎng with "long; lasting". A character of a group read alike ("char:地:de", char_of) has
+        the group's reading, with its meanings less a kind ("-ly" for 地 de, not "-ly; particle");
+        where they are only a kind (的 and 得 are both "particle" as de), the meanings of the course
+        word that is the character so read (char_meanings: "'s; of; the … one" for 的)."""
+        ch, said = char_of(word_id)
+        readings = {r: m for r, m in self.char_readings(ch).items() if m}
+        if said:
+            meanings = readings.get(said, [])
+            meanings = ([m for m in meanings if m not in tones.KINDS] or self.char_meanings(ch).get(said)
+                        or meanings)
+            return Word(word_id, ch, said, meanings[:3], None, 0, False)
+        if not readings:
+            info = self.char(ch)
+            senses = [x.strip() for x in re.split(r"[;,]", info.definition or "") if x.strip()] if info else []
+            reading = (info.pinyin or "").split(",")[0].strip() if info else ""
+            return Word(word_id, ch, reading, senses[:2], None, 0, False)
+        said: dict[tuple[str, int | None], int] = {}  # (syllable, tone): the words learned saying it so
+        for wid in self._learned():
+            hz = self.hanzi(wid)
+            if ch in hz and (sylls := tones.syllables(hz, self.word(wid).pinyin)):
+                for c, s in zip(hz, sylls):
+                    if c == ch:  # 点 in 一点儿 is diǎnr
+                        base = s.base[:-1] if s.base.endswith("r") and s.base != "er" else s.base
+                        said[(base, s.tone)] = said.get((base, s.tone), 0) + 1
+
+        def times(reading: str) -> int:
+            try:
+                s = py.split_marked(reading)[0]
+            except (ValueError, IndexError):
+                return 0
+            return said.get((s.base, s.tone), 0)
+
+        reading = max(readings, key=times)
+        return Word(word_id, ch, reading, readings[reading][:3], None, 0, False)
 
     def family_tested(self, family: str, words: list[str], day: date) -> None:
         """A family's page was tested: its words begun then (families.py)."""
@@ -1156,10 +1274,94 @@ class Store:
         return out
 
     def similar_groups(self) -> list[SimilarGroup]:
-        """The groups of similar words, then the groups of look-alike characters."""
-        if self._similar is None:
-            self._similar = load_similar() + load_lookalikes()
+        """The groups of similar words, then the groups of look-alike characters, then the pairs of
+        characters mixed up (mixup_group), then the groups of characters read alike (_sound_groups),
+        which change as words are learned."""
+        learned = self._learned()
+        if self._similar is None or learned != self._similar_learned:
+            if self._fixed is None:
+                self._fixed = load_similar() + load_lookalikes()
+            self._similar = self._fixed + self._mixup_groups(self._fixed) + self._sound_groups(self._fixed)
+            self._similar_learned = learned
         return self._similar
+
+    def _sound_groups(self, fixed: list[SimilarGroup]) -> list[SimilarGroup]:
+        """The characters of the words passed by reading that are read alike, the same sound in the
+        same tone as the dictionary has them (sounds: 道 in 知道 is dào, as 到 is), each group of them
+        a group of look-alikes whose words are the characters in that reading ("char:道:dào"). A
+        reading with more than SOUND_MOST characters makes groups of SOUND_MOST in the order you began
+        them ("sound-shi4", "sound-shi4-2"), and a character a group's page has taught stays in that
+        group. A group whose characters are all in one group of content/lookalikes.toml is left out,
+        since that group teaches them (做 and 作). The groups whose characters are in the most of the
+        words come first. Asked for on 2026-12-06, after 到 and 道 had never been set side by side."""
+        found: dict[tuple[str, int | None], dict[str, tuple[str, set[str]]]] = {}  # sound: {character: (reading, words)}
+        for wid, hanzi, pinyin in self.db.execute(
+                "SELECT m.word_id, w.hanzi, w.pinyin FROM memory m JOIN c.words w ON w.id = m.word_id"
+                " WHERE m.half_life > 0 AND m.last_day IS NOT NULL ORDER BY m.introduced_on, w.ord").fetchall():
+            for ch, reading in zip(hanzi, self.sounds(hanzi, pinyin)):
+                if reading:
+                    s = py.split_marked(reading)[0]
+                    found.setdefault((s.base, s.tone), {}).setdefault(ch, (reading, set()))[1].add(wid)
+        taught = dict(self.db.execute("SELECT word_id, words FROM similar WHERE word_id LIKE ? AND words != ''",
+                                      (SOUND_PREFIX + "%",)).fetchall())
+        out = []
+        for (base, tone), chars in found.items():
+            if len(chars) < 2:
+                continue
+            name = f"{SOUND_PREFIX}{base}{tone}"
+            member = {ch: f"{SHAPE_PREFIX}{ch}:{reading}" for ch, (reading, _words) in chars.items()}
+            of = {m: ch for ch, m in member.items()}
+            slots: dict[str, list[str]] = {}  # each group's characters
+            for gid, words in taught.items():
+                if gid == name or gid.startswith(name + "-"):
+                    slots[gid] = [of[m] for m in words.split() if m in of and of[m] not in sum(slots.values(), [])]
+            placed = set(sum(slots.values(), []))
+            for ch in chars:
+                if ch not in placed:
+                    k = 1
+                    while len(slots.setdefault(f"{name}-{k}" if k > 1 else name, [])) >= SOUND_MOST:
+                        k += 1
+                    slots[f"{name}-{k}" if k > 1 else name].append(ch)
+            for gid, chs in slots.items():
+                if len(chs) < 2 or any(g.kind == "shape" and set(chs) <= set(g.chars) for g in fixed):
+                    continue
+                words = set().union(*(chars[ch][1] for ch in chs))
+                out.append((-len(words), len(out), SimilarGroup(gid, chars[chs[0]][0], [member[ch] for ch in chs],
+                                                                {}, [], "shape", "".join(chs))))
+        return [g for _n, _i, g in sorted(out)]
+
+    def _mixup_groups(self, fixed: list[SimilarGroup]) -> list[SimilarGroup]:
+        """Each pair of characters mixed up that no group of content/lookalikes.toml has both of, as
+        a group of look-alikes of its own, with no notes."""
+        out = []
+        for (chars,) in self.db.execute("SELECT chars FROM mixups ORDER BY first_day, chars"):
+            if not any(g.kind == "shape" and set(chars) <= set(g.chars) for g in fixed):
+                out.append(SimilarGroup(MIXUP_PREFIX + chars, " ".join(chars), [SHAPE_PREFIX + c for c in chars],
+                                        {}, [], "shape", chars))
+        return out
+
+    def mixup_group(self, asked: str, written: str, day: date) -> str:
+        """Record that `written` was written in a writing test where `asked` was asked for, and give
+        the group of look-alikes that teaches and tests the two: a group of content/lookalikes.toml
+        that has both, or else a group of characters read alike that has both (在 and 再:
+        _sound_groups), or else the pair's own (MIXUP_PREFIX), the one asked for the first time
+        first. Asked for on 2026-12-06, after 点 was drawn for 地 (Session._mixups_after)."""
+        row = self.db.execute("SELECT chars FROM mixups WHERE chars IN (?, ?)",
+                              (asked + written, written + asked)).fetchone()
+        if row is None:
+            self.db.execute("INSERT INTO mixups(chars, first_day, last_day, times) VALUES (?,?,?,1)",
+                            (asked + written, day.isoformat(), day.isoformat()))
+            self._similar = None
+        else:
+            self.db.execute("UPDATE mixups SET last_day=?, times=times+1 WHERE chars=?", (day.isoformat(), row[0]))
+        self.db.commit()
+        chars = row[0] if row else asked + written
+        return next((g.id for g in self.similar_groups() if g.kind == "shape" and {asked, written} <= set(g.chars)
+                     and not g.id.startswith(MIXUP_PREFIX)), MIXUP_PREFIX + chars)
+
+    def learned_chars(self) -> set[str]:
+        """The characters of the words passed by reading."""
+        return set("".join(self.hanzi(w) for w in self._learned()))
 
     def similar_group(self, group_id: str) -> SimilarGroup:
         """A group; for look-alike characters, with its examples made from the words learned now
@@ -1173,7 +1375,7 @@ class Store:
         if g.kind != "shape":
             return [w for w in g.words if w in learned]
         chars = set("".join(self.hanzi(w) for w in learned))
-        return [SHAPE_PREFIX + c for c in g.chars if c in chars]
+        return [w for w, c in zip(g.words, g.chars) if c in chars]
 
     def shape_examples(self, g: SimilarGroup) -> list[Example]:
         """For each character of a look-alike group, up to SHAPE_EXAMPLES words that have it once,
@@ -1182,20 +1384,25 @@ class Store:
         group's characters in its place (人口, 入口) is left out, and so is one that would be
         another word of the dictionary with the same reading (做法, 作法: tools/build_twins.py),
         because its gap would have two right answers; as is a word of one character and one that
-        holds a word already taken or is held in it (大学生, 大学)."""
+        holds a word already taken or is held in it (大学生, 大学). For a group of characters read
+        alike, only words that have the character in the group's reading (not 目的, mùdì, for 的
+        de), the dictionary's words read the same checked against its characters alone (其他 and
+        其它: sound_twins); a character in no such word of two characters or more is asked for as
+        the word it is by itself (地 de, and 她, since 她们 is left out beside 他们)."""
         learned = self._learned()
         rows = self.db.execute("SELECT id, hanzi, pinyin, meanings FROM c.words WHERE source='hsk' ORDER BY ord").fetchall()
         course = {hz for _, hz, _, _ in rows}
-        twins = self._twins()
+        twins, sound_twins = self._twins(), self._sound_twins()
         out = []
-        for ch in g.chars:
+        for member, ch in zip(g.words, g.chars):
+            said = char_of(member)[1]  # the group's reading, for a group read alike
             found = []
             for wid, hz, pin, meanings in sorted(rows, key=lambda r: r[0] not in learned):
                 if len(found) == SHAPE_EXAMPLES:
                     break
                 if len(hz) < 2 or hz.count(ch) != 1 or any(hz.replace(ch, o) in course for o in g.chars if o != ch):
                     continue
-                if (hz, ch) in twins:
+                if any((hz, ch, o) in sound_twins for o in g.chars) if said else (hz, ch) in twins:
                     continue
                 if any(e.parts()[0] + ch + e.parts()[2] in hz or hz in e.parts()[0] + ch + e.parts()[2] for e in found):
                     continue  # 大学生 after 大学: the same use of the character again
@@ -1206,10 +1413,14 @@ class Store:
                 if len(sylls) != len(hz) or "," in pin:
                     continue
                 k = hz.index(ch)
+                if said and self._sound(ch, sylls[k]) != said:
+                    continue
                 marked = [s.marked() for s in sylls]
                 zh = f"{hz[:k]}[{ch}]{hz[k + 1:]}"
                 reading = "".join(marked[:k]) + f"[{marked[k]}]" + "".join(marked[k + 1:])
                 found.append(Example(zh, reading, (self.word(wid).meanings or [""])[0], wid))
+            if said and not found and (alone := self.word_of(ch, said)):
+                found.append(Example(f"[{ch}]", f"[{said}]", (self.word(alone).meanings or [""])[0], alone))
             out += found
         return out
 
@@ -1222,6 +1433,16 @@ class Store:
             except sqlite3.OperationalError:  # a content database built before the table was
                 self._twin_words = set()
         return self._twin_words
+
+    def _sound_twins(self) -> set[tuple[str, str, str]]:
+        """(word, character, other) for each course word that is another word of the dictionary, read
+        the same, with `other` in the character's place (tools/build_twins.py): (其他, 他, 它)."""
+        if self._sound_twin_words is None:
+            try:
+                self._sound_twin_words = set(self.db.execute("SELECT hanzi, ch, other FROM c.sound_twins").fetchall())
+            except sqlite3.OperationalError:  # a content database built before the table was
+                self._sound_twin_words = set()
+        return self._sound_twin_words
 
     def _learned(self) -> set[str]:
         """Words passed by reading."""
@@ -1261,26 +1482,29 @@ class Store:
         """Groups of similar words to teach or test on `day`, of those with two or more words
         learned: each group taught before whose test is due or whose page has not taught all its
         learned words (one joined it since), then up to NEW_SIMILAR a day not taught before, in
-        the order of content/similar.toml. A group without examples has no test, only its page."""
+        the order of content/similar.toml, and likewise up to NEW_SHAPES groups of look-alike
+        characters and NEW_SOUNDS of characters read alike (NEW_GROUPS). A group without examples has
+        no test, only its page. A pair of characters mixed up is taught when it is mixed up
+        (Session._mixups_after), so it is never new here and takes no room from the others."""
         learned = self._learned()
         rows = {r[0]: r for r in self.db.execute(f"SELECT {self._MEMORY_COLS}, words FROM similar")}
-        kind = {g.id: g.kind for g in self.similar_groups()}
-        taught_today = {"meaning": 0, "shape": 0}
+        kind = {g.id: "sound" if g.id.startswith(SOUND_PREFIX) else g.kind for g in self.similar_groups()}
+        taught_today = dict.fromkeys(NEW_GROUPS, 0)
         for r in rows.values():
-            if r[1] == day.isoformat() and r[0] in kind:
+            if r[1] == day.isoformat() and r[0] in kind and not r[0].startswith(MIXUP_PREFIX):
                 taught_today[kind[r[0]]] += 1
-        due, new = [], {"meaning": [], "shape": []}
+        due, new = [], {k: [] for k in NEW_GROUPS}
         for g in self.similar_groups():
             ids = self._members(g, learned)
             if len(ids) < 2:
                 continue
             r = rows.get(g.id)
             if r is None or not r[9]:
-                new[g.kind].append(g.id)
+                if not g.id.startswith(MIXUP_PREFIX):
+                    new[kind[g.id]].append(g.id)
             elif r[9].split() != ids or (g.testable and self._memory(r).due(day)):
                 due.append(g.id)
-        return (due + new["meaning"][:max(0, NEW_SIMILAR - taught_today["meaning"])]
-                + new["shape"][:max(0, NEW_SHAPES - taught_today["shape"])])
+        return due + [g for k, most in NEW_GROUPS.items() for g in new[k][:max(0, most - taught_today[k])]]
 
     def due_ids(self, day: date, writing: bool = False, speaking: bool = False) -> list[str]:
         """Words with a test due on `day`, in any direction."""

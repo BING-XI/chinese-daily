@@ -57,7 +57,7 @@ from .memory import THRESHOLD, Memory, lower_mark, missed, percent, right
 from .session import Attempt, Session, Step, heard
 from .settings import Settings
 from .settings_page import READING, TESTED, SettingsForm
-from .store import TONE_MISTAKE_DAYS, CharInfo, Example, SimilarGroup, Store, Word, join_pinyin
+from .store import MIXUP_PREFIX, SOUND_PREFIX, TONE_MISTAKE_DAYS, CharInfo, Example, SimilarGroup, Store, Word, join_pinyin
 from .strokes import Character, part_strokes, strokes_to_give
 from .tts import TONE_EXAMPLES
 from .theme import ACCENT, ADDED, INK, LINE, MUTED, TONE_COLOURS, TONE_NAMES, TONE_SHAPES, label
@@ -77,6 +77,8 @@ RESULTS_WIDE = 2000  # the width of a group's result page
 TEST_PAUSE = 1.0  # seconds after a test appears before Enter or the Check button can check it
 BACK_PAGES = 10  # the pages of a round that Back can go back through
 AGAIN, NOT_AGAIN = "Again in this round", "Not again in this round"  # a result's line for a word not passed
+NOT_COUNTED = "Not counted"  # a result's line for a word with a character written as another (_mixed_up)
+MIXUP_LEAST = 0.5  # a drawing read as another character at least this likely may be that character (_mixed_up)
 LIST_ORDERS = (("new", "Newest"), ("score", "Lowest score"))  # the word list's orders: (key, name)
 # the four pronunciation pages, which share a row of tabs: (page, name, key)
 PRONUNCIATION = (("course", "Course", "C"), ("hearing", "Tones", "T"), ("sounds", "Sounds", "V"),
@@ -164,6 +166,15 @@ def hanzi_html(hanzi: str, pinyin: str) -> str:
         f'<span style="color:{TONE_COLOURS[s.tone] if s.tone in (1, 2, 3, 4) else INK}">{html.escape(c)}</span>'
         for c, s in zip(chars, sylls)
     )
+
+
+def shapes_name(group: SimilarGroup) -> str:
+    """What a group of look-alike characters is called on its pages: "mixed-up characters" for a
+    pair mixed up in a writing test (Store.mixup_group), "sound-alike characters" for characters
+    read alike (Store._sound_groups), else "look-alike characters"."""
+    if group.id.startswith(MIXUP_PREFIX):
+        return "mixed-up characters"
+    return "sound-alike characters" if group.id.startswith(SOUND_PREFIX) else "look-alike characters"
 
 
 # the word list's parts of speech (HSK 3.0), spelt out
@@ -255,6 +266,8 @@ class Answer:
     recording: str = ""  # the file a speaking test's utterance was saved to
     # one for each meaning box: a word with several uses is asked for as many as Store.uses_required
     boxes: list[BoxMark] = field(default_factory=list)
+    # a writing test's characters written as others you know, (asked for, written) each (_mixed_up)
+    mixed: tuple[tuple[str, str], ...] = ()
 
     @property
     def pinyin_asked(self) -> bool:
@@ -684,6 +697,15 @@ class LessonWindow(QMainWindow):
             pieces.append(f"<span style='font-size:15pt'>{html.escape('; '.join(w.meanings[:3]))}</span>")
         elif self.prompt == "both":
             shown = w.meanings[:1 if short else 2]
+            pieces.append(f"<span style='font-size:15pt; color:{MUTED}'>{html.escape('; '.join(shown))}</span>")
+        return PIECE_GAP.join(pieces)
+
+    @staticmethod
+    def _copy_label(reading: str, meanings: list[str], short: bool = False) -> str:
+        """A copied character's label on the pad (HTML, one line): its reading in its word and that
+        reading's first two meanings (Store.reading_in); with `short`, its first meaning."""
+        pieces = [f"<span style='font-size:{PAD_LABEL_PT}pt'>{pinyin_html(reading)}</span>"]
+        if shown := meanings[:1 if short else 2]:
             pieces.append(f"<span style='font-size:15pt; color:{MUTED}'>{html.escape('; '.join(shown))}</span>")
         return PIECE_GAP.join(pieces)
 
@@ -2793,6 +2815,11 @@ class LessonWindow(QMainWindow):
             boxes = self.inputs or [(None, [])] * len(self.tested)
             self.results = [self._grade_writing(w, d, pinyin, meanings, ms)
                             for w, d, (pinyin, meanings) in zip(self.tested, drawings, boxes)]
+            if self.pad is not None:  # each word's own boxes, in order
+                k = 0
+                for r in self.results:
+                    r.mixed = self._mixed_up(r.drawing, self.pad.boxes[k:k + len(r.word.hanzi)])
+                    k += len(r.word.hanzi)
             self.inputs = []
             if self.pad is not None:
                 for ch in self.pad.unaided():
@@ -2897,7 +2924,8 @@ class LessonWindow(QMainWindow):
         card of its own, in as many columns as fit (four on a wide page)."""
         results = self.results
         single = len(results) == 1
-        outcomes = [self.session.preview(st, r.score, r.direction) for st, r in zip(self.session.group(), results)]
+        outcomes = [self.session.preview(st, r.score, r.direction, counted=not r.mixed)
+                    for st, r in zip(self.session.group(), results)]
         lay = self._page(max_width=WIDE if single else RESULTS_WIDE, bare=not single)
         if single:
             self._result_word(lay, results[0], outcomes[0], single=True)
@@ -3037,15 +3065,20 @@ class LessonWindow(QMainWindow):
             if d.skipped:
                 text += ", skipped"
             rows.append(("Writing", d.score, text))
-            if d.misread:  # a character drawn whole that reads as another (recognise.py)
+            # a character drawn whole that reads as another (recognise.py), or that is another you
+            # know written in its place (_mixed_up)
+            for name, pairs in (("Written as", [p for p in d.misread if p in r.mixed]),
+                                ("Read as", [p for p in d.misread if p not in r.mixed])):
+                if not pairs:
+                    continue
                 read = "&nbsp;&nbsp;&nbsp;&nbsp;".join(
                     (f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(ch)}</span>"
                      f"<span style='color:{MUTED}'> as </span>" if len(d.chars) > 1 else "")
                     + f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{MUTED if d.accepted else INK}'>"
-                      f"{html.escape(other)}</span>" for ch, other in d.misread)
+                      f"{html.escape(other)}</span>" for ch, other in pairs)
                 if d.accepted:
                     read += f"<span style='color:{MUTED}'>  (accepted)</span>"
-                rows.append(("Read as", None, read))
+                rows.append((name, None, read))
             if len(d.chars) > 1:  # each character's own score, so that the one a word failed on shows
                 each = []
                 for ch, score in d.char_scores:
@@ -3096,6 +3129,8 @@ class LessonWindow(QMainWindow):
         if outcome.passed:
             what = {"write": "writing", "speak": "speaking"}.get(r.direction, "reading")
             return f"Next {what} test: {when(outcome.next_test, self.session.day)}", INK
+        if r.mixed:  # a character written as another: the two characters' page follows instead
+            return NOT_COUNTED, MUTED
         return AGAIN if outcome.returns else NOT_AGAIN, MUTED
 
     def _marks_box(self, rows: list[tuple[str, float | None, str | QWidget]], nxt: tuple[str, str] | None,
@@ -3170,6 +3205,34 @@ class LessonWindow(QMainWindow):
         reader is wrong about some right drawings (recognise.py)."""
         return bool(r.drawing and r.drawing.misread and not r.drawing.accepted)
 
+    def _mixed_up(self, drawing: DrawingResult | None, boxes: list) -> tuple[tuple[str, str], ...]:
+        """The characters of a word drawn whole on the pad (`boxes`) that are another character you
+        know written in their place, (asked for, written) each: the reader reads the drawing as that
+        character, at least MIXUP_LEAST likely (recognise.py); both characters are in words passed
+        by reading; the strokes don't pass as the character asked for (its own score is under the
+        mark for right); and as many strokes were drawn as the other has, or nearer its number than
+        the one asked for, so that a character asked for and written badly (们 with a straight 亻,
+        which reads as 门) is not taken for one. Asked for on 2026-12-06: 点 drawn for 地 is not 地
+        written wrong, and copying 地 and writing it again were pointless (Session._mixups_after)."""
+        if drawing is None or drawing.accepted or not drawing.misread:
+            return ()
+        own = dict(drawing.chars)
+        known = self.store.learned_chars()
+        out = []
+        for box in boxes:
+            reading = getattr(box, "reading", None)
+            if box.char is None or reading is None or not reading.misread or not reading.likeliest:
+                continue
+            asked, (written, likely) = box.char.ch, reading.likeliest[0]
+            other = self.store.strokes(written) if written != asked else None
+            if (other is None or likely < MIXUP_LEAST or not {asked, written} <= known
+                    or right(own.get(asked, 0.0), True)):
+                continue
+            drawn = len(box.inked)
+            if abs(drawn - len(other.medians)) <= abs(drawn - len(box.char.medians)):
+                out.append((asked, written))
+        return tuple(dict.fromkeys(out))
+
     @staticmethod
     def _meaning_to_accept(r: Answer) -> bool:
         return ((r.pinyin_ok or r.pinyin_half or not r.pinyin_asked)
@@ -3239,6 +3302,7 @@ class LessonWindow(QMainWindow):
             return
         if self._misread(r):
             r.drawing = replace(r.drawing, accepted=True)
+            r.mixed = ()  # the reader was wrong: the character asked for was written, and the try counts
         for box in r.boxes:
             if box.text and box.mark < 1:
                 box.mark, box.again, box.accepted = 1.0, False, True
@@ -3252,14 +3316,15 @@ class LessonWindow(QMainWindow):
         if results is None:
             return
         self.results = None
-        for r in results:  # a character drawn whole and not written right goes back to stroke by stroke
-            if r.drawing and r.drawing.whole:
+        for r in results:  # a character drawn whole and not written right goes back to stroke by stroke,
+            if r.drawing and r.drawing.whole:  # unless another character was written in its place
+                mixed = {asked for asked, _ in r.mixed}
                 for ch, score in r.drawing.char_scores:
-                    if ch in r.drawing.whole and not right(score, True):
+                    if ch in r.drawing.whole and not right(score, True) and ch not in mixed:
                         self.store.record_whole_miss(ch, self.session.day)
         self.session.answer_group([Attempt(r.score, r.pinyin or None, r.pinyin_ok, r.meaning or None, r.meaning_ok,
                                            r.accepted, r.ms, r.direction, r.drawing.char_scores if r.drawing else (),
-                                           r.said.mistaken() if r.said and not r.accepted else ())
+                                           r.said.mistaken() if r.said and not r.accepted else (), mixed=r.mixed)
                                    for r in results])
         copies = self._to_copy(results)
         if copies:
@@ -3270,14 +3335,17 @@ class LessonWindow(QMainWindow):
     def _to_copy(self, results: list[Answer]) -> list[tuple[Word, list[str]]]:
         """Each word of a writing test with the characters of it that were not written right (their
         own score under the mark for right, or the word skipped), where the pad is there to copy
-        them on and has their strokes."""
+        them on and has their strokes; not a character with another written in its place
+        (_mixed_up), whose page with the other follows instead (since 2026-12-06)."""
         if self.pad is None or not self.writing_possible():
             return []
         out = []
         for r in results:
             if r.direction != "write" or r.drawing is None:
                 continue
-            chars = [ch for ch, score in r.drawing.char_scores if not right(score, True) and self.store.strokes(ch)]
+            mixed = {asked for asked, _ in r.mixed}
+            chars = [ch for ch, score in r.drawing.char_scores
+                     if not right(score, True) and self.store.strokes(ch) and ch not in mixed]
             if chars:
                 out.append((r.word, list(dict.fromkeys(chars))))
         return out
@@ -3285,14 +3353,20 @@ class LessonWindow(QMainWindow):
     def render_copy(self, copies: list[tuple[Word, list[str]]]) -> None:
         """The page after the result of a writing test in which a character was not written right:
         each such character is copied on the pad, where its printed character stands in one box
-        and is drawn whole (freehand) in the empty box beside it; this window shows the word. Every
+        and is drawn whole (freehand) in the empty box beside it. Each character has a pair of boxes
+        and a label of its own, and is named alone, here and on the pad: its reading in its word, and
+        that reading's meanings (Store.reading_in). So since 2026-12-06, at their request: the label
+        was its word's pinyin and meanings, and over the printed 地 and an empty box, dìdiǎn read as
+        地点 with 点 still to write, and 点 was drawn; then for a few hours that day the syllable copied
+        was bold and underlined, which left zài, and 现在's meanings, on the copy of 现. Every
         copy is drawn whole since the evening of 2026-12-05, at their request: that morning only a
         character drawn whole in the test was, and the rest were written stroke by stroke, each
         stroke checked as the pen lifted with the printed character beside it.
         A test alone showed the answer and moved on, and the character was next written from
         memory a few pages later: 爱 scored 54, 18, 43, 6, 48, 49, 72, 92 and 30% in nine tries on
         2026-12-04. Copying moves no memory, counts as no try and not as a day on which the
-        character was written with no stroke shown, and Enter leaves it at any point."""
+        character was written with no stroke shown, and Enter leaves it at any point. Under each
+        character are its parts and its origin (_parts_html), since 2026-12-06 at their request."""
         self.results = None
         self.page = "lesson"
         self.direction = "copy"
@@ -3302,32 +3376,41 @@ class LessonWindow(QMainWindow):
         self.speech.stop()
         self.status_changed.emit()
         self._card_top("Copy")
-        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if len(copies) == 1 else READING_GROUP)
+        chars = [ch for _w, cs in copies for ch in cs]
+        named = [self.store.reading_in(ch, w.hanzi, w.pinyin) for w, cs in copies for ch in cs]  # (reading, meanings)
+        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if len(chars) == 1 else READING_GROUP)
         lay.addStretch(2)
-        cells = []
-        for w, _chars in copies:
-            cell, cl = t.pane(spacing=6)
-            cl.addWidget(label(hanzi_html(w.hanzi, w.pinyin), 96 if len(copies) == 1 else 64,
-                               family=self.hanzi_font, align=Qt.AlignCenter))
-            cl.addWidget(label(pinyin_html(w.pinyin), 18, align=Qt.AlignCenter))
-            cl.addWidget(label(html.escape("; ".join(w.meanings[:2])), 13, MUTED, align=Qt.AlignCenter))
-            cells.append(cell)
         row = QHBoxLayout()
         row.setSpacing(36)
         row.addStretch(1)
-        for cell in cells:
+        for ch, (reading, meanings) in zip(chars, named):
+            cell, cl = t.pane(spacing=6)
+            cl.addWidget(label(hanzi_html(ch, reading), 96 if len(chars) == 1 else 64,
+                               family=self.hanzi_font, align=Qt.AlignCenter))
+            cl.addWidget(label(pinyin_html(reading), 18, align=Qt.AlignCenter))
+            cl.addWidget(label(html.escape("; ".join(meanings[:2])), 13, MUTED, align=Qt.AlignCenter))
+            # its parts and how it came about, as a writing result has them (their request, 2026-12-06)
+            info = self.store.char(ch)
+            parts, origin = self._parts_html(info, size=20) if info else ("", "")
+            if parts or origin:
+                cl.addSpacing(10)
+            for line in (parts.replace("&nbsp;&nbsp;+&nbsp;&nbsp;", "<br>"), origin):  # a part a line
+                if line:
+                    cl.addWidget(label(line, 11.5, align=Qt.AlignCenter))
             row.addWidget(cell)
         row.addStretch(1)
         lay.addLayout(row)
         lay.addStretch(3)
-        self.audio_refs = [("word", w.id) for w, _chars in copies]
-        copied = [self.store.strokes(ch) for _w, chars in copies for ch in chars]
+        # R says each character, where the course has it as a word read so
+        self.audio_refs = [("word", wid) for ch, (reading, _m) in zip(chars, named)
+                           if (wid := self.store.word_of(ch, reading))]
+        copied = [self.store.strokes(ch) for ch in chars]
         boxes = [c for c in copied for _ in range(2)]  # the printed character, and the box to copy it in
         given = [set(range(len(c.medians))) if k % 2 == 0 else set() for k, c in enumerate(boxes)]
         freehand = [k % 2 == 1 for k in range(len(boxes))]
-        self.pad.start(boxes, [2 * len(chars) for _w, chars in copies], given, font=self.hanzi_font,
-                       labels=[self._pad_label(w) for w, _chars in copies], whole=freehand, copy=True,
-                       short_labels=[self._pad_label(w, short=True) for w, _chars in copies])
+        self.pad.start(boxes, [2] * len(chars), given, font=self.hanzi_font,
+                       labels=[self._copy_label(r, m) for r, m in named], whole=freehand, copy=True,
+                       short_labels=[self._copy_label(r, m, short=True) for r, m in named])
         if not self.quiet:
             self.pad.show_on(pen_display())
         self.shown_at = time.monotonic()
@@ -3476,10 +3559,11 @@ class LessonWindow(QMainWindow):
         return "".join(f"<span style='color:{colour}'><b><u>{html.escape(c)}</u></b></span>" if c == ch
                        else html.escape(c) for c in hanzi)
 
-    def _shape_words(self, ch: str, most: int = 4) -> list[Word]:
-        """The words learned that have the character, in course order."""
+    def _shape_words(self, c: Word, most: int = 4) -> list[Word]:
+        """The words learned that have a group's character `c`, in course order; for a group of
+        characters read alike, those that have it in the group's reading (Store.has_char)."""
         learned = [self.store.word(m.word_id) for m in self.store.all_memory() if m.learned]
-        return sorted((w for w in learned if ch in w.hanzi), key=lambda w: w.id)[:most]
+        return sorted((w for w in learned if self.store.has_char(w, c.id)), key=lambda w: w.id)[:most]
 
     def render_lookalikes(self, group: SimilarGroup) -> None:
         """The page that teaches a group of look-alike characters: the characters side by side, and
@@ -3489,7 +3573,7 @@ class LessonWindow(QMainWindow):
         last taught is marked new."""
         taught = self.store.taught(group.id)
         chars = [self.store.word(wid) for wid in self.store.similar_words(group.id)]
-        self._card_top("Look-alike characters")
+        self._card_top(shapes_name(group).capitalize())
         lay = self._page(max_width=WIDE, bare=True)
         lay.addWidget(label("&nbsp;&nbsp;&nbsp;".join(html.escape(c.hanzi) for c in chars), 72,
                             family=self.hanzi_font, align=Qt.AlignCenter))
@@ -3504,7 +3588,7 @@ class LessonWindow(QMainWindow):
             head.addWidget(label(f"<b>{pinyin_html(c.pinyin)}</b><br>{html.escape('; '.join(c.meanings))}", 14),
                            1, Qt.AlignVCenter)
             cl.addLayout(head)
-            words = self._shape_words(c.hanzi)
+            words = self._shape_words(c)
             new = bool(taught) and c.id not in taught
             if words or new:
                 chips = QHBoxLayout()
@@ -3561,11 +3645,12 @@ class LessonWindow(QMainWindow):
         self.shown_at = time.monotonic()
         self.choices = [self.store.word(wid) for wid in self.store.similar_words(step.ref)]
         self.gaps = [Gap(ex, fits) for ex, fits in self.session.gaps(step.ref)]
-        shapes = self.store.similar_group(step.ref).kind == "shape"
+        group = self.store.similar_group(step.ref)
+        shapes = group.kind == "shape"
         if not self.quiet:  # the sentences are read out once checked
             self.speech.prefetch([self._clip(gap, wid) for gap in self.gaps for wid in gap.fits])
         self._card_top(("First comparison" if step.first_test else "Comparison")
-                       + ("  ·  look-alike characters" if shapes else ""))
+                       + (f"  ·  {shapes_name(group)}" if shapes else ""))
         lay = self._page(margins=(44, 32, 44, 32))
         lay.addStretch(1)
         self.gap_views = []
@@ -3949,7 +4034,7 @@ class LessonWindow(QMainWindow):
         lay.addWidget(label(nxt, 10.5, INK if outcome.passed else MUTED))
         lay.addSpacing(8)
         if group.kind == "shape":
-            lay.addWidget(t.section(f"Look-alike characters: {' '.join(c.hanzi for c in self.choices)}"))
+            lay.addWidget(t.section(f"{shapes_name(group).capitalize()}: {' '.join(c.hanzi for c in self.choices)}"))
             lay.addWidget(self._shapes_box(self.choices, group.uses))
         else:
             lay.addWidget(t.section(f"Similar words: {group.shared}"))

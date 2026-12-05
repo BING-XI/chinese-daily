@@ -62,9 +62,10 @@ its box turned the character to freehand and was lost, and with it the strokes d
 
 A character not written right in a test is copied on the pad after the test's result
 (LessonWindow.render_copy; start with `copy`): its printed character stands in a box of its own, as
-strokes given, with an empty box beside it to write it in, stroke by stroke, or drawn whole if it
-was drawn whole in the test (since 2026-12-05), judged with Done. A copy has no switch and no
-score, and its strokes are logged as copied.
+strokes given, with an empty box beside it to draw it in whole, judged with Done (every copy since
+the evening of 2026-12-05; that morning only a character drawn whole in the test was). Each pair is
+a word of its own on the pad, whose label names the character copied (since 2026-12-06). A copy has
+no switch and no score, and its strokes are logged as copied.
 
 A word scores the share of its strokes written from memory, each stroke counting by how close it came
 to the printed one: 1 for a perfect stroke, 0.97 for a usual good one (at 0.7 of the checker's limits),

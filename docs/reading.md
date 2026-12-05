@@ -219,6 +219,46 @@ test's results: 做 is the everyday verb for making or doing (做饭, 做作业)
 fixed words (工作, 作业, 作家). Four groups have notes so far (4 December): 做作, 坐座, 辩辨辫 and
 采彩, the ones that sound alike and overlap in use.
 
+Two characters you mix up in a writing test become a group too (since 6 December 2026). A character
+drawn whole that is another you know, written in its place
+([A character written as another](writing.md#a-character-written-as-another)), makes the two a group
+of their own, kept in the table `mixups` of `data/progress.sqlite`, unless a group of the file, or
+one of [characters that sound alike](#characters-that-sound-alike), has both, which then teaches them. The page of the two, headed **Mixed-up characters**, follows the
+result at once, once a day for each pair, and its test follows the page; after that the pair's own
+memory brings its test back, as any group's does. Such a group is never one of the day's new groups,
+so it takes no room from those of the file.
+
+On these pages each character has the reading it has in most of the words you have learned that
+have it, with that reading's meanings (since 6 December 2026). Until then it had Make Me a Hanzi's
+first reading beside the first senses of its definition, which can belong to another reading: 地
+showed de beside "earth; ground", and 长 showed zhǎng beside "long; lasting".
+
+## Characters that sound alike
+
+Characters read alike, with the same sound and tone, come in groups too (since 6 December 2026, at
+their request, when 到 and 道, both dào, had never been set side by side). The groups are found in
+the words you have passed by reading, not in a file (`Store._sound_groups`): 到 and 道, 在 and 再, 他
+and 她. A syllable in the neutral tone counts as the character's own reading of that sound, so 是 in
+还是 is shì and 候 in 时候 is hòu. A character that the dictionary has in the neutral tone keeps it:
+的 and 地 de make a group of de. A character joins a group for each reading your words give it, so
+地 is de beside 的, and dì beside 弟 once 地点 and 弟弟 are learned.
+
+They come as the look-alike groups do, with the same page, headed **Sound-alike characters**, and the
+same test. At most one comes for the first time in a day, besides the day's new look-alike group, the
+one whose characters are in the most of your words first. A group holds four characters at most, as
+the largest look-alike group does. A reading with more makes a second group, and a third, of
+characters taken in the order you began them, and a character stays in the group whose page has shown
+it (the ids are `sound-shi4`, `sound-shi4-2`). A group whose characters are all in one look-alike
+group (做 and 作) is left to that group, which has notes on both.
+
+The page lists under each character only the words that have it in the group's reading (知道 under
+道, and no 地点 under 地 de), and the test asks only for such words. Each character has its reading's
+meanings; where these say no more than "particle", as for 的 and 得, the meanings of its own course
+word. The test also leaves out a word that the dictionary has, read the same, with another of the
+characters in its place: 其他 and 其它 are both qítā. `tools/build_twins.py` keeps these words in the
+table `sound_twins` of `data/content.sqlite`. A character in no longer word with that reading is asked
+for as the word it is by itself: 地 de, and 她, whose 她们 is left out beside the course word 他们.
+
 ## Characters in your other words
 
 A new word's page, and a word's page in the word list, show under the meanings the other words you

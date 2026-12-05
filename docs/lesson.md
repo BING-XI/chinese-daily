@@ -51,8 +51,10 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
 3. **Similar words**: once you have learned two words whose meanings overlap (到, 来 and 去), a page
    on what each is for, then a comparison test (see [Similar words](reading.md#similar-words)); and
    in the same way, once your words have two characters that look alike (大 and 太), a page with the
-   characters side by side, then a test of which one a word has
-   (see [Look-alike characters](reading.md#look-alike-characters)).
+   characters side by side, then a test of which one a word has, and the same for two characters
+   you mixed up in a writing test, straight after its result
+   (see [Look-alike characters](reading.md#look-alike-characters)), and for two characters read
+   alike, as 到 and 道 are (see [Characters that sound alike](reading.md#characters-that-sound-alike)).
 4. **Family tests**: a page that tests together the words you have begun that belong together
    (`chinese_daily/families.py`, since 3 December 2026): those with a character (什么, 怎么, 这么 and
    那么 have 么), those with a part of a character (怎, 作 and 昨 have 乍; 想, 您 and 忙 have 心, whose

@@ -9,7 +9,7 @@ models and running the tests. Every path is from the repository root.
 venv/bin/chinese-daily                           # open the window, or raise the copy already running
 venv/bin/python -I tools/build_content.py        # rebuild data/content.sqlite after editing content/, and commit it
 venv/bin/python -I tools/build_strokes.py        # stroke data only; build_content.py does this too
-venv/bin/python -I tools/build_twins.py          # words a look-alike also makes; after editing content/lookalikes.toml
+venv/bin/python -I tools/build_twins.py          # words a look-alike, or a character read alike, also makes; after editing content/lookalikes.toml
 venv/bin/python -I tools/split_glyphs.py         # split every character into the hanzi font's strokes
 venv/bin/python -I -m chinese_daily.tts --prefetch --upcoming 100   # make audio ahead
 CHINESE_DAILY_DATA=/tmp/cd-pages QT_QPA_PLATFORM=offscreen venv/bin/python -I tools/render_pages.py /tmp/pages
