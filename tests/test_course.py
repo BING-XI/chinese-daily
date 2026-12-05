@@ -194,7 +194,7 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
     win._enter()  # the first unit not passed
     text = page_text(win)
     assert win.page == "unit" and win.course_unit.id == "tone:1"
-    assert "WHAT A TONE IS" in text and "WHAT TO LISTEN FOR" in text and "EXAMPLES" in text and "mother" in text
+    assert "THE FIVE TONES" in text and "THE FIRST TONE" in text and "EXAMPLES" in text and "mother" in text
     assert footer(win) == ["Back to the course", "Saying  ·  ⌫", "Hearing  ⏎"]  # the main button last
     assert win.count.text() == "Lesson 1 of 7"  # five tones and two sounds (until 5 December 2026 "tone")
 
@@ -241,7 +241,7 @@ def test_a_sound_units_page_says_what_is_said_in_its_place(app, tmp_path, monkey
     win.render_unit(crs.Unit("initial", "sh"))
     text = page_text(win)
     assert win.page == "unit" and "HOW IT IS SAID" in text and "SAID IN ITS PLACE" in text and "curls up" in text
-    assert "WHAT A TONE IS" not in text
+    assert "THE FIVE TONES" not in text
     win._key_h()
     assert win.page == "course-hear" and "Which sound do you hear?" in page_text(win)
     q = win.course_ask.question

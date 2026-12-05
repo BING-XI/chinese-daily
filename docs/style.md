@@ -57,6 +57,54 @@ kind you hate and say *"never this shape"*.
 | "I would make it the amplifier rather than the source." | "I would call it an amplifier rather than the source." | "Make" is causative; the sentence classifies, so use "call". "The amplifier" overspecifies; there's no reason to implicitly rule out the existence of other exacerbating factors, so it should use "an" instead of "the". |
 | *"Make" is causative; the sentence classifies, which takes "call". "The amplifier" claims a unique role; "an amplifier" is a category.* | *"Make" is causative; the sentence classifies, so use "call". "The amplifier" overspecifies; there's no reason to implicitly rule out the existence of other exacerbating factors, so it should use "an" instead of "the".* | The guide's own explanation, held to its own rule: an instruction ("use call", "use an") in place of a label ("a category", "a unique role"). |
 
+## A worked example: the first-tone page
+
+The course's first-tone page was rewritten whole, not line by line. Before:
+
+> WHAT A TONE IS
+>
+> Every syllable of Mandarin is said with a tone: a movement of the pitch of the voice, as a note in a song is high or low. The same sounds in another tone make another word: mā 妈 is ‘mother’, má 麻 ‘hemp’, mǎ 马 ‘horse’ and mà 骂 ‘to scold’. English uses pitch too, to ask a question or to sound surprised, but there it never changes which word was said. In Mandarin it does.
+>
+> There are four tones and a neutral one. The first is high and level, the second rises, the third is low, and the fourth falls. The neutral tone is short and light, and comes only after another syllable. A tone is pitch, not loudness or length. If you can’t hear it, hum the syllable back: a hum keeps the pitch and leaves out the sounds.
+>
+> The course takes one tone at a time. Each lesson plays syllables in its tone among syllables in others until you can pick it out, and then has you say words in it.
+>
+> HOW IT IS SAID
+>
+> High and level. Start near the top of your voice and stay there to the end, as a singer holds a note.
+>
+> WHAT TO LISTEN FOR
+>
+> Listen for a note that stays where it is: no rise and no fall from the start of the vowel to its end. It sits high, so it sounds held, like a singer’s note.
+
+After:
+
+> THE FIVE TONES
+>
+> Mandarin syllables are said with tones which are just as important as the vowels and consonants themselves. Tones change meaning: mā 妈 is ‘mother’, má 麻 ‘hemp’, mǎ 马 ‘horse’ and mà 骂 ‘to scold’.
+>
+> Tone 1 is high and level.  
+> Tone 2 rises  
+> Tone 3 is low with a nadir  
+> Tone 4 falls.  
+> Tone 5, the neutral tone, is short and light, and comes only after other syllables.
+>
+> Tones are only pitch, not loudness or length.
+>
+> THE FIRST TONE
+>
+> High, level and even. The first of two First Tone syllables is often a little lower and shorter.
+
+The rewrite works by seven changes:
+
+1. **Analogy replaced by statement.** The old page explained pitch through music ("as a note in a song", "as a singer holds a note", "like a singer’s note"). The rewrite states the tones and drops the frame.
+2. **Prose replaced by enumeration.** The four tones were a sentence; they are now one line each, numbered, matching the app's tone labels.
+3. **Minimal pairs promoted.** mā/má/mǎ/mà sat inside a clause about "another word". They now follow "Tones change meaning:", so the evidence comes first.
+4. **Framing cut.** The English-intonation comparison, the humming tip and the paragraph describing the course's method are gone. The page is about the tones, not about how to study them.
+5. **Headings renamed from questions to objects.** "What a tone is" became "The five tones"; "How it is said" and "What to listen for" collapsed into "The first tone".
+6. **Two sections merged.** The description and the listening cue for the first tone circled the same singer image; they are now one paragraph.
+7. **Register tightened.** Fewer hedges, shorter sentences, declarations instead of explanations: "Tone 1 is high and level", not "The first is high and level".
+
 ## What to avoid
 
 - **The quantifier habit.** *None, every, all, each, nobody* used for an air of precision: "so none

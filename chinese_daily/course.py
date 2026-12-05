@@ -103,7 +103,7 @@ class Unit:
 
 @dataclass(frozen=True)
 class Content:
-    intro: str  # what a tone is, on the first unit's page
+    intro: str  # the five tones, on the first unit's page
     listen: dict[str, str]  # for each tone, what to listen for
 
 

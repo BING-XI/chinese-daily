@@ -3,15 +3,19 @@
 
 [intro]
 text = """
-Every syllable of Mandarin is said with a tone: a movement of the pitch of the voice, as a note in a song is high or low. The same sounds in another tone make another word: mā 妈 is ‘mother’, má 麻 ‘hemp’, mǎ 马 ‘horse’ and mà 骂 ‘to scold’. English uses pitch too, to ask a question or to sound surprised, but there it never changes which word was said. In Mandarin it does.
+Mandarin syllables are said with tones which are just as important as the vowels and consonants themselves. Tones change meaning: mā 妈 is ‘mother’, má 麻 ‘hemp’, mǎ 马 ‘horse’ and mà 骂 ‘to scold’.
 
-There are four tones and a neutral one. The first is high and level, the second rises, the third is low, and the fourth falls. The neutral tone is short and light, and comes only after another syllable. A tone is pitch, not loudness or length. If you can’t hear it, hum the syllable back: a hum keeps the pitch and leaves out the sounds.
+Tone 1 is high and level.
+Tone 2 rises
+Tone 3 is low with a nadir
+Tone 4 falls.
+Tone 5, the neutral tone, is short and light, and comes only after other syllables.
 
-The course takes one tone at a time. Each lesson plays syllables in its tone among syllables in others until you can pick it out, and then has you say words in it.
+Tones are only pitch, not loudness or length.
 """
 
 [listen]
-1 = "Listen for a note that stays where it is: no rise and no fall from the start of the vowel to its end. It sits high, so it sounds held, like a singer’s note."
+1 = "High, level and even. The first of two First Tone syllables is often a little lower and shorter."
 4 = "Listen for a sharp drop from high to low, like a firm ‘No!’. It is the shortest of the four tones, and the fall is over quickly."
 2 = "Listen for a climb from the middle of the voice to the top, like the end of a surprised ‘What?’. The vowel ends higher than it starts."
 3 = "Listen for the lowest voice of the four, often with a creak in it. Said alone it may rise again at the very end, but what gives it away is how low it goes first."

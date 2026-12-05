@@ -5119,9 +5119,10 @@ class LessonWindow(QMainWindow):
         text = crs.content()
         if unit.tone == crs.TONES[0]:
             lay.addSpacing(6)
-            lay.addWidget(t.section("What a tone is"))
+            lay.addWidget(t.section("The five tones"))
             for para in text.intro.split("\n\n"):
-                lay.addWidget(label(html.escape(para.strip()), 13))
+                body = "<br>".join(html.escape(line) for line in para.strip().splitlines())
+                lay.addWidget(label(body, 13))
             row = QHBoxLayout()
             row.setSpacing(8)
             for n in ("1", "2", "3", "4"):
@@ -5136,15 +5137,19 @@ class LessonWindow(QMainWindow):
                 row.addWidget(b)
             row.addStretch(1)
             lay.addLayout(row)
-        if sound is not None:
+        if unit.tone == crs.TONES[0]:
+            lay.addSpacing(6)
+            lay.addWidget(t.section("The first tone"))
+            lay.addWidget(label(html.escape(text.listen.get(unit.label, "")), 13))
+        if unit.tone != crs.TONES[0] and sound is not None:
             lay.addSpacing(6)
             lay.addWidget(t.section("How it is said"))
             lay.addWidget(label(html.escape(sound.made), 13))
-        if unit.kind == "tone":
+        if unit.kind == "tone" and unit.tone != crs.TONES[0]:
             lay.addSpacing(6)
             lay.addWidget(t.section("What to listen for"))
             lay.addWidget(label(html.escape(text.listen.get(unit.label, "")), 13))
-        else:
+        elif unit.kind != "tone":
             others = crs.instead(unit, self._course_record())
             if others:
                 lay.addSpacing(6)

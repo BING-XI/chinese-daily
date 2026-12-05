@@ -121,9 +121,9 @@ RULES = {
         "written with the third tone, and the tests accept either."),
     "reading": (
         "Characters with more than one reading",
-        "Some characters have more than one reading, each with its own meanings, and a word takes one of "
-        "them. The etymology panel lists a character's readings; the word's pinyin shows which one it has "
-        "taken."),
+        "Just as multiple characters can have the same pinyin, one character can have multiple readings, "
+        "usually with a different meaning for each. For example, 长 is cháng in 很长 (‘very long’), but "
+        "zhǎng in 长大 (‘to grow up’)."),
 }
 
 
