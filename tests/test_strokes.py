@@ -272,21 +272,17 @@ def test_a_stroke_written_without_its_hook_is_taken(store, ch, k, nearly):
 
 
 def test_lifting_the_pen_at_a_corner_says_the_stroke_turns(store):
-    """又's ㇇ in 对 is one stroke: its horizontal alone gets TURNS, and the whole stroke is taken."""
+    """又's ㇇ in 对 is one stroke: its horizontal alone gets TURNS, and the whole stroke is taken.
+    (For an hour on 6 December 2026 the horizontal was kept on the pad, neither right nor wrong,
+    for a later stroke to finish; they had not asked for that, and wrong strokes were kept too.)"""
     char = store.strokes("对")
     w = Writing(char)
     for n in (3, 2, 4, 1):  # 寸 and the dot first, as written on 2026-11-29
         assert w.add(written(char.medians[n])).ok
     verdict = w.add(written(legs(char.medians[0])[0]))  # up to the corner
-    assert not verdict.ok and verdict.reason == TURNS
+    assert not verdict.ok and verdict.reason == TURNS and 0 not in w.done
+    assert not w.add(written(legs(char.medians[0])[1])).ok and 0 not in w.done  # nor does the rest finish it
     assert w.add(written(char.medians[0])).ok and w.complete
-
-
-def test_two_strokes_meeting_at_a_corner_stay_two_strokes(store):
-    """女's 撇 and the rising stroke written after it meet like ㇇ but are separate strokes."""
-    char = store.strokes("她")
-    w = Writing(char)
-    assert all(w.add(written(m)).ok for m in char.medians) and w.complete
 
 
 def test_the_part_after_the_corner_says_so_too(store):
@@ -298,6 +294,64 @@ def test_the_part_after_the_corner_says_so_too(store):
         assert w.add(written(char.medians[n])).ok
     verdict = w.add(written(legs(char.medians[k])[1]))  # from the corner on
     assert not verdict.ok and verdict.reason == TURNS
+
+
+def test_two_strokes_that_meet_at_a_corner_may_be_written_in_one(store):
+    """女's rising stroke and its 撇 meet in the corner that is one stroke, ㇇, in 又: written
+    in one, along and then down, they are both taken. Until 6 December 2026 that was a wrong
+    stroke, as it was for them four times that night in 好."""
+    for ch in "她好":
+        char = store.strokes(ch)
+        w = Writing(char)
+        assert w.add(written(char.medians[0])).ok
+        verdict = w.add(written(char.medians[2]) + written(char.medians[1]))
+        assert verdict.ok and {1, 2} <= w.done, ch
+        assert all(w.add(written(m)).ok for m in char.medians[3:]) and w.complete
+
+
+def test_two_strokes_meeting_at_a_corner_may_still_be_two_strokes(store):
+    char = store.strokes("她")
+    w = Writing(char)
+    assert all(w.add(written(m)).ok for m in char.medians) and w.complete
+
+
+def test_a_box_may_be_written_in_one_stroke(store):
+    """口 as one loop: up its left side, along the top and down the right, and back along the bottom."""
+    char = store.strokes("口")
+    w = Writing(char)
+    verdict = w.add(written(char.medians[0])[::-1] + written(char.medians[1]) + written(char.medians[2])[::-1])
+    assert verdict.ok and w.complete
+
+
+def test_a_stroke_and_part_of_another_written_in_one_are_wrong(store):
+    """口 as its top, left side and bottom in one: the top is only part of 𠃍, so nothing is taken."""
+    char = store.strokes("口")
+    w = Writing(char)
+    verdict = w.add(written(legs(char.medians[1])[0])[::-1] + written(char.medians[0]) + written(char.medians[2]))
+    assert not verdict.ok and not w.done
+
+
+def test_strokes_that_do_not_meet_are_not_written_in_one(store):
+    """八's two strokes do not meet: an angle drawn in one stroke is not 八."""
+    char = store.strokes("八")
+    top = tuple((p + q) / 2 for p, q in zip(char.medians[0][0], char.medians[1][0]))
+    w = Writing(char)
+    assert not w.add(written([char.medians[0][-1], top]) + written([top, char.medians[1][-1]], seed=2)).ok
+    assert not w.done
+
+
+def test_printed_strokes_meet_near_an_end_and_not_in_the_middle(store):
+    """口's left side and its bottom meet in a corner. 王's upright meets the middle of each bar, so
+    a bar and the upright written in one are no 王."""
+    kou, wang, ba = (Writing(store.strokes(ch)) for ch in "口王八")
+    assert kou._meet(kou._printed[0], kou._printed[2], kou.char.medians[2][0])
+    assert kou._meet(kou._printed[1], kou._printed[2], kou.char.medians[2][-1])
+    upright = wang.char.medians[2]
+    assert not wang._meet(wang._printed[0], wang._printed[2], upright[0])
+    assert not wang._meet(wang._printed[2], wang._printed[3], upright[-1])
+    assert not ba._meet(ba._printed[0], ba._printed[1], ba.char.medians[0][0])
+    char = wang.char
+    assert not wang.add(written(char.medians[0]) + written(char.medians[2])).ok and not wang.done
 
 
 def test_hooks_are_not_corners(store):

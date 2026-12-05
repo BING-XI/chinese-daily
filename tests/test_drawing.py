@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from chinese_daily.drawing import DrawingPad, svg_path  # noqa: E402
 from chinese_daily.paths import CONTENT_DB  # noqa: E402
 from chinese_daily.store import Store  # noqa: E402
-from chinese_daily.strokes import _resample  # noqa: E402
+from chinese_daily.strokes import TURNS, _resample, legs  # noqa: E402
 from chinese_daily.theme import rich  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
@@ -167,6 +167,63 @@ def test_each_wrong_stroke_takes_a_quarter_of_a_stroke_off_the_score(pad, store)
         draw(pad, 0, median)
     r = pad.result()
     assert r.complete and r.mistakes == 1 and r.score == pytest.approx((7 - 0.25) / 7, abs=1e-3)
+
+
+def test_two_strokes_written_in_one_round_their_corner_are_both_right(pad, store):
+    """女's rising stroke and 撇 in 好 written in one, along and then down: a wrong stroke four
+    times on 6 December 2026, when they asked for the two to count as the one stroke they look like."""
+    char = store.strokes("好")
+    pad.start([char])
+    draw(pad, 0, char.medians[0])
+    draw(pad, 0, list(char.medians[2]) + list(char.medians[1]))
+    box = pad.boxes[0]
+    assert box.drawn == {0, 1, 2} and box.wrong == 0 and not pad.message
+    for median in char.medians[3:]:
+        draw(pad, 0, median)
+    r = pad.result()
+    assert r.complete and r.mistakes == 0 and r.score > 0.9
+
+
+def test_part_of_a_turning_stroke_written_alone_is_wrong_and_the_pad_says_why(pad, store, stroke_log):
+    """又's ㇇ in 对 with the pen lifted at its corner: the horizontal shows red and fades, and the
+    pad says that the stroke turns. (For an hour on 6 December 2026 it was kept on the pad instead,
+    as were wrong strokes that only looked like such a part.)"""
+    char = store.strokes("对")
+    pad.start([char])
+    for n in (3, 2, 4, 1):
+        draw(pad, 0, char.medians[n])
+    draw(pad, 0, legs(char.medians[0])[0])
+    box = pad.boxes[0]
+    assert pad.message == TURNS and 0 not in box.drawn and box.wrong == 1 and box.misses == 1 and pad.failed
+    assert '"held"' not in stroke_log.read_text()
+    draw(pad, 0, char.medians[0])
+    r = pad.result()
+    assert r.complete and r.mistakes == 1
+
+
+def test_part_of_a_turning_stroke_drawn_whole_is_a_wrong_stroke(pad, store):
+    """Drawn whole: 对 without the falling part of its ㇇. The horizontal stays, in red."""
+    char = store.strokes("对")
+    pad.start([char], whole=[True])
+    for n in (3, 2, 4, 1):
+        draw(pad, 0, char.medians[n])
+    draw(pad, 0, legs(char.medians[0])[0])
+    pad.judge()
+    box, r = pad.boxes[0], pad.result()
+    assert box.judged and r.mistakes == 1 and len(box.wrong_ink) == 1 and r.drawn == 4
+
+
+def test_two_strokes_written_in_one_count_in_a_character_drawn_whole(pad, store):
+    """Drawn whole: 好 with 女's two strokes in one."""
+    char = store.strokes("好")
+    pad.start([char], whole=[True])
+    draw(pad, 0, char.medians[0])
+    draw(pad, 0, list(char.medians[2]) + list(char.medians[1]))
+    for median in char.medians[3:]:
+        draw(pad, 0, median)
+    pad.judge()
+    r = pad.result()
+    assert r.complete and r.mistakes == 0 and not pad.boxes[0].wrong_ink
 
 
 def test_outlines_fit_the_character_square(app, store):

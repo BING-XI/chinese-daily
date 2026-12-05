@@ -58,10 +58,34 @@ printed size and place in the box, however large or small you write (as are hint
 wrong one shows red and fades, and the top of the pad says why (Wrong place, Wrong shape, Wrong
 angle, Too short, Too long, Already written).
 
-A stroke may be only the part of a turning stroke not yet written, up to or from one of its corners:
-the horizontal of 又's ㇇ on its own, where ㇇ is one stroke. Such a stroke gets "This stroke turns a
-corner, so the pen must stay down as you round it". 女's 撇 and the short stroke under it, which meet in the same
-shape, stay two strokes.
+Strokes that meet at a corner may be written in one, without lifting the pen (their rule, 6 December
+2026: the test is of memory and recognition, not of calligraphy): 女's 撇 and the short stroke under it
+as a ㇇, 口 as one loop. The stroke is cut at its corners, each piece has to be right as a stroke by
+itself, and the printed strokes have to meet where the pen went from one to the next: the end of one
+within 100 units of the other (the box is 1024), at a point near that one's end (within three tenths of
+its length, and 180 units). So an angle drawn in one stroke is 人 and is not 八, whose strokes stay
+apart, and a bar and an upright in one are no 王, whose upright meets the middle of the bar. 女's 撇
+begins a little above the end of its rising stroke, and 文's a quarter of the bar from its end; both
+count as meeting. The pieces also have to fit one placement of the character together, since they were
+written in one. Until then two strokes written in one were a wrong stroke.
+
+The other way round is still wrong. A stroke may be only the part of a turning stroke not yet written,
+up to or from one of its corners: the horizontal of 又's ㇇ on its own, where ㇇ is one stroke. Such a
+stroke gets "This stroke turns a corner, so the pen must stay down as you round it" (since 29 November
+2026). From 03:08 to 04:08 on 6 December it was kept on the pad instead, neither right nor wrong, until
+a later stroke made the whole stroke with it. They had not asked for that, and a wrong stroke that only
+looked like such a part stayed on the pad as if it had been taken (two in 道 that night), so it was
+taken out. With it went a pen stroke that is one whole stroke and part of a turning one, such as 日's
+left side and top in one.
+
+Replaying the stroke log of 24 November to 6 December (15,089 strokes) through the checker before and
+after: 66 strokes that had been refused are right (26 of them 女's corner in 好 and 她, 7 文's 一 and 丿 in
+这, 6 the 口 of 就), and every other stroke is judged as it was.
+
+Checking a stroke compares its shape with every printed stroke at five small rotations, which took up
+to a second for a stroke that failed. A comparison is now left out when the two curves' first points,
+or their last, already lie further apart than any stroke is taken from (the distance used cannot be
+less than that), which leaves every verdict as it was and made the same replay six times as fast.
 
 A stroke that fails a check of place, angle or length by less than a quarter of its limit again (or
 whose shape is a little further off), and that looks most like the stroke it is taken as, is nearly

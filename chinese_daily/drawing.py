@@ -18,7 +18,8 @@ the button then undoes the skip. The test is over when every word is written or 
 
 Each stroke is checked when the pen lifts (strokes.py). Strokes may come in any order and either way
 round, and each has to be the right shape, and in the right place relative to the strokes already
-written, allowing for the size, position and proportions of your writing. Printed strokes are drawn in
+written, allowing for the size, position and proportions of your writing. Strokes that meet at a
+corner may be written in one, without lifting the pen. Printed strokes are drawn in
 the hanzi font of the reading pages (glyphs.py). A right stroke is replaced by the printed stroke,
 drawn at the printed size and place in the box, whatever the size and place of your writing, as are
 hints and the answer. A wrong one shows red and fades, and the top of the pad says why ("Wrong place",
