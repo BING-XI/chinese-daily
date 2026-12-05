@@ -7,8 +7,12 @@ __pycache__/
 /Scratchpad/
 
 # data/ holds your progress, recordings, logs and settings, the downloaded sources, and what is
-# built or generated from them (docs/files.md): none of it is kept here but the icon build scripts.
+# built or generated from them (docs/files.md): none of it is kept here but the icon build scripts
+# and, since 2026-12-05, the hearing clips, which can be made again only with Qwen3-TTS.
 /data/*
+!/data/audio/
+/data/audio/*
+!/data/audio/hearing/
 !/data/hare-icons/
 /data/hare-icons/**
 !/data/hare-icons/**/
