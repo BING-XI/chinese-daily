@@ -2,8 +2,8 @@
 
 Where the app's data, models and recordings come from, and the licence of each.
 
-- HSK 3.0 word list with official pinyin: [ivankra/hsk30](https://github.com/ivankra/hsk30) (MIT)
-- Word frequencies: [drkameleon/complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary) (MIT)
+- HSK 3.0 word list with official pinyin: [ivankra/hsk30](https://github.com/ivankra/hsk30) (MIT; [its licence](../licences/hsk30.txt))
+- Word frequencies: [drkameleon/complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary) (MIT; [its licence](../licences/complete-hsk-vocabulary.txt))
 - Definitions: [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) (CC BY-SA 4.0)
 - Character breakdowns and stroke data: [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) `dictionary.txt` and `graphics.txt` (LGPL 3)
 - Stroke checking: the method of [Hanzi Writer](https://github.com/chanind/hanzi-writer)'s quiz (MIT), rewritten in Python
@@ -14,3 +14,7 @@ Where the app's data, models and recordings come from, and the licence of each.
 - Reading a character drawn whole: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv5 server text recogniser (Apache 2.0), converted to ONNX by [paddle2onnx](https://github.com/PaddlePaddle/Paddle2ONNX) (Apache 2.0)
 - Pitch tracking of what you say: probabilistic YIN as in [Tonara](https://github.com/dima-xd/tonara) (MIT), rewritten in Python
 - Slang notes, sound notes and poem translations: written for this project
+
+The MIT licence asks that its copyright notice and text go with every copy, so the licences of the
+two word lists are kept in `licences/` (since 5 December 2026), as `data/content.sqlite`, which is in
+the repository, holds both lists.
