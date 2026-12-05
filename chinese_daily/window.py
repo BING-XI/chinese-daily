@@ -75,6 +75,7 @@ WIDE = 1680  # the width of a page with a lot on it, which falls into columns wh
 CARD_WIDTH = 360  # the narrowest card of a group's results: four fit side by side on a wide page
 RESULTS_WIDE = 2000  # the width of a group's result page
 TEST_PAUSE = 1.0  # seconds after a test appears before Enter or the Check button can check it
+BACK_PAGES = 10  # the pages of a round that Back can go back through
 AGAIN, NOT_AGAIN = "Again in this round", "Not again in this round"  # a result's line for a word not passed
 LIST_ORDERS = (("new", "Newest"), ("score", "Lowest score"))  # the word list's orders: (key, name)
 # the four pronunciation pages, which share a row of tabs: (page, name, key)
@@ -361,6 +362,25 @@ class SentenceTry:
 
 
 @dataclass
+class KeptPage:
+    """A page of a round kept for Back (LessonWindow._go_back): the page as it was left, with its
+    header and the clips its Listen buttons play; and for the page Back was pressed on, which comes
+    back as it stands, its footer, what Enter did there, and whether it is kept in its turn."""
+
+    widget: QWidget
+    title: str
+    count: str
+    progress: int
+    scroll: int
+    audio: list
+    footer: list = field(default_factory=list)
+    primary: object = None
+    list_link: bool = False
+    keep: bool = False
+    step: object = None
+
+
+@dataclass
 class Gap:
     """One sentence of a test of similar words: the words that fill its gap and the one picked."""
 
@@ -448,6 +468,15 @@ class LessonWindow(QMainWindow):
         self.copying = False  # the copy page is up (render_copy)
         self.copy_button: QPushButton | None = None  # its Done or Next button
         self.round_page = None  # the page of a round the word list was opened from (_back_to_round)
+        # Back (since 2026-12-05, at their request): the round's pages left, oldest first; while one is
+        # looked back at, the pages after it, the last being the page Back was pressed on
+        self.kept: list[KeptPage] = []
+        self.ahead: list[KeptPage] = []
+        self.looked_at: KeptPage | None = None  # the page looked back at
+        self.keepable = False  # the page shown is kept when the next page of the round replaces it
+        self.page_header: tuple[str, str, int] = ("", "", 0)  # its header, clips and step once drawn
+        self.page_audio: list = []
+        self.page_step = None
         self.sentence = None  # the sentence on the page (render_sentence), and the English typed for it once checked
         self.sentence_try: SentenceTry | None = None
         self.sentence_box: QLineEdit | None = None
@@ -562,27 +591,29 @@ class LessonWindow(QMainWindow):
         for key in ("Return", "Enter", "Space"):  # a held key presses once, not over and over
             QShortcut(QKeySequence(key), self, activated=self._enter, autoRepeat=False)
         QShortcut(QKeySequence("R"), self, activated=self.replay)
-        QShortcut(QKeySequence("A"), self, activated=self.accept_meaning)
-        QShortcut(QKeySequence("Shift+A"), self, activated=self.add_meaning)
-        QShortcut(QKeySequence("W"), self, activated=self.show_word_list)
-        QShortcut(QKeySequence("M"), self, activated=self.show_tone_mistakes)
-        QShortcut(QKeySequence("V"), self, activated=self.show_sounds)
-        QShortcut(QKeySequence("T"), self, activated=self.show_tones_page)
-        QShortcut(QKeySequence("H"), self, activated=self._key_h)
-        QShortcut(QKeySequence("C"), self, activated=self.show_course)
-        QShortcut(QKeySequence("K"), self, activated=self.keep_going)
-        QShortcut(QKeySequence("S"), self, activated=self.open_settings)
-        QShortcut(QKeySequence("G"), self, activated=self.show_guide)
-        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._find_in_list)
-        QShortcut(QKeySequence("P"), self, activated=self.play_mine)
         QShortcut(QKeySequence("Escape"), self, activated=self.hide)
+        # the other keys act on the page Back was pressed on, so they wait while one is looked back at
+        live = self._unless_looking_back
+        QShortcut(QKeySequence("A"), self, activated=live(self.accept_meaning))
+        QShortcut(QKeySequence("Shift+A"), self, activated=live(self.add_meaning))
+        QShortcut(QKeySequence("W"), self, activated=live(self.show_word_list))
+        QShortcut(QKeySequence("M"), self, activated=live(self.show_tone_mistakes))
+        QShortcut(QKeySequence("V"), self, activated=live(self.show_sounds))
+        QShortcut(QKeySequence("T"), self, activated=live(self.show_tones_page))
+        QShortcut(QKeySequence("H"), self, activated=live(self._key_h))
+        QShortcut(QKeySequence("C"), self, activated=live(self.show_course))
+        QShortcut(QKeySequence("K"), self, activated=live(self.keep_going))
+        QShortcut(QKeySequence("S"), self, activated=live(self.open_settings))
+        QShortcut(QKeySequence("G"), self, activated=live(self.show_guide))
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=live(self._find_in_list))
+        QShortcut(QKeySequence("P"), self, activated=live(self.play_mine))
         for n in range(0, 10):  # a word to fill a gap with, or a tone (typed into a box, a digit stays there)
-            QShortcut(QKeySequence(str(n)), self, activated=lambda n=n: self._pick_key(n))
-        QShortcut(QKeySequence("Backspace"), self, activated=self._backspace)
-        QShortcut(UNDO, self, activated=self._undo)
-        QShortcut(REDO, self, activated=self._redo)
+            QShortcut(QKeySequence(str(n)), self, activated=live(lambda n=n: self._pick_key(n)))
+        QShortcut(QKeySequence("Backspace"), self, activated=live(self._backspace))
+        QShortcut(UNDO, self, activated=live(self._undo))
+        QShortcut(REDO, self, activated=live(self._redo))
         for key in ("F1", "?"):
-            QShortcut(QKeySequence(key), self, activated=self.show_pinyin_help)
+            QShortcut(QKeySequence(key), self, activated=live(self.show_pinyin_help))
 
     # ------------------------------------------------------------ lifecycle
     def closeEvent(self, event):  # closing hides the window; the tray icon keeps running
@@ -955,11 +986,27 @@ class LessonWindow(QMainWindow):
         row.addStretch(1)
         row.addWidget(card, 100)
         row.addStretch(1)
+        self._keep_page_left()
         self.scroll.setWidget(page)
         self.scroll.verticalScrollBar().setValue(0)
         return lay
 
     def _set_footer(self, buttons: list[QWidget]) -> None:
+        """The page's buttons, with Back before them where it can go back (`_can_go_back`)."""
+        if self.ahead:  # the page Back was pressed on changes: it is shown again first
+            while self.ahead:
+                self._go_forward()
+        if self._can_go_back():
+            buttons = [self._button("Back", self._go_back), *buttons]
+        self._fill_footer(buttons)
+        # a page is drawn in full by now
+        self.list_link.setVisible(self._round_redraw() is not None)
+        self.keepable = self.page == "lesson" and self._round_redraw() is not None
+        self.page_header = (self.title.text(), self.count.text(), self.progress.value())
+        self.page_audio = list(self.audio_refs)
+        self.page_step = self._step_shown()
+
+    def _fill_footer(self, buttons: list[QWidget]) -> None:
         while self.footer_layout.count():
             item = self.footer_layout.takeAt(0)
             if item.widget():
@@ -968,8 +1015,146 @@ class LessonWindow(QMainWindow):
         self.footer_layout.addStretch(1)
         for b in buttons:
             self.footer_layout.addWidget(b)
+            b.show()
         self.footer_layout.addStretch(1)
-        self.list_link.setVisible(self._round_redraw() is not None)  # a page is drawn in full by now
+
+    # ------------------------------------------------------------ Back
+    def _unless_looking_back(self, fn):
+        """A key's action, which waits while a page is looked back at: it would act on the page Back
+        was pressed on, which is not shown."""
+        return lambda: None if self.ahead else fn()
+
+    def _can_go_back(self) -> bool:
+        """Whether Back can leave the page shown for the page of the round before it: not on a test
+        waiting for its answer, which the page before might give away (as the word list may not open
+        there), nor outside a round or on the course's pages, which have Back buttons of their own."""
+        if not self.kept or self.page != "lesson" or self.session is None:
+            return False
+        return self.copying or self._round_redraw() is not None
+
+    def _keep_page_left(self) -> None:
+        """Before a new page is shown (_page): the page left is kept for Back if it can be shown again
+        as it stands (`keepable`, a page of the round other than a test waiting for its answer, the
+        copy page or the course) and the new page is in the round too. A page looked back at, and the
+        pages after it, go back among the kept pages. Leaving the round for the home or done page
+        forgets them all."""
+        if self.ahead:
+            self._end_looking_back()
+        elif (self.page == "lesson" and self.keepable and self.scroll.widget() is not None
+              and not self._same_step(self.page_step)):
+            scroll = self.scroll.verticalScrollBar().value()
+            title, count, progress = self.page_header
+            self._keep(KeptPage(self.scroll.takeWidget(), title, count, progress, scroll, self.page_audio))
+        if self.page in ("home", "done"):
+            for p in self.kept:
+                p.widget.deleteLater()
+            self.kept = []
+        self.keepable = False
+
+    def _step_shown(self):
+        """The step of the round at the head of its queue, which the page drawn belongs to."""
+        queue = self.session.queue if self.session is not None else []
+        return queue[0] if queue else None
+
+    def _same_step(self, step) -> bool:
+        """Whether the page drawn is of the step `step` a page left was of: the same page drawn again
+        (a result after A, a sentence revealed), which is not kept as a page before it."""
+        return step is not None and step is self._step_shown()
+
+    def _keep(self, page: KeptPage) -> None:
+        """Keep a page for Back, its buttons but Listen made inert: they acted on the page as it was
+        then (accepting a meaning, a link to another page), and would act on the page shown now."""
+        for b in page.widget.findChildren(QPushButton):
+            if b.objectName() != "pill":
+                b.setEnabled(False)
+        self.kept.append(page)
+        while len(self.kept) > BACK_PAGES:
+            self.kept.pop(0).widget.deleteLater()
+
+    def _go_back(self) -> None:
+        """Back: the page of the round before the one shown, as it was left. Next there shows the page
+        after it, and in the end the page Back was first pressed on, as it was: its answers typed, its
+        strokes drawn and its buttons (since 2026-12-05, at their request)."""
+        if not self.kept:
+            return
+        scroll = self.scroll.verticalScrollBar().value()
+        if self.ahead:
+            self.looked_at.scroll = scroll
+            self.scroll.takeWidget()
+            self.ahead.insert(0, self.looked_at)
+        elif self._can_go_back():
+            self.speech.stop()
+            self.ahead = [KeptPage(self.scroll.takeWidget(), self.title.text(), self.count.text(),
+                                   self.progress.value(), scroll, list(self.audio_refs), self._take_footer(),
+                                   self.primary, self.list_link.isVisibleTo(self), self.keepable, self.page_step)]
+        else:
+            return
+        self._show_kept(self.kept.pop())
+
+    def _go_forward(self) -> None:
+        """Next on a page looked back at: the page after it."""
+        if not self.ahead:
+            return
+        self.looked_at.scroll = self.scroll.verticalScrollBar().value()
+        self.scroll.takeWidget()
+        self.kept.append(self.looked_at)
+        page = self.ahead.pop(0)
+        if self.ahead:
+            self._show_kept(page)
+            return
+        self.looked_at = None  # the page Back was pressed on
+        self._show_page(page)
+        self.primary = page.primary
+        self._fill_footer(page.footer)
+        self.list_link.setVisible(page.list_link)
+        self.keepable = page.keep
+
+    def _show_kept(self, page: KeptPage) -> None:
+        """A kept page looked back at, with Back where there is a page before it and Next."""
+        self.looked_at = page
+        self._show_page(page)
+        self.primary = self._go_forward
+        self._fill_footer(([self._button("Back", self._go_back)] if self.kept else [])
+                          + [self._button("Next  ⏎", self._go_forward, primary=True)])
+        self.list_link.setVisible(False)
+
+    def _show_page(self, page: KeptPage) -> None:
+        self.title.setText(page.title)
+        self.count.setText(page.count)
+        self.progress.setValue(page.progress)
+        self.scroll.setWidget(page.widget)
+        self.audio_refs = page.audio
+
+        def settle():  # laid out as a page drawn is (_render_result), then scrolled as it was
+            self._open_folds()
+            self.scroll.verticalScrollBar().setValue(page.scroll)
+        QTimer.singleShot(0, settle)
+
+    def _take_footer(self) -> list[QWidget]:
+        """The footer's buttons, taken out and hidden, to be put back as they are (_fill_footer)."""
+        out = []
+        while self.footer_layout.count():
+            item = self.footer_layout.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                out.append(item.widget())
+        return out
+
+    def _end_looking_back(self) -> None:
+        """A new page while a page is looked back at (one opened from it, or the window opened again):
+        the pages looked back at go back among the kept pages, and the page Back was pressed on is
+        left as a page shown would be (`_keep_page_left`)."""
+        page = self.ahead.pop()
+        self.looked_at.scroll = self.scroll.verticalScrollBar().value()
+        self.scroll.takeWidget()
+        self.kept += [self.looked_at, *self.ahead]
+        self.ahead, self.looked_at = [], None
+        for b in page.footer:
+            b.deleteLater()
+        if page.keep and self.page == "lesson" and not self._same_step(page.step):
+            self._keep(replace(page, footer=[], primary=None))
+        else:
+            page.widget.deleteLater()
 
     def _button(self, text: str, fn, primary: bool = False) -> QPushButton:
         b = QPushButton(text)
@@ -3073,10 +3258,10 @@ class LessonWindow(QMainWindow):
         else:
             self.render()
 
-    def _to_copy(self, results: list[Answer]) -> list[tuple[Word, list[str], set[str]]]:
+    def _to_copy(self, results: list[Answer]) -> list[tuple[Word, list[str]]]:
         """Each word of a writing test with the characters of it that were not written right (their
         own score under the mark for right, or the word skipped), where the pad is there to copy
-        them on and has their strokes, and those of them that were drawn whole (freehand)."""
+        them on and has their strokes."""
         if self.pad is None or not self.writing_possible():
             return []
         out = []
@@ -3085,15 +3270,16 @@ class LessonWindow(QMainWindow):
                 continue
             chars = [ch for ch, score in r.drawing.char_scores if not right(score, True) and self.store.strokes(ch)]
             if chars:
-                out.append((r.word, list(dict.fromkeys(chars)), set(r.drawing.whole)))
+                out.append((r.word, list(dict.fromkeys(chars))))
         return out
 
-    def render_copy(self, copies: list[tuple[Word, list[str], set[str]]]) -> None:
+    def render_copy(self, copies: list[tuple[Word, list[str]]]) -> None:
         """The page after the result of a writing test in which a character was not written right:
         each such character is copied on the pad, where its printed character stands in one box
-        and is written in the empty box beside it, stroke by stroke, or drawn whole (freehand) if
-        it was drawn whole in the test (since 2026-12-05: copied stroke by stroke, a character
-        written well enough to be drawn whole was too easy to copy); this window shows the word.
+        and is drawn whole (freehand) in the empty box beside it; this window shows the word. Every
+        copy is drawn whole since the evening of 2026-12-05, at their request: that morning only a
+        character drawn whole in the test was, and the rest were written stroke by stroke, each
+        stroke checked as the pen lifted with the printed character beside it.
         A test alone showed the answer and moved on, and the character was next written from
         memory a few pages later: 爱 scored 54, 18, 43, 6, 48, 49, 72, 92 and 30% in nine tries on
         2026-12-04. Copying moves no memory, counts as no try and not as a day on which the
@@ -3110,7 +3296,7 @@ class LessonWindow(QMainWindow):
         lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if len(copies) == 1 else READING_GROUP)
         lay.addStretch(2)
         cells = []
-        for w, _chars, _whole in copies:
+        for w, _chars in copies:
             cell, cl = t.pane(spacing=6)
             cl.addWidget(label(hanzi_html(w.hanzi, w.pinyin), 96 if len(copies) == 1 else 64,
                                family=self.hanzi_font, align=Qt.AlignCenter))
@@ -3125,21 +3311,21 @@ class LessonWindow(QMainWindow):
         row.addStretch(1)
         lay.addLayout(row)
         lay.addStretch(3)
-        self.audio_refs = [("word", w.id) for w, _chars, _whole in copies]
-        copied = [(self.store.strokes(ch), ch in whole) for _w, chars, whole in copies for ch in chars]
-        boxes = [c for c, _freehand in copied for _ in range(2)]  # the printed character, and the box to copy it in
+        self.audio_refs = [("word", w.id) for w, _chars in copies]
+        copied = [self.store.strokes(ch) for _w, chars in copies for ch in chars]
+        boxes = [c for c in copied for _ in range(2)]  # the printed character, and the box to copy it in
         given = [set(range(len(c.medians))) if k % 2 == 0 else set() for k, c in enumerate(boxes)]
-        freehand = [k % 2 == 1 and copied[k // 2][1] for k in range(len(boxes))]
-        self.pad.start(boxes, [2 * len(chars) for _w, chars, _whole in copies], given, font=self.hanzi_font,
-                       labels=[self._pad_label(w) for w, _chars, _whole in copies], whole=freehand, copy=True,
-                       short_labels=[self._pad_label(w, short=True) for w, _chars, _whole in copies])
+        freehand = [k % 2 == 1 for k in range(len(boxes))]
+        self.pad.start(boxes, [2 * len(chars) for _w, chars in copies], given, font=self.hanzi_font,
+                       labels=[self._pad_label(w) for w, _chars in copies], whole=freehand, copy=True,
+                       short_labels=[self._pad_label(w, short=True) for w, _chars in copies])
         if not self.quiet:
             self.pad.show_on(pen_display())
         self.shown_at = time.monotonic()
         self.primary = self._leave_copy
-        # "Done" while a copy drawn whole waits to be judged, which Enter does first (until 5 December
-        # 2026 the button said Next, and the first press judged the copy and stayed)
-        self.copy_button = self._button("Done  ⏎" if any(freehand) else "Next  ⏎", self._leave_copy, primary=True)
+        # "Done" while the copy waits to be judged, which Enter does first (until 5 December 2026 the
+        # button said Next, and the first press judged the copy and stayed)
+        self.copy_button = self._button("Done  ⏎", self._leave_copy, primary=True)
         self._set_footer([self.copy_button])
 
     def _leave_copy(self) -> None:

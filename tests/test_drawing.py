@@ -1812,17 +1812,22 @@ def test_a_character_not_written_right_is_copied_after_the_result(app, tmp_path,
     model, box = pad.boxes
     assert model.complete and not box.drawn and not pad.done  # the printed character, and an empty box beside it
     assert pad._mode_rects() == []  # no Autocorrect | Freehand switch
-    assert win.copy_button.text() == "Next  ⏎"  # copied stroke by stroke: nothing to judge at the end
+    # drawn whole although the test was written stroke by stroke: since the evening of 2026-12-05
+    # every copy is, with the printed character beside it
+    assert pad.whole == {1} and win.copy_button.text() == "Done  ⏎"
+    pad.reader = FakeReader()
     tries = store.tries("L1-0380", store.study_day(), "write")
     win._enter()  # within the pause after the page appears: a second press meant for the result
     assert win.direction == "copy"
     for median in char.medians:
         draw(pad, 1, median)
-    assert box.complete and pad.done
+    assert len(box.inked) == len(char.medians) and not box.drawn  # kept as drawn, not checked as the pen lifts
+    win.shown_at -= 2.0
+    win._enter()  # judges the copy
+    assert win.direction == "copy" and box.judged and box.complete and win.copy_button.text() == "Next  ⏎"
     assert all(json.loads(line).get("copy") for line in stroke_log.read_text().splitlines())
     assert store.tries("L1-0380", store.study_day(), "write") == tries  # copying is no try
     assert store.written_days("我") == 0  # and no day on which it was written with no stroke shown
-    win.shown_at -= 2.0
     win._enter()
     assert win.direction != "copy" and not pad.copy
 
@@ -1869,6 +1874,29 @@ def test_a_character_drawn_freehand_and_not_written_right_is_copied_freehand(app
         "at": None, "char": "我", "whole": True, "own": 0.9, "read": [["我", 0.9]], "copy": True}
     win._enter()
     assert win.direction != "copy" and not pad.copy
+
+
+def test_back_on_the_copy_page_shows_the_result_and_next_comes_back_to_the_copy(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    def footer():
+        QApplication.processEvents()
+        return [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我
+    assert "Back" not in footer()  # a test waiting for its answer
+    win.shown_at -= 2.0
+    win._check()  # nothing written
+    result = win.scroll.widget()
+    win._next()
+    assert win.direction == "copy" and footer() == ["Back", "Done  ⏎"]
+    pad, copy_page = win.pad, win.scroll.widget()
+    draw(pad, 1, store.strokes("我").medians[0])
+    win._go_back()
+    assert win.scroll.widget() is result and footer() == ["Next  ⏎"]
+    win._enter()  # Next: the copy page as it was, its stroke still on the pad
+    assert win.scroll.widget() is copy_page and win.copying and len(pad.boxes[1].inked) == 1
+    assert footer() == ["Back", "Done  ⏎"] and win.copy_button.text() == "Done  ⏎"
 
 
 def test_a_copy_drawn_freehand_with_nothing_drawn_is_left_at_once(app, tmp_path, monkeypatch):

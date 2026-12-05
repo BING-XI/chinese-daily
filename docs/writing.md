@@ -141,17 +141,20 @@ freehand and was lost, and with it the strokes drawn for you.
 When a writing test leaves a character not written right (its own score under 75%, or its word
 skipped), a **Copy** page follows the result (since 4 December 2026). The pad shows the printed
 character in one box and an empty box beside it, and you write the character in the empty box while
-looking at the printed one; the window shows the word, its pinyin and its meaning. A character drawn
-whole (freehand) in the test is drawn whole in its copy too, with **Undo** at the start of its word's
-label line and **Done** at its end (since 5 December: copied stroke by stroke, a character known well enough to be
-drawn whole was too easy to copy); any other is written stroke by stroke. Only the characters not
+looking at the printed one; the window shows the word, its pinyin and its meaning. Every copy is
+drawn whole (freehand), with **Undo** at the start of its word's label line and **Done** at its end,
+since the evening of 5 December, at their request. That morning only a character drawn whole in the
+test was copied whole, and the rest were written stroke by stroke, each stroke checked as the pen
+lifted with the printed character beside it (so were 时候 and 从 that evening); before that every
+copy was written stroke by stroke. Only the characters not
 written right are copied: for 我们 with 们 missed, 们 alone. Two characters copied stand as two pairs
 of boxes, as far apart as two words (until 5 December the four boxes stood evenly spaced). Enter or
 **Next** leaves the page at any
 point, though not in its first second, so that a second press of Enter meant for the result cannot
-pass over it. With a copy drawn whole and not yet judged, the button reads **Done**, and Enter
+pass over it. While the copy is not yet judged, the button reads **Done**, and Enter
 judges the copy first, as Done on the pad does; the button then reads **Next**, and the next press
-leaves (until 5 December it read Next throughout).
+leaves (until 5 December it read Next throughout). **Back** shows the test's result again, and Next
+there comes back to the copy as it was ([Back](interface.md)).
 
 Before this, a missed character was shown as the answer and next written from memory a few pages
 later, with no writing of it in between: on 4 December 爱 scored 54, 18, 43, 6, 48, 49, 72, 92 and 30%

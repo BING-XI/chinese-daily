@@ -198,6 +198,64 @@ def test_the_word_list_opens_from_a_round_between_tests_and_comes_back(app, stor
     assert store.attempts(WO, day) == [1.0]
 
 
+# ---------------------------------------------------------------- Back
+def answer(win, store, meaning=None):
+    """Type the word's own pinyin and first meaning (or `meaning`) into the test shown, and check it."""
+    from chinese_daily import pinyin as py
+
+    w = store.word(win.session.current().ref)
+    pinyin, (box,) = win.inputs[0]
+    pinyin.setText(py.to_numbered(w.pinyin))
+    box.setText(meaning if meaning is not None else w.meanings[0])
+    win.shown_at -= 2.0
+    win._check()
+    return w
+
+
+def test_back_shows_the_page_before_as_it_was_and_next_comes_back(app, store):
+    from PySide6.QtGui import QShortcut
+
+    day = store.study_day()
+    for wid in (WO, NI):
+        store.learn(wid, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    assert "Back" not in footer(win)  # a test waiting for its answer: the page before might give it away
+    first = answer(win, store)
+    first_page, first_title = win.scroll.widget(), win.title.text()
+    assert "Back" not in footer(win)  # nothing before it in the round
+    win._enter()
+    assert win.results is None and "Back" not in footer(win)
+    second = answer(win, store, meaning="banana")  # a wrong meaning: A would accept it
+    second_page, second_title, second_footer = win.scroll.widget(), win.title.text(), footer(win)
+    assert second_footer[0] == "Back" and second_footer[-1] == "Next  ⏎"
+    win._go_back()
+    assert win.scroll.widget() is first_page and win.title.text() == first_title  # as it was
+    assert footer(win) == ["Next  ⏎"] and not win.list_link.isVisibleTo(win)
+    assert all(not b.isEnabled() for b in first_page.findChildren(QPushButton) if b.objectName() != "pill")
+    [accept] = [s for s in win.findChildren(QShortcut) if s.key().toString() == "A"]
+    accept.activated.emit()  # waits: it would accept the meaning on the page Back was pressed on
+    assert not win.results[0].accepted
+    win._enter()  # Next
+    assert win.scroll.widget() is second_page and win.title.text() == second_title
+    assert footer(win) == second_footer and win.results[0].word.id == second.id
+    win._enter()  # Next: each try is on record once
+    assert store.attempts(first.id, day) == [1.0] and len(store.attempts(second.id, day)) == 1
+    assert win.page != "lesson" or win.results is None
+    if win.page in ("home", "done"):
+        assert win.kept == []  # leaving the round forgets its pages
+
+
+def test_a_page_drawn_again_is_not_kept_as_the_page_before(app, store):
+    day = store.study_day()
+    store.learn(WO, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    answer(win, store, meaning="banana")
+    win.accept_meaning()  # the result is drawn again, accepted
+    assert win.results[0].accepted and win.kept == [] and "Back" not in footer(win)
+
+
 # ---------------------------------------------------------------- marks in ink
 def test_right_and_wrong_are_marks_in_ink_and_colours_are_the_tones(app, store):
     from chinese_daily import window as window_module
