@@ -31,9 +31,12 @@ files have a page of their own: [Icons](icons.md).
 | `data/sources/` | downloaded word lists, dictionary and sentences; `lingua-libre/` holds the 420 recordings of native speakers the tone classifier was trained on, with their authors and licences in `index.json` |
 | `venv/` | Python 3.12 environment (`uv sync`) |
 
-The git repository keeps two things from `data/`: the hearing clips in `data/audio/hearing/` (since 5
-December 2026, since they can be made again only with Qwen3-TTS) and the icon build scripts. The rest
-of `data/` is yours, downloaded, or built from what is downloaded, and `.gitignore` leaves it out.
+The git repository keeps three things from `data/`: the icon build scripts, and since 5 December 2026
+the hearing clips in `data/audio/hearing/`, which can be made again only with Qwen3-TTS, and
+`data/content.sqlite`, without which a clone does not start and which it cannot build, having no
+sources. Commit `content.sqlite` again after rebuilding it: each version adds about 10 MB to the
+repository. The rest of `data/` is yours, downloaded, or built from what is downloaded, and
+`.gitignore` leaves it out.
 
 ## Installed outside the project
 

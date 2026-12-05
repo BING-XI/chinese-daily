@@ -8,8 +8,10 @@ __pycache__/
 
 # data/ holds your progress, recordings, logs and settings, the downloaded sources, and what is
 # built or generated from them (docs/files.md): none of it is kept here but the icon build scripts
-# and, since 2026-12-05, the hearing clips, which can be made again only with Qwen3-TTS.
+# and, since 2026-12-05, the hearing clips, which can be made again only with Qwen3-TTS, and the
+# content database, which a clone could not build without the sources.
 /data/*
+!/data/content.sqlite
 !/data/audio/
 /data/audio/*
 !/data/audio/hearing/
