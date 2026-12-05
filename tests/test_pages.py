@@ -274,9 +274,29 @@ def test_right_and_wrong_are_marks_in_ink_and_colours_are_the_tones(app, store):
     meaning.setText("I")
     win._check()
     raw = " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
-    shown = re.escape(rich("'><b>wò</b></span>&nbsp;<b>≈</b>"))
-    typed = next(m.group(0) for m in re.finditer(r"<span style='color:(#[0-9a-f]+)" + shown, raw))
-    assert TONE_COLOURS[4] in typed  # the syllable typed, in the colour of the tone typed, marked nearly right
+    # the syllable typed, in the colour of the tone typed, struck through and marked nearly right,
+    # then the right syllable in the colour of its own tone (since 2026-12-05)
+    shown = (r"<span style='color:(#[0-9a-f]+)'>" + re.escape(rich("<s><b>wò</b></s></span>&nbsp;<b>≈</b>&nbsp;"))
+             + r"<span style='color:(#[0-9a-f]+)'>" + re.escape(rich("<b>wǒ</b>")))
+    m = re.search(shown, raw)
+    assert m and m.group(1) == TONE_COLOURS[4] and m.group(2) == TONE_COLOURS[3]
+
+
+def test_a_result_shows_which_syllable_was_wrong_and_what_it_should_be(app, store):
+    """Until 5 December 2026 有时候 typed you3shi2hou4 showed "yǒu shí hòu ≈", which said neither which
+    syllable was wrong nor that it is hou, in the neutral tone."""
+    day = store.study_day()
+    store.learn("L1-0444", day - timedelta(days=3))  # 有时候 yǒushíhou
+    win = window(app, store)
+    win.start()
+    pinyin, (meaning,) = win.inputs[0]
+    pinyin.setText("you3shi2hou4")
+    meaning.setText("sometimes")
+    win.shown_at -= 2.0
+    win._check()
+    plain = re.sub(r"<[^>]+>", "", win._pinyin_feedback(win.results[0])).replace("&nbsp;", " ")
+    assert plain == "yǒu shí hòu ≈ hou"  # hòu struck through: what was typed
+    assert "<s><b>hòu</b></s>" in win._pinyin_feedback(win.results[0])
 
 
 def test_the_tones_tab_fits_a_narrow_window(app, store):

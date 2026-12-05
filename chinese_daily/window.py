@@ -3131,15 +3131,24 @@ class LessonWindow(QMainWindow):
             return "—"
         if not res.readable:
             return f"{html.escape(r.pinyin)}<span style='color:{MUTED}'>  (not pinyin)</span>"
-        pieces = []  # each syllable in the colour of the tone typed; ≈ after one with the wrong tone, ✗ after a wrong one
+        # Each syllable in the colour of the tone typed. One not right is struck through, with ≈ after it
+        # for a wrong tone and ✗ for a wrong sound, and then the right syllable (since 2026-12-05, at their
+        # request: "yǒu shí hòu ≈" for 有时候 said neither which syllable was wrong nor that it is hou).
+        pieces = []
         for sc in res.syllables:
+            right = (f"&nbsp;<span style='color:{TONE_COLOURS.get(sc.expected.tone or 5, MUTED)}'>"
+                     f"<b>{html.escape(sc.expected.marked())}</b></span>") if sc.expected.plain else ""
             if sc.typed is None:
-                pieces.append("…&nbsp;<b>✗</b>")
+                pieces.append(f"…&nbsp;<b>✗</b>{right}")
+                continue
+            colour = TONE_COLOURS.get(sc.typed.tone or 5, MUTED)
+            typed = html.escape(sc.typed.marked())
+            if sc.sound_ok and sc.tone_ok:
+                pieces.append(f"<span style='color:{colour}'><b>{typed}</b></span>")
                 continue
             # a space before the mark ("shī≈" until 5 December 2026; Qt draws a thin space as a full one)
-            mark = "" if sc.sound_ok and sc.tone_ok else "&nbsp;<b>≈</b>" if sc.sound_ok else "&nbsp;<b>✗</b>"
-            colour = TONE_COLOURS.get(sc.typed.tone or 5, MUTED)
-            pieces.append(f"<span style='color:{colour}'><b>{html.escape(sc.typed.marked())}</b></span>{mark}")
+            mark = "≈" if sc.sound_ok else "✗"
+            pieces.append(f"<span style='color:{colour}'><s><b>{typed}</b></s></span>&nbsp;<b>{mark}</b>{right}")
         text = " ".join(pieces)
         if not res.tones_given:
             text += f"<span style='color:{MUTED}'>  (no tone numbers)</span>"

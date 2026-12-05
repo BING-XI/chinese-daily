@@ -23,7 +23,10 @@ Right, nearly right and wrong are told by a mark in ink (✓ ≈ ✗), with the 
 one, and not by a colour: red, orange, green and blue are the colours of the four tones, and mean
 nothing else on a page (since 4 December 2026). Until then they also meant wrong, nearly right and
 right, so that an orange dāo in a result read either way. A syllable typed or heard is shown in the
-colour of its own tone, with ≈ after it for a wrong tone and ✗ for a wrong sound; a score's bar is in
+colour of its own tone. One not right is struck through, with ≈ after it for a wrong tone and ✗ for
+a wrong sound, and then the right syllable in the colour of its tone: yǒu shí ~~hòu~~ ≈ hou for 有时候
+typed you3shi2hou4 (since 5 December 2026, at their request: until then "yǒu shí hòu ≈" said neither
+which syllable was wrong nor what it should be). A score's bar is in
 ink, with a notch at the 80% under which a word is due; and a box left unfinished is outlined in ink.
 The main button, the links and the cursor's outline keep the app's own red, and so does the gap
 of a comparison that the number keys fill; a word picked for a gap, or marked in an example or a
