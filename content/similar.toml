@@ -36,7 +36,7 @@ shared = "to be, there is"
 words = [
     ["L1-0337", "是", "It joins two things that are the same: it tells you who or what someone or something is (我是学生: I am a student)."],
     ["L1-0455", "在", "It says where someone or something is: to be at, in or on a place (他在家: he is at home)."],
-    ["L1-0441", "有", "To have, and also 'there is': that something exists, or exists somewhere (桌子上有书: there is a book on the table)."],
+    ["L1-0441", "有", "To have, and also ‘there is’: that something exists, or exists somewhere (桌子上有书: there is a book on the table)."],
 ]
 examples = [
     ["他[是]我哥哥。", "Tā [shì] wǒ gēge.", "He's my older brother."],
@@ -54,8 +54,8 @@ examples = [
 id = "and"
 shared = "and, also"
 words = [
-    ["L1-0145", "和", "It joins two nouns or pronouns, as 'and' or 'with' (我和你: you and I). It will not join two verbs or two sentences."],
-    ["L1-0425", "也", "'Also' or 'too', coming before the verb: what is true of one person or thing is true of another as well (他去，我也去: he is going, and so am I)."],
+    ["L1-0145", "和", "It joins two nouns or pronouns, as ‘and’ or ‘with’ (我和你: you and I). It will not join two verbs or two sentences."],
+    ["L1-0425", "也", "‘Also’ or ‘too’, coming before the verb: what is true of one person or thing is true of another as well (他去，我也去: he is going, and so am I)."],
 ]
 examples = [
     ["我[和]他是朋友。", "Wǒ [hé] tā shì péngyou.", "He and I are friends."],
@@ -70,8 +70,8 @@ examples = [
 id = "good-right"
 shared = "good, right"
 words = [
-    ["L1-0138", "好", "Good, or well. Alone it means 'all right', agreeing to do something (好，我们走吧: all right, let us go)."],
-    ["L1-0092", "对", "Right, or correct. Alone it means 'yes, that is right', agreeing that something is true."],
+    ["L1-0138", "好", "Good, or well. Alone it means ‘all right’, agreeing to do something (好，我们走吧: all right, let us go)."],
+    ["L1-0092", "对", "Right, or correct. Alone it means ‘yes, that is right’, agreeing that something is true."],
 ]
 examples = [
     ["[好]，我们明天去。", "[Hǎo], wǒmen míngtiān qù.", "OK, we'll go tomorrow."],
@@ -86,8 +86,8 @@ examples = [
 id = "also-still"
 shared = "also, still"
 words = [
-    ["L1-0425", "也", "'Also' or 'too': a second person or thing shares in what has just been said (他去，我也去: he is going, and I am too)."],
-    ["L1-0132", "还", "'Still' (他还在睡觉: he is still asleep), and 'as well' or 'in addition': one more thing on top of what has been said (我还要一杯: I should like another cup)."],
+    ["L1-0425", "也", "‘Also’ or ‘too’: a second person or thing shares in what has just been said (他去，我也去: he is going, and I am too)."],
+    ["L1-0132", "还", "‘Still’ (他还在睡觉: he is still asleep), and ‘as well’ or ‘in addition’: one more thing on top of what has been said (我还要一杯: I should like another cup)."],
 ]
 examples = [
     ["你去，我[也]去。", "Nǐ qù, wǒ [yě] qù.", "If you go, I'll go too."],
@@ -102,8 +102,8 @@ examples = [
 id = "want"
 shared = "to want"
 words = [
-    ["L1-0423", "要", "It asks for something firmly, or states a want (我要这个: I will have this one). It is 'will' and 'must' as well."],
-    ["L1-0400", "想", "To want gently: 'should like' (我想去: I should like to go). It is used for thinking too, and for missing someone."],
+    ["L1-0423", "要", "It asks for something firmly, or states a want (我要这个: I will have this one). It is ‘will’ and ‘must’ as well."],
+    ["L1-0400", "想", "To want gently: ‘should like’ (我想去: I should like to go). It is used for thinking too, and for missing someone."],
 ]
 examples = [
     ["我[要]一杯茶。", "Wǒ [yào] yī bēi chá.", "I'll have a cup of tea."],
@@ -118,8 +118,8 @@ examples = [
 id = "not"
 shared = "not"
 words = [
-    ["L1-0034", "不", "It says 'not' of the present, the future and habits ('I do not', 'I will not'), and comes before adjectives and before 是, 会 and 能. It never comes before 有."],
-    ["L1-0232", "没", "It says 'not' of the past: what did not happen, or has not happened yet ('I did not', 'I have not'). It is the 'not' of 有 as well (没有: to have not got, there is not)."],
+    ["L1-0034", "不", "It says ‘not’ of the present, the future and habits (‘I do not’, ‘I will not’), and comes before adjectives and before 是, 会 and 能. It never comes before 有."],
+    ["L1-0232", "没", "It says ‘not’ of the past: what did not happen, or has not happened yet (‘I did not’, ‘I have not’). It is the ‘not’ of 有 as well (没有: to have not got, there is not)."],
 ]
 examples = [
     ["我明天[不]去。", "Wǒ míngtiān [bù] qù.", "I'm not going tomorrow."],
@@ -134,9 +134,9 @@ examples = [
 id = "can"
 shared = "can"
 words = [
-    ["L1-0160", "会", "'Can' from having learned how: a skill such as swimming, driving or a language. Of the future it also means 'will, probably' (明天会下雨: it will rain tomorrow)."],
-    ["L1-0270", "能", "'Can' from being able: strength, time, health or circumstances allow it, or someone is able to do so much (一天能写一百个字: can write a hundred characters a day)."],
-    ["L2-0322", "可以", "'May' or 'can' from being allowed: asking for and giving permission. Also 'not bad'."],
+    ["L1-0160", "会", "‘Can’ from having learned how: a skill such as swimming, driving or a language. Of the future it also means ‘will, probably’ (明天会下雨: it will rain tomorrow)."],
+    ["L1-0270", "能", "‘Can’ from being able: strength, time, health or circumstances allow it, or someone is able to do so much (一天能写一百个字: can write a hundred characters a day)."],
+    ["L2-0322", "可以", "‘May’ or ‘can’ from being allowed: asking for and giving permission. Also ‘not bad’."],
 ]
 examples = [
     ["我[会]说中文。", "Wǒ [huì] shuō Zhōngwén.", "I can speak Chinese (I've learned it)."],
@@ -154,9 +154,9 @@ examples = [
 id = "very"
 shared = "very"
 words = [
-    ["L1-0146", "很", "'Very', though before an adjective it often does no more than join the adjective to its subject (我很好: I am well; 他很高: he is tall)."],
-    ["L1-0358", "太", "'Too': more than is wanted (太贵了: too expensive). With 了 it can also exclaim (太好了!: excellent!)."],
-    ["L1-0108", "非常", "'Extremely', far stronger than 很."],
+    ["L1-0146", "很", "‘Very’, though before an adjective it often does no more than join the adjective to its subject (我很好: I am well; 他很高: he is tall)."],
+    ["L1-0358", "太", "‘Too’: more than is wanted (太贵了: too expensive). With 了 it can also exclaim (太好了!: excellent!)."],
+    ["L1-0108", "非常", "‘Extremely’, far stronger than 很."],
 ]
 examples = [
     ["我[很]好。", "Wǒ [hěn] hǎo.", "I'm fine."],
@@ -190,9 +190,9 @@ examples = [
 id = "question-endings"
 shared = "the endings that make a question"
 words = [
-    ["L1-0005", "吧", "It makes a suggestion ('let us ...'), or asks someone to agree ('..., right?', '..., are you not?')."],
+    ["L1-0005", "吧", "It makes a suggestion (‘let us ...’), or asks someone to agree (‘..., right?’, ‘..., are you not?’)."],
     ["L1-0227", "吗", "It turns a statement into a plain question, one that can be answered yes or no."],
-    ["L1-0269", "呢", "It asks the same question of someone or something else ('and you?', 'what about ...?'), or asks where something is (我的书呢?: where is my book?)."],
+    ["L1-0269", "呢", "It asks the same question of someone or something else (‘and you?’, ‘what about ...?’), or asks where something is (我的书呢?: where is my book?)."],
 ]
 examples = [
     ["我们走[吧]！", "Wǒmen zǒu [ba]!", "Let's go!"],
@@ -327,7 +327,7 @@ examples = [
 id = "ask"
 shared = "to ask"
 words = [
-    ["L1-0296", "请", "To ask someone to do something, or to invite them. It is 'please' as well, and to treat someone to a meal."],
+    ["L1-0296", "请", "To ask someone to do something, or to invite them. It is ‘please’ as well, and to treat someone to a meal."],
     ["L1-0379", "问", "It asks a question, or asks about something."],
 ]
 examples = [
@@ -360,7 +360,7 @@ id = "year-age"
 shared = "year"
 words = [
     ["L1-0273", "年", "A year of time, or a number of years (三年: three years)."],
-    ["L1-0353", "岁", "Years old: a person's age (他五岁: he is five)."],
+    ["L1-0353", "岁", "Years old: a person’s age (他五岁: he is five)."],
 ]
 examples = [
     ["我学了两[年]中文。", "Wǒ xué le liǎng [nián] Zhōngwén.", "I studied Chinese for two years."],
@@ -407,8 +407,8 @@ examples = [
 id = "you"
 shared = "you"
 words = [
-    ["L1-0271", "你", "'You' to friends, family, children and people of your own age."],
-    ["L1-0274", "您", "'You' politely: to older people, teachers, customers, and strangers to whom you wish to show respect."],
+    ["L1-0271", "你", "‘You’ to friends, family, children and people of your own age."],
+    ["L1-0274", "您", "‘You’ politely: to older people, teachers, customers, and strangers to whom you wish to show respect."],
 ]
 examples = [
     ["小朋友，[你]几岁了？", "Xiǎopéngyǒu, [nǐ] jǐ suì le?", "How old are you, little one?"],
@@ -423,7 +423,7 @@ examples = [
 id = "give"
 shared = "to give"
 words = [
-    ["L1-0121", "给", "To give, or to hand over. It is 'to' or 'for' someone as well (给他打电话: to telephone him)."],
+    ["L1-0121", "给", "To give, or to hand over. It is ‘to’ or ‘for’ someone as well (给他打电话: to telephone him)."],
     ["L1-0352", "送", "Giving as a present; also delivering, and seeing someone off or taking them somewhere (送你去机场: to take you to the airport)."],
 ]
 examples = [
@@ -437,9 +437,9 @@ examples = [
 
 [[group]]
 id = "clock-hour"
-shared = "hour, o'clock"
+shared = "hour, o’clock"
 words = [
-    ["L1-0076", "点", "O'clock: a time on the clock (三点: three o'clock)."],
+    ["L1-0076", "点", "O’clock: a time on the clock (三点: three o’clock)."],
     ["L1-0405", "小时", "An hour: a length of time (三个小时: three hours)."],
 ]
 examples = [
@@ -471,8 +471,8 @@ examples = [
 id = "how-many"
 shared = "how many"
 words = [
-    ["L1-0165", "几", "It asks 'how many' when the answer is expected to be small, under ten or so, and it needs a measure word (几个, 几点, 几岁)."],
-    ["L1-0095", "多少", "It asks 'how many' or 'how much' for any number, often without a measure word, and it asks prices (多少钱?: how much is it?)."],
+    ["L1-0165", "几", "It asks ‘how many’ when the answer is expected to be small, under ten or so, and it needs a measure word (几个, 几点, 几岁)."],
+    ["L1-0095", "多少", "It asks ‘how many’ or ‘how much’ for any number, often without a measure word, and it asks prices (多少钱?: how much is it?)."],
 ]
 examples = [
     ["现在[几]点？", "Xiànzài [jǐ] diǎn?", "What time is it?"],
@@ -487,7 +487,7 @@ examples = [
 id = "two"
 shared = "two"
 words = [
-    ["L1-0215", "两", "Two of something, before a measure word (两个人: two people), and in 两点 (two o'clock)."],
+    ["L1-0215", "两", "Two of something, before a measure word (两个人: two people), and in 两点 (two o’clock)."],
     ["L1-0098", "二", "The number two: for counting, in numbers made with it (十二: twelve; 二十: twenty), in dates, and in telephone and room numbers."],
 ]
 examples = [
@@ -520,7 +520,7 @@ examples = [
 id = "dont"
 shared = "no need, do not"
 words = [
-    ["L1-0025", "别", "It tells someone not to do something: 'do not' (别走: do not go)."],
+    ["L1-0025", "别", "It tells someone not to do something: ‘do not’ (别走: do not go)."],
     ["L1-0033", "不用", "It says there is no need: something need not be done (不用谢: no need to thank me)."],
 ]
 examples = [
@@ -635,8 +635,8 @@ examples = [
 id = "again"
 shared = "again"
 words = [
-    ["L1-0453", "再", "'Again' of something that has not happened yet: a repeat still to come (明天再来: come again tomorrow)."],
-    ["L2-0688", "又", "'Again' of something that has already happened (他又来了: he has come again)."],
+    ["L1-0453", "再", "‘Again’ of something that has not happened yet: a repeat still to come (明天再来: come again tomorrow)."],
+    ["L2-0688", "又", "‘Again’ of something that has already happened (他又来了: he has come again)."],
 ]
 examples = [
     ["请[再]说一遍。", "Qǐng [zài] shuō yī biàn.", "Please say it again."],
@@ -667,8 +667,8 @@ examples = [
 id = "from"
 shared = "from"
 words = [
-    ["L1-0054", "从", "'From': the place or time at which something starts (从北京来: to come from Beijing)."],
-    ["L2-0344", "离", "'From' of distance: how far one place or time is from another (离这儿很远: a long way from here)."],
+    ["L1-0054", "从", "‘From’: the place or time at which something starts (从北京来: to come from Beijing)."],
+    ["L2-0344", "离", "‘From’ of distance: how far one place or time is from another (离这儿很远: a long way from here)."],
 ]
 examples = [
     ["我[从]中国来。", "Wǒ [cóng] Zhōngguó lái.", "I come from China."],
@@ -684,7 +684,7 @@ id = "how"
 shared = "how"
 words = [
     ["L1-0460", "怎么", "It asks how to do something (怎么走?: how do I get there?), and why, in surprise (你怎么不吃?: why are you not eating?)."],
-    ["L2-0710", "怎么样", "What something is like, or how it is going (你怎么样?: how are you?), or a suggestion ('how about ...?')."],
+    ["L2-0710", "怎么样", "What something is like, or how it is going (你怎么样?: how are you?), or a suggestion (‘how about ...?’)."],
 ]
 examples = [
     ["这个字[怎么]读？", "Zhège zì [zěnme] dú?", "How do you read this character?"],
@@ -699,8 +699,8 @@ examples = [
 id = "a-bit"
 shared = "a bit"
 words = [
-    ["L1-0437", "一点儿", "'A bit' or 'a little' after an adjective, when comparing, or when asking for more or less (慢一点儿: a bit slower), and before a noun (喝一点儿水: drink a little water)."],
-    ["L2-0686", "有点儿", "'A bit' or 'rather' before an adjective, usually of something unwelcome (有点儿冷: a bit cold)."],
+    ["L1-0437", "一点儿", "‘A bit’ or ‘a little’ after an adjective, when comparing, or when asking for more or less (慢一点儿: a bit slower), and before a noun (喝一点儿水: drink a little water)."],
+    ["L2-0686", "有点儿", "‘A bit’ or ‘rather’ before an adjective, usually of something unwelcome (有点儿冷: a bit cold)."],
 ]
 examples = [
     ["我会说[一点儿]中文。", "Wǒ huì shuō [yīdiǎnr] Zhōngwén.", "I speak a little Chinese."],
@@ -734,8 +734,8 @@ examples = [
 id = "that-so"
 shared = "that, then"
 words = [
-    ["L1-0254", "那", "It points to something away from you: 'that' or 'those' (那本书: that book). At the start of a sentence it can also mean 'then', or 'in that case' (那我们走吧: then let us go)."],
-    ["L2-0389", "那么", "It says how much: 'so' or 'that' (那么高: that tall; 那么多: so many). At the start of a sentence it means 'then', or 'in that case', as 那 can. It does not point to a thing: 'that book' is 那本书."],
+    ["L1-0254", "那", "It points to something away from you: ‘that’ or ‘those’ (那本书: that book). At the start of a sentence it can also mean ‘then’, or ‘in that case’ (那我们走吧: then let us go)."],
+    ["L2-0389", "那么", "It says how much: ‘so’ or ‘that’ (那么高: that tall; 那么多: so many). At the start of a sentence it means ‘then’, or ‘in that case’, as 那 can. It does not point to a thing: ‘that book’ is 那本书."],
 ]
 examples = [
     ["[那]是我的书。", "[Nà] shì wǒ de shū.", "That's my book."],
@@ -750,8 +750,8 @@ examples = [
 id = "still-or"
 shared = "still"
 words = [
-    ["L1-0132", "还", "'Still' (他还在睡觉: he is still asleep), 'as well' (我还要一杯: I should like another cup), and 'even' in comparisons (他比我还高: he is even taller than I am)."],
-    ["L1-0133", "还是", "It means 'or' in a question that offers a choice (茶还是咖啡? tea or coffee?) and 'had better' (我们还是走吧: we had better go). It is 'still' as well, when something stays as it was in spite of what happened (他还是没来: he still did not come)."],
+    ["L1-0132", "还", "‘Still’ (他还在睡觉: he is still asleep), ‘as well’ (我还要一杯: I should like another cup), and ‘even’ in comparisons (他比我还高: he is even taller than I am)."],
+    ["L1-0133", "还是", "It means ‘or’ in a question that offers a choice (茶还是咖啡? tea or coffee?) and ‘had better’ (我们还是走吧: we had better go). It is ‘still’ as well, when something stays as it was in spite of what happened (他还是没来: he still did not come)."],
 ]
 examples = [
     ["你喝茶[还是]咖啡？", "Nǐ hē chá [háishi] kāfēi?", "Would you like tea or coffee?"],
@@ -766,7 +766,7 @@ id = "pass-over"
 shared = "to pass, to go over"
 words = [
     ["L1-0131", "过", "To cross or to go past (过马路: to cross the road), to spend time (周末过得怎么样？ how was your weekend?), and to celebrate a holiday (过春节: to celebrate the Spring Festival)."],
-    ["L2-0209", "过去", "The past, or 'in the past' (我过去是老师: I used to be a teacher). As a verb, to go over, away from the speaker (你过去看看: go over and have a look)."],
+    ["L2-0209", "过去", "The past, or ‘in the past’ (我过去是老师: I used to be a teacher). As a verb, to go over, away from the speaker (你过去看看: go over and have a look)."],
     ["L2-0207", "过来", "To come over, towards the speaker (你过来一下: come over here a moment). After a verb and 不 it says that one cannot cope (忙不过来: to have more to do than one can manage)."],
 ]
 examples = [
@@ -782,8 +782,8 @@ examples = [
 id = "not-dont"
 shared = "not, telling someone not to"
 words = [
-    ["L1-0034", "不", "It says 'not' before a verb or an adjective (我不去: I am not going; 不好: not good)."],
-    ["L2-0035", "不要", "It tells someone not to do something: 'do not' (不要走！ Do not go!), as 别 does. 不 alone does not give orders."],
+    ["L1-0034", "不", "It says ‘not’ before a verb or an adjective (我不去: I am not going; 不好: not good)."],
+    ["L2-0035", "不要", "It tells someone not to do something: ‘do not’ (不要走！ Do not go!), as 别 does. 不 alone does not give orders."],
 ]
 examples = [
     ["他[不]是老师。", "Tā [bù] shì lǎoshī.", "He isn't a teacher."],
@@ -815,7 +815,7 @@ id = "people"
 shared = "people"
 words = [
     ["L1-0305", "人", "A person, or people; it is the word to use with numbers and with 很多: 三个人 (three people), 很多人 (a great many people)."],
-    ["L2-0463", "人们", "People in general, as a group (人们都喜欢他: everybody likes him). It is not used with numbers or with 很多: 'a great many people' is 很多人, never 很多人们."],
+    ["L2-0463", "人们", "People in general, as a group (人们都喜欢他: everybody likes him). It is not used with numbers or with 很多: ‘a great many people’ is 很多人, never 很多人们."],
 ]
 examples = []
 
@@ -823,7 +823,7 @@ examples = []
 id = "have-still"
 shared = "there is, there is still"
 words = [
-    ["L1-0441", "有", "To have (我有一个哥哥: I have an older brother), and 'there is' (桌子上有一本书: there is a book on the table)."],
-    ["L1-0134", "还有", "还 followed by 有: there is still some, or there is more (还有吗？ is there any more?). Between two things it means 'and also' (我买了苹果，还有香蕉: I bought apples, and bananas too)."],
+    ["L1-0441", "有", "To have (我有一个哥哥: I have an older brother), and ‘there is’ (桌子上有一本书: there is a book on the table)."],
+    ["L1-0134", "还有", "还 followed by 有: there is still some, or there is more (还有吗？ is there any more?). Between two things it means ‘and also’ (我买了苹果，还有香蕉: I bought apples, and bananas too)."],
 ]
 examples = []

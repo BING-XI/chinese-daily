@@ -6,7 +6,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -14,6 +14,7 @@ from chinese_daily.drawing import DrawingPad, svg_path  # noqa: E402
 from chinese_daily.paths import CONTENT_DB  # noqa: E402
 from chinese_daily.store import Store  # noqa: E402
 from chinese_daily.strokes import _resample  # noqa: E402
+from chinese_daily.theme import rich  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
@@ -51,6 +52,17 @@ def draw(pad, box, median):
     for p in pts[1:]:
         QTest.mouseMove(pad, p)
     QTest.mouseRelease(pad, Qt.LeftButton, Qt.NoModifier, pts[-1])
+
+
+def test_bold_is_drawn_at_the_weight_of_the_headings(app):
+    """Until 5 December 2026 bold words were drawn at 700, which Qt draws heavier than 800."""
+    from chinese_daily import theme as t
+
+    lab = t.label("<b>Keep going</b> (K)")
+    assert "<b>" not in lab.text() and t.STRONG + "Keep going</span>" in lab.text()
+    lab.setText("a <b>b</b>")
+    assert lab.text() == f"a {t.STRONG}b</span>"
+    assert t.rich("<b>x</b> and <b>y</b>") == f"{t.STRONG}x</span> and {t.STRONG}y</span>"
 
 
 def test_writing_a_word_stroke_by_stroke(pad, store):
@@ -253,6 +265,57 @@ def test_the_same_meaning_in_two_boxes_counts_once(app, tmp_path, monkeypatch):
     assert r.score == 1 and page_text(win).count("(accepted)") == 1
 
 
+def test_a_meaning_added_is_taken_from_then_on_and_listed_in_its_own_colour(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    from chinese_daily.theme import ADDED
+
+    shi = "L1-0335"  # 事: matter; thing; item; work
+    store, win = lesson(app, tmp_path, monkeypatch, [shi], write=False)
+    pinyin, (meaning,) = win.inputs[0]
+    pinyin.setText("shi4")
+    meaning.setText("business")
+    win._check()
+    r, = win.results
+    assert r.boxes[0].mark == 0
+    QApplication.processEvents()
+    shown = [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
+    assert shown[:2] == ["Accept my meaning  ·  A", "Add my meaning  ·  ⇧A"]
+    win.add_meaning()  # Shift+A
+    r, = win.results
+    assert r.score == 1 and r.boxes[0].accepted and store.word(shi).added == ["business"]
+    assert "(added)" in page_text(win)
+    listed = [lab for lab in win.scroll.widget().findChildren(type(win.title)) if lab.text() == "business"]
+    assert listed and ADDED in listed[0].styleSheet()  # under the dictionary's meanings, in its own colour
+    assert "business" in store.word(shi).answers() and store.word(shi).meanings == ["matter", "thing", "item", "work"]
+    win._next()
+
+    store, win = lesson(app, tmp_path / "later", monkeypatch, [shi], write=False)
+    store.add_meaning(shi, "business")
+    win.render()  # the test again, with the word as it now is
+    pinyin, (meaning,) = win.inputs[0]
+    pinyin.setText("shi4")
+    meaning.setText("business")
+    win._check()
+    assert win.results[0].boxes[0].mark == 1
+
+
+def test_a_right_meaning_given_twice_can_be_accepted_but_not_added(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
+    pinyin, (meaning, another) = win.inputs[0]
+    pinyin.setText("kan4")
+    meaning.setText("look")
+    another.setText("see")
+    win._check()
+    QApplication.processEvents()
+    shown = [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
+    assert "Accept my meaning  ·  A" in shown and not any(t.startswith("Add my meaning") for t in shown)
+    win.add_meaning()
+    assert store.word(KAN).added == []
+
+
 def test_accepting_a_meaning_leaves_an_empty_box_wrong(app, tmp_path, monkeypatch):
     store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
     pinyin, (meaning, another) = win.inputs[0]
@@ -300,7 +363,7 @@ def test_a_groups_word_has_its_meaning_boxes_under_each_other(app, tmp_path, mon
         assert rect[pinyin].top() == rect[meaning].top() and rect[pinyin].height() == rect[meaning].height()
         assert rect[another].left() == rect[meaning].left() and rect[another].top() > rect[meaning].bottom()
         assert rect[pinyin2].top() > rect[another].bottom() and rect[meaning2].left() == rect[meaning].left()
-        assert rect[pinyin].width() == rect[meaning].width() == rect[another].width()
+        assert rect[pinyin].width() == rect[meaning].width() == rect[another].width()  # the pinyin boxes as one
 
 
 def test_a_wrong_pinyin_shows_only_the_right_word(app, tmp_path, monkeypatch):
@@ -312,7 +375,7 @@ def test_a_wrong_pinyin_shows_only_the_right_word(app, tmp_path, monkeypatch):
     win._check()
     text = " ".join(w.text() for w in win.scroll.widget().findChildren(type(win.title)))
     assert "我" not in text and "YOUR ANSWER" not in text.upper()
-    assert "Score" in text and "<b>15%</b>" in text  # the meaning right, the pinyin all wrong: 1 - 0.85
+    assert "Score" in text and rich("<b>✗&nbsp;15%</b>") in text  # the meaning right, the pinyin all wrong: 1 - 0.85
 
 
 def test_a_word_not_yet_passed_gets_reading_tests_only(app, tmp_path, monkeypatch):
@@ -412,7 +475,7 @@ def test_a_character_left_unwritten_is_outlined_before_the_test_is_checked(app, 
     assert win.results is not None and 0 < win.results[0].score < 1
 
 
-def test_a_syllable_typed_without_a_tone_number_is_outlined_before_the_test_is_checked(app, tmp_path, monkeypatch):
+def test_a_syllable_typed_without_a_tone_number_has_its_tone_box_outlined_before_the_test_is_checked(app, tmp_path, monkeypatch):
     from PySide6.QtTest import QTest
 
     from chinese_daily.window import CHECK_ANYWAY
@@ -427,9 +490,10 @@ def test_a_syllable_typed_without_a_tone_number_is_outlined_before_the_test_is_c
     meaning.setFocus()
     win._enter()
     assert win.results is None and pinyin.property("unfinished") and check_button(win).text() == CHECK_ANYWAY
-    assert win.focusWidget() is pinyin and pinyin.cursorPosition() == len("wo3men")
-    QTest.keyClicks(pinyin, "5")  # an edit takes the mark off
-    assert not pinyin.property("unfinished")
+    assert win.focusWidget() is pinyin.tones[1] and pinyin.tones[1].property("unfinished")  # men's tone box
+    assert not pinyin.tones[0].property("unfinished")
+    QTest.keyClicks(pinyin.tones[1], "5")  # an edit takes the mark off
+    assert not pinyin.property("unfinished") and pinyin.text() == "wo3 men5"
     win._enter()
     assert win.results[0].score == 1
     win._next()
@@ -769,6 +833,8 @@ def test_folds_on_a_result_open_where_they_cost_no_height(app, tmp_path, monkeyp
 
     monkeypatch.setattr(session_module.random, "randint", lambda a, b: b)
     store, win = lesson(app, tmp_path, monkeypatch, ["L2-0209", "L1-0399", "L1-0131", "L1-0302"], write=False)
+    if win.session.current().kind == "intro":  # 过 guo, begun before a page that reads 过 (_bring_other_readings)
+        win._enter()
     for pinyin, (meaning,) in win.inputs:  # 过去 现在 过 去, two a page
         pinyin.setText("guo4qu4")
         meaning.setText("here")
@@ -936,7 +1002,7 @@ def test_the_result_gives_each_character_of_a_word_its_own_score(app, tmp_path, 
     (first, a), (second, b) = r.drawing.chars
     assert (first, second) == ("他", "们") and a > 0.9 and b == 0
     text = " ".join(w.text() for w in win.scroll.widget().findChildren(type(win.title)))
-    assert "Characters" in text and "他" in text and "们" in text and ">0%<" in text
+    assert "Characters" in text and "他" in text and "们" in text and "✗&nbsp;0%<" in text
     win._next()
     assert store.character_scores("们") == [(win.session.day, tamen, 0.0)]
     assert store.character_scores("他")[0][2] == pytest.approx(a, abs=1e-3)
@@ -1013,7 +1079,8 @@ def test_skipping_a_word_in_a_group_checks_the_test_once_the_rest_is_written(app
     assert [r.score for r in win.results] == pytest.approx([1, 0, 1], abs=1e-3)  # the last stroke checked it
     assert win.results[1].drawing.skipped and win.pad.mode == "answer"
     shown = " ".join(w.text() for w in win.scroll.widget().findChildren(type(win.title)))
-    assert shown.count("<b>99%</b>") == 2 and "<b>0%</b>" in shown and "skipped</span>" in shown
+    assert shown.count(rich("<b>✓&nbsp;99%</b>")) == 2 and rich("<b>✗&nbsp;0%</b>") in shown
+    assert "skipped</span>" in shown
 
 
 def test_given_strokes_are_drawn_for_you_and_left_out_of_the_score(pad, store):
@@ -1193,7 +1260,7 @@ def pen_display_pad(store, words, label="<span style='font-size:22pt'>nǐ hǎo</
 def test_four_words_have_their_labels_on_one_line_above_them(app, store):
     pad = pen_display_pad(store, [2, 2, 2, 2])
     layout = pad._layout()
-    assert not layout.beside and layout.size > 270  # labels stacked on three lines left 239
+    assert not layout.beside and layout.size > 240  # in one row: 137 (281 before the switches above the boxes)
     assert all(layout.labels[w].bottom() <= pad._box_rects()[2 * w].top() for w in range(4))
 
 
@@ -1201,7 +1268,7 @@ def test_two_words_go_one_a_row_with_their_labels_beside_them(app, store):
     pad = pen_display_pad(store, [2, 2])
     layout = pad._layout()
     boxes = pad._box_rects()
-    assert layout.beside and layout.size > 350  # in one row with labels above: 289
+    assert layout.beside and layout.size > 320  # in one row with labels above: 315
     assert boxes[2].top() > boxes[0].bottom()  # a row each
     assert all(layout.labels[w].right() < boxes[2 * w].left() for w in range(2))
     assert all(s.right() < boxes[2 * w].left() and s.bottom() <= boxes[2 * w].bottom() + 0.5
@@ -1211,18 +1278,18 @@ def test_two_words_go_one_a_row_with_their_labels_beside_them(app, store):
 def test_three_short_words_go_in_one_row_on_a_wide_pad_and_in_two_on_a_square_one(app, store):
     pad = pen_display_pad(store, [1, 1, 1])
     layout = pad._layout()
-    assert layout.size > 400 and len({r.top() for r in layout.boxes}) == 1  # in two rows: 280
+    assert layout.size > 400 and len({r.top() for r in layout.boxes}) == 1  # in two rows: 243
     pad.resize(800, 800)
     layout = pad._layout()
     tops = [r.top() for r in layout.boxes]
-    assert layout.size > 270 and tops[0] == tops[1] < tops[2]  # in one row: 216
+    assert layout.size > 240 and tops[0] == tops[1] < tops[2]  # in one row: 201
 
 
 def test_five_characters_go_in_two_rows(app, store):
     pad = pen_display_pad(store, [1, 2, 2])
     layout = pad._layout()
     tops = [r.top() for r in layout.boxes]
-    assert layout.size > 270 and tops[0] == tops[1] == tops[2] < tops[3] == tops[4]  # in one row: 244
+    assert layout.size > 240 and tops[0] == tops[1] == tops[2] < tops[3] == tops[4]  # in one row: 239
 
 
 def test_two_short_words_stay_side_by_side(app, store):
@@ -1266,6 +1333,53 @@ def test_a_word_drawn_whole_is_judged_only_when_done(pad, store):
     assert pad._buttons() == [] and not pad._open(0)
 
 
+def test_a_copy_of_two_characters_keeps_each_pair_together(pad, store):
+    """Until 5 December 2026 你, an empty box, 们 and an empty box stood evenly spaced."""
+    from chinese_daily.drawing import GAP, WORD_GAP
+
+    ni, men = store.strokes("你"), store.strokes("们")
+    pad.start([ni, ni, men, men], [4], [set(range(len(ni.medians))), set(), set(range(len(men.medians))), set()],
+              labels=["nǐmen"], copy=True)
+    rects = pad._box_rects()
+    gaps = [round(b.left() - a.right()) for a, b in zip(rects, rects[1:])]
+    assert gaps == [GAP, WORD_GAP, GAP]
+    assert rects[0].left() >= 0 and rects[-1].right() <= pad.width()
+
+
+def test_a_label_too_long_shows_its_first_meaning_clear_of_the_skip_before(pad, store):
+    """At 1422×800 the labels of three words were shrunk to fit, and each began 16 px after the word
+    before's Skip button, so that "Skip yòng" read as one, until 5 December 2026."""
+    full = "<span style='font-size:22pt'>yòng</span>&nbsp;&nbsp;&nbsp;<span style='font-size:15pt'>" \
+           "to use; to make use of; to employ; with; using</span>"
+    short = "<span style='font-size:22pt'>yòng</span>&nbsp;&nbsp;&nbsp;<span style='font-size:15pt'>to use</span>"
+    pad.start([store.strokes(c) for c in "出用多"], [1, 1, 1], labels=[full] * 3, short_labels=[short] * 3)
+    layout = pad._layout()
+    doc, place, scale = pad._fitting(pad._label_rects(1, layout), full, short)
+    assert doc.toPlainText().endswith("to use") and scale == 1.0  # not shrunk
+    assert place.left() - layout.skips[0].right() >= 40  # clear of the word before's Skip
+    pad.start([store.strokes("用")], labels=[full], short_labels=[short])  # one word: room for the whole label
+    doc, _place, scale = pad._fitting(pad._label_rects(0, pad._layout()), full, short)
+    assert doc.toPlainText().endswith("using") and scale == 1.0
+
+
+def test_undo_stands_at_the_start_of_the_label_line_well_apart_from_done(pad, store):
+    """Done judges and cannot be taken back; until 5 December 2026 Undo stood 8 px left of it."""
+    from chinese_daily.drawing import UNDO_GAP
+
+    cases = [("你", [1], [True], ["nǐ"]),  # one character
+             ("你好", [1, 1], [False, True], ["nǐ", "hǎo"]),  # the second of two words
+             ("是是", [2], [False, True], ["shì"])]  # a copy's two boxes
+    for chars, words, whole, labels in cases:
+        pad.start([store.strokes(c) for c in chars], words, whole=whole, labels=labels, copy=chars == "是是")
+        layout = pad._layout()
+        buttons = {name: (rect, word) for name, rect, word in pad._buttons() if name in ("Done", "Undo")}
+        (done, word), (undo, _) = buttons["Done"], buttons["Undo"]
+        assert done.left() - undo.right() >= UNDO_GAP and undo.top() == done.top()
+        assert undo.left() == layout.boxes[pad._word_boxes(word)[0]].left()  # over the word's first box
+        others = [rect for name, rect, w in pad._buttons() if w != word]  # the word before's Skip
+        assert all(undo.left() - rect.right() >= UNDO_GAP for rect in others if rect.right() <= undo.left())
+
+
 def test_strokes_drawn_whole_that_are_wrong_or_extra_count_against_it(pad, store):
     char = store.strokes("好")
     pad.start([char], whole=[True])
@@ -1290,15 +1404,33 @@ def test_a_word_drawn_whole_starts_with_no_strokes_given(pad, store):
     assert [(name, word) for name, _rect, word in pad._buttons()] == [("Done", 0), ("Undo", 0), ("Skip", 1)]
 
 
-def test_a_word_written_well_is_drawn_whole_in_a_lesson(app, tmp_path, monkeypatch):
+def reliably(store, chars: str, days: int = 2) -> None:
+    """Record each character as written in full with no stroke shown on `days` earlier days."""
+    from datetime import timedelta
+
+    for ch in chars:
+        for k in range(1, days + 1):
+            store.record_written(ch, store.study_day() - timedelta(days=k))
+
+
+def test_a_word_whose_characters_are_written_reliably_is_drawn_whole_in_a_lesson(app, tmp_path, monkeypatch):
     from datetime import timedelta
 
     store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我, due for writing, its writing new
     assert win.direction == "write" and win.pad.whole == set()
-    store, win = lesson(app, tmp_path / "well", monkeypatch, [])
+    store, win = lesson(app, tmp_path / "once", monkeypatch, [])
     day = store.study_day()
-    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5)  # read well, due
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5)  # read and written well, due
     store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5, direction="write")
+    reliably(store, "我", days=1)  # written with no stroke shown on one day only
+    win.session = None
+    win.prepare()
+    win.start()
+    assert win.direction == "write" and win.pad.whole == set()
+    store, win = lesson(app, tmp_path / "twice", monkeypatch, [])
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1)  # however lately it was learned
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1, direction="write")
+    reliably(store, "我")
     win.session = None
     win.prepare()
     win.start()
@@ -1307,6 +1439,119 @@ def test_a_word_written_well_is_drawn_whole_in_a_lesson(app, tmp_path, monkeypat
         draw(win.pad, 0, median)
     win._backspace()  # takes the last stroke back
     assert len(win.pad.boxes[0].inked) == len(store.strokes("我").medians) - 1
+
+
+def test_ctrl_z_takes_back_a_stroke_drawn_whole_and_not_what_was_typed(app, tmp_path, monkeypatch, capfd):
+    """Ctrl+Z (a G-key on the user's keyboard sends it) is Undo on the pad, and Ctrl+Shift+Z (another
+    G-key) puts the stroke back, from the lesson window with a box for typing in focus, and from the
+    pad. Outside a writing test they undo and redo typing."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    shown_by(monkeypatch, "meaning")  # so the pinyin is typed
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我
+    win.pad.start([store.strokes("我")], whole=[True])
+    for median in store.strokes("我").medians:
+        draw(win.pad, 0, median)
+    pinyin, _meanings = win.inputs[0]
+    win.activateWindow()
+    app.processEvents()
+    pinyin.setFocus()
+    QTest.keyClicks(win.focusWidget(), "wo3")
+    inked = len(win.pad.boxes[0].inked)
+    QTest.keyClick(win.focusWidget(), Qt.Key_Z, Qt.ControlModifier)
+    assert len(win.pad.boxes[0].inked) == inked - 1 and pinyin.text() == "wo3"
+    QTest.keyClick(win.pad, Qt.Key_Z, Qt.ControlModifier)  # the pen display took the focus
+    assert len(win.pad.boxes[0].inked) == inked - 2 and pinyin.text() == "wo3"
+    last = store.strokes("我").medians[-1]
+    QTest.keyClick(win.focusWidget(), Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier)
+    assert len(win.pad.boxes[0].inked) == inked - 1 and pinyin.text() == "wo3"
+    QTest.keyClick(win.pad, Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier)
+    assert len(win.pad.boxes[0].inked) == inked and win.pad.inked_order == [0] * inked
+    assert not win.pad.redo()  # nothing more to put back
+    win.pad.undo()
+    draw(win.pad, 0, last)  # a stroke drawn: the one taken back can't be put back
+    assert not win.pad.redo() and len(win.pad.boxes[0].inked) == inked
+
+    store, win = lesson(app, tmp_path / "read", monkeypatch, ["L1-0380"], write=False)
+    pinyin, (meaning,) = win.inputs[0]
+    win.activateWindow()
+    app.processEvents()
+    meaning.setFocus()
+    QTest.keyClicks(meaning, "me")
+    QTest.keyClick(meaning, Qt.Key_Z, Qt.ControlModifier)
+    assert meaning.text() == ""
+    QTest.keyClick(meaning, Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier)
+    assert meaning.text() == "me"
+    pinyin.tones[0].setText("3")
+    pinyin.tones[0].setFocus()
+    QTest.keyClick(pinyin.tones[0], Qt.Key_Z, Qt.ControlModifier)  # nothing to undo: the box does not take it
+    assert "keyPressEvent" not in capfd.readouterr().err  # it went on up, not back to the box over and over
+
+
+def test_each_character_written_reliably_is_drawn_whole_whatever_the_others_in_its_word(app, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    shown_by(monkeypatch, "both")
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0381", day - timedelta(days=12), half_life=3, days=5)  # 我们, read well and due
+    store.learn("L1-0381", day - timedelta(days=12), half_life=3, days=5, direction="write")
+    reliably(store, "我")  # and not 们
+    win.session = None
+    win.prepare()
+    win.start()
+    assert win.direction == "write" and win.pad.whole == {0}  # 我 drawn whole
+    wo, men = win.pad.boxes
+    assert wo.whole and not wo.given and not men.whole
+    win.pad.reader = FakeReader()
+    for median in store.strokes("我").medians[:3]:  # three of 我's seven strokes, unchecked
+        draw(win.pad, 0, median)
+    assert len(wo.inked) == 3 and not wo.drawn
+    assert [name for name, _rect, _word in win.pad._buttons()] == ["Done", "Undo"]
+    win.pad.finish_word(0)  # judges 我; 们 is still to write
+    assert wo.judged and win.pad._buttons() == [] and not win.pad.done
+    for k, median in enumerate(store.strokes("们").medians):  # checked stroke by stroke
+        if k not in men.given:
+            draw(win.pad, 1, median)
+    assert men.complete and win.pad.done
+    win._check_by_hand()
+    [r] = win.results
+    assert r.drawing.whole == ("我",) and [ch for ch, _ in r.drawing.char_scores] == ["我", "们"]
+    win._next()
+    assert not win._drawn_whole("我")  # 我 not written right: stroke by stroke again
+    assert store.db.execute("SELECT ch FROM whole_misses").fetchall() == [("我",)]
+
+
+def test_a_character_drawn_whole_and_not_written_right_is_written_stroke_by_stroke_again(app, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    shown_by(monkeypatch, "both")
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5)  # 我, read well and due
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5, direction="write")
+    reliably(store, "我")
+    win.session = None
+    win.prepare()
+    win.start()
+    assert win.direction == "write" and win.pad.whole == {0}
+    win.pad.reader = FakeReader()
+    for median in store.strokes("我").medians[:3]:  # three of its seven strokes
+        draw(win.pad, 0, median)
+    win.pad.finish_word(0)
+    win._check_by_hand()
+    [r] = win.results
+    assert r.drawing.whole and r.score < 0.75
+    assert store.written_reliably("我", 2)  # nothing is on record until the result is left
+    win._next()
+    assert not store.written_reliably("我", 2) and not win._drawn_whole("我")
+    store.record_written("我", day)  # written with no stroke shown later the same day: not yet
+    assert not win._drawn_whole("我")
+    store.record_written("我", day + timedelta(days=1))  # and on a later day
+    assert win._drawn_whole("我")
+    store.record_whole_miss("我", day + timedelta(days=1))  # a later miss holds it back again
+    assert not win._drawn_whole("我")
 
 
 class FakeReader:
@@ -1375,6 +1620,7 @@ def test_a_word_drawn_whole_that_reads_as_another_can_be_accepted_in_a_lesson(ap
     day = store.study_day()
     store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5)  # 我, read well and due
     store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5, direction="write")
+    reliably(store, "我")
     win.session = None
     win.prepare()
     win.start()
@@ -1395,3 +1641,345 @@ def test_a_word_drawn_whole_that_reads_as_another_can_be_accepted_in_a_lesson(ap
     assert r.accepted and r.drawing.accepted and r.score > 0.9 and "(accepted)" in page_text(win)
     win._next()
     assert store.character_scores("我")[0][2] > 0.9  # its own score, no longer held under the mark
+    assert win._drawn_whole("我")  # and it is still drawn whole
+
+
+def test_a_character_drawn_whole_that_reads_as_another_is_written_stroke_by_stroke_again(app, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    shown_by(monkeypatch, "both")
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5)  # 我, read well and due
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5, direction="write")
+    reliably(store, "我")
+    win.session = None
+    win.prepare()
+    win.start()
+    win.pad.reader = FakeReader("找")
+    for median in store.strokes("我").medians:
+        draw(win.pad, 0, median)
+    win.pad.finish_word(0)
+    win._check_by_hand()
+    win._next()  # not accepted
+    assert not win._drawn_whole("我")
+
+
+def test_the_pinyin_is_typed_into_a_box_for_each_syllable_and_its_tone(app, tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0381"], write=False)  # 我们 wǒmen
+    pinyin, (meaning,) = win.inputs[0]
+    assert len(pinyin.syllables) == 2 and len(pinyin.tones) == 2
+    win.activateWindow()
+    app.processEvents()
+    pinyin.setFocus()
+    for key in "wo3men5":  # typed as into one box: each tone number moves on to the next syllable
+        QTest.keyClicks(win.focusWidget(), key)
+    assert [s.text() for s in pinyin.syllables] == ["wo", "men"] and [k.text() for k in pinyin.tones] == ["3", "5"]
+    assert pinyin.text() == "wo3 men5" and win.focusWidget() is pinyin.tones[1]
+    QTest.keyClick(win.focusWidget(), Qt.Key_Backspace)  # takes the 5
+    QTest.keyClick(win.focusWidget(), Qt.Key_Backspace)  # and then the n of men
+    assert pinyin.text() == "wo3 me"
+    pinyin.setText("")
+    pinyin.setFocus()
+    for key in "women5":  # both syllables in the first box: spread when the tone is typed
+        QTest.keyClicks(win.focusWidget(), key)
+    assert [s.text() for s in pinyin.syllables] == ["wo", "men"] and [k.text() for k in pinyin.tones] == ["", "5"]
+    pinyin.setText("gon3men5")  # a misspelt syllable in its own box still counts as a syllable
+    meaning.setText("we")
+    win.shown_at -= 1.0
+    win._check_by_hand()
+    r, = win.results
+    assert r.check.readable and r.check.syllables[1].sound_ok and not r.check.syllables[0].sound_ok
+
+
+
+def test_each_switch_puts_its_own_character_into_freehand_or_autocorrect(pad, store):
+    chars = [store.strokes(c) for c in "你好"]
+    pad.start(chars, words=[2], given=[{0, 1}, set()], whole=[False, True])
+    ni, hao = pad.boxes
+    pad.set_freehand(0, True)
+    assert pad.whole == {0, 1}
+    assert ni.given == set() and not ni.drawn  # not begun: no strokes drawn for it
+    pad.set_freehand(0, False)
+    assert pad.whole == {1}  # 好 stays freehand
+    assert ni.given == {0, 1} and ni.drawn == {0, 1}  # switched back before a stroke: the strokes drawn for it return
+    for median in chars[1].medians[:2]:
+        draw(pad, 1, median)  # kept as drawn
+    assert len(hao.inked) == 2 and not hao.drawn
+    pad.set_freehand(1, False)  # checked as the pen would have had them lift
+    assert pad.whole == set()
+    assert len(hao.drawn) == 2 and not hao.inked and hao.wrong == 0 and pad._buttons() == []
+    for median in chars[1].medians[2:]:
+        draw(pad, 1, median)
+    assert hao.complete
+    pad.set_freehand(1, True)  # finished: no switching
+    assert pad.whole == set()
+    draw(pad, 0, chars[0].medians[2])  # one stroke of 你 checked, besides the two drawn for it
+    pad.set_freehand(0, True)
+    assert ni.whole and len(ni.drawn) == 3 and ni.checked  # the strokes checked stay
+    for median in chars[0].medians[3:]:
+        draw(pad, 0, median)
+    pad.reader = FakeReader("找")
+    done = []
+    pad.finished.connect(lambda: done.append(True))
+    pad.finish_word(0)
+    assert done and ni.complete and ni.reading is None and pad.reader.asked == []  # not drawn whole: not read
+    [r] = pad.results()
+    assert r.whole == ("你",) and r.complete and r.mistakes == 0 and not r.misread and pad._mode_rects() == []
+
+
+def test_a_wrong_stroke_drawn_freehand_counts_when_switched_to_autocorrect(pad, store):
+    char = store.strokes("你")
+    pad.start([char], whole=[True])
+    draw(pad, 0, char.medians[0])
+    draw(pad, 0, [(100, 900), (900, 100)])  # no stroke of 你
+    pad.set_freehand(0, False)
+    box = pad.boxes[0]
+    assert len(box.drawn) == 1 and box.wrong == 1 and not box.wrong_ink and not pad.whole
+
+
+def test_a_box_s_switch_is_tapped_above_it_and_switches_that_box_alone(pad, store):
+    from PySide6.QtTest import QTest
+
+    chars = [store.strokes(c) for c in "上次"]
+    pad.start(chars, whole=[False, False], labels=["shàngcì"])
+    boxes = pad._box_rects()
+    halves = pad._mode_rects()
+    assert [(i, name) for i, name, _r in halves] == [(0, "Autocorrect"), (0, "Freehand"), (1, "Autocorrect"), (1, "Freehand")]
+    for i, _name, rect in halves:  # in the band above its box, clear of the box and the label line
+        assert rect.bottom() < boxes[i].top() and boxes[i].left() <= rect.left() and rect.right() <= boxes[i].right()
+        assert not rect.intersects(pad._layout().labels[0])
+    pad.grab()  # paints them
+    [rect] = [rect for i, name, rect in halves if (i, name) == (1, "Freehand")]
+    QTest.mouseClick(pad, Qt.LeftButton, Qt.NoModifier, rect.center().toPoint())
+    assert pad.whole == {1} and [name for name, _r, _w in pad._buttons()] == ["Done", "Undo"]
+    assert pad._box_rects() == boxes  # nothing moves
+    for median in chars[0].medians:
+        draw(pad, 0, median)  # 上 written stroke by stroke: its switch goes
+    assert [i for i, _name, _r in pad._mode_rects()] == [1, 1]
+
+
+def press_and_draw(pad, points):
+    QTest.mousePress(pad, Qt.LeftButton, Qt.NoModifier, points[0])
+    for p in points[1:]:
+        QTest.mouseMove(pad, p)
+    QTest.mouseRelease(pad, Qt.LeftButton, Qt.NoModifier, points[-1])
+
+
+def test_a_stroke_begun_on_a_switch_or_button_is_a_stroke_and_only_a_tap_acts(pad, store):
+    """Until 5 December 2026 a switch acted as the pen touched it, so that a stroke begun a few
+    pixels above its box turned the character to freehand and was lost, and with it the strokes
+    drawn for it."""
+    pad.start([store.strokes("文")], given=[{0}], labels=["wén"])
+    box = pad.boxes[0]
+    [(_, _, auto), (_, _, free)] = pad._mode_rects()
+    start = free.center().toPoint()
+    press_and_draw(pad, [start + QPoint(0, k * 20) for k in range(30)])  # from Freehand down into the box
+    assert pad.whole == set() and box.given == {0}  # still autocorrect, with its stroke drawn for it
+    assert box.wrong + len(box.drawn - box.given) == 1  # and the stroke went to the box
+    press_and_draw(pad, [start, start + QPoint(5, 3)])  # a tap: the pen moved a little on the switch
+    assert pad.whole == {0}
+    QTest.mouseClick(pad, Qt.LeftButton, Qt.NoModifier, auto.center().toPoint())  # back, before a stroke
+    assert pad.whole == set() and box.given == {0} and 0 in box.drawn  # the stroke drawn for it is there
+
+    pad.start([store.strokes(c) for c in "人大"], [1, 1])
+    skip, rect = pad._skip_rects()[0], pad._box_rects()[0]
+    below = [QPoint(round(rect.center().x()), round(rect.top() + 40 + k * 20)) for k in range(15)]
+    press_and_draw(pad, [skip.center().toPoint(), *below])  # begun on Skip, drawn into a box
+    assert pad.skipped == set() and pad.boxes[0].wrong + len(pad.boxes[0].drawn) == 1
+    QTest.mouseClick(pad, Qt.LeftButton, Qt.NoModifier, skip.center().toPoint())
+    assert pad.skipped == {0}
+
+
+# ---------------------------------------------------------------- copying a character not written right
+def test_a_character_not_written_right_is_copied_after_the_result(app, tmp_path, monkeypatch, stroke_log):
+    import json
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我
+    char = store.strokes("我")
+    assert win.direction == "write"
+    win.shown_at -= 2.0
+    win._check()  # nothing written
+    [r] = win.results
+    assert r.score < 0.5
+    win._next()
+    assert win.direction == "copy" and win.title.text() == "Copy" and win.results is None
+    pad = win.pad
+    assert pad.copy and [b.char.ch for b in pad.boxes] == ["我", "我"] and pad.words == [2]
+    model, box = pad.boxes
+    assert model.complete and not box.drawn and not pad.done  # the printed character, and an empty box beside it
+    assert pad._mode_rects() == []  # no Autocorrect | Freehand switch
+    assert win.copy_button.text() == "Next  ⏎"  # copied stroke by stroke: nothing to judge at the end
+    tries = store.tries("L1-0380", store.study_day(), "write")
+    win._enter()  # within the pause after the page appears: a second press meant for the result
+    assert win.direction == "copy"
+    for median in char.medians:
+        draw(pad, 1, median)
+    assert box.complete and pad.done
+    assert all(json.loads(line).get("copy") for line in stroke_log.read_text().splitlines())
+    assert store.tries("L1-0380", store.study_day(), "write") == tries  # copying is no try
+    assert store.written_days("我") == 0  # and no day on which it was written with no stroke shown
+    win.shown_at -= 2.0
+    win._enter()
+    assert win.direction != "copy" and not pad.copy
+
+
+def test_a_character_drawn_freehand_and_not_written_right_is_copied_freehand(app, tmp_path, monkeypatch, stroke_log):
+    import json
+    from datetime import timedelta
+
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1)  # 我, read and written
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1, direction="write")
+    reliably(store, "我")
+    win.session = None
+    win.prepare()
+    win.start()
+    assert win.direction == "write" and win.pad.whole == {0}
+    win.pad.reader = FakeReader()
+    char = store.strokes("我")
+    draw(win.pad, 0, char.medians[0])  # one stroke of seven
+    win.pad.finish_word(0)
+    win.shown_at -= 2.0
+    win._check()
+    [r] = win.results
+    assert r.drawing.whole == ("我",) and r.score < 0.5
+    win._next()
+    pad = win.pad
+    assert win.direction == "copy" and pad.copy and pad.whole == {1} and pad._mode_rects() == []
+    assert [name for name, _r, _w in pad._buttons()] == ["Done", "Undo"]
+    model, box = pad.boxes
+    assert model.complete and not box.given
+    for median in char.medians:
+        draw(pad, 1, median)
+    assert len(box.inked) == len(char.medians) and not box.drawn  # kept as drawn, not checked as the pen lifts
+    win._backspace()  # takes the last stroke back, as in a test
+    win._redo()  # and Ctrl+Shift+Z puts it back
+    assert len(box.inked) == len(char.medians)
+    assert win.copy_button.text() == "Done  ⏎"  # what Enter does first (until 5 December 2026 it said Next)
+    win.shown_at -= 2.0
+    win._enter()  # judges the copy instead of leaving
+    assert win.direction == "copy" and box.judged and box.complete and box.wrong == 0
+    assert win.copy_button.text() == "Next  ⏎"
+    assert json.loads(stroke_log.read_text().splitlines()[-1]) | {"at": None} == {
+        "at": None, "char": "我", "whole": True, "own": 0.9, "read": [["我", 0.9]], "copy": True}
+    win._enter()
+    assert win.direction != "copy" and not pad.copy
+
+
+def test_a_copy_drawn_freehand_with_nothing_drawn_is_left_at_once(app, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1)
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1, direction="write")
+    reliably(store, "我")
+    win.session = None
+    win.prepare()
+    win.start()
+    win.pad.reader = FakeReader()
+    win.pad.finish_word(0)  # nothing drawn
+    win.shown_at -= 2.0
+    win._check()
+    win._next()
+    assert win.direction == "copy" and win.pad.whole == {1}
+    win.shown_at -= 2.0
+    win._enter()
+    assert win.direction != "copy"
+
+
+def test_done_on_the_pad_turns_the_copy_page_s_button_to_next(app, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1)
+    store.learn("L1-0380", day - timedelta(days=2), half_life=1, days=1, direction="write")
+    reliably(store, "我")
+    win.session = None
+    win.prepare()
+    win.start()
+    win.pad.reader = FakeReader()
+    win.pad.finish_word(0)  # nothing drawn
+    win.shown_at -= 2.0
+    win._check()
+    win._next()
+    pad = win.pad
+    assert win.direction == "copy" and win.copy_button.text() == "Done  ⏎"
+    for median in store.strokes("我").medians[:3]:
+        draw(pad, 1, median)
+    [done] = [rect for name, rect, _w in pad._buttons() if name == "Done"]
+    QTest.mouseClick(pad, Qt.LeftButton, Qt.NoModifier, done.center().toPoint())
+    assert pad.boxes[1].judged and win.direction == "copy" and win.copy_button.text() == "Next  ⏎"
+    win.shown_at -= 2.0
+    win._enter()
+    assert win.direction != "copy"
+
+
+def none_given(monkeypatch):
+    """No strokes drawn for you: which ones are is drawn at random, and the rest, written along
+    their printed lines, were now and then taken for one another (two runs in twelve)."""
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(window_module, "strokes_to_give", lambda char: set())
+
+
+def test_only_the_characters_not_written_right_are_copied(app, tmp_path, monkeypatch):
+    none_given(monkeypatch)
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0381"])  # 我们
+    assert win.direction == "write" and [b.char.ch for b in win.pad.boxes] == ["我", "们"]
+    for k, median in enumerate(store.strokes("我").medians):
+        if k not in win.pad.boxes[0].given:
+            draw(win.pad, 0, median)
+    win.shown_at -= 2.0
+    win._check()  # 们 not written
+    win._next()
+    assert win.direction == "copy" and [b.char.ch for b in win.pad.boxes] == ["们", "们"]
+
+
+def test_a_word_written_right_has_no_copy_page(app, tmp_path, monkeypatch):
+    none_given(monkeypatch)
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我
+    for k, median in enumerate(store.strokes("我").medians):
+        if k not in win.pad.boxes[0].given:
+            draw(win.pad, 0, median)
+    assert win.results is not None and win.results[0].score >= 0.75
+    win._next()
+    assert win.direction != "copy"
+
+
+def test_a_result_shows_the_words_score_as_the_try_leaves_it(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from chinese_daily.window import range_text
+
+    def chip(win):
+        return next(lab.text() for lab in win.scroll.widget().findChildren(QLabel) if lab.text().startswith("reading "))
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"], write=False)  # 我, due for reading
+    before = f"reading {range_text(*store.score_range(store.memory('L1-0380')))}"
+    pinyin, (meaning,) = win.inputs[0]
+    pinyin.setText("wo3")
+    meaning.setText("I")
+    win._check()
+    shown = chip(win)
+    assert shown != before  # not the score from before the try
+    win._next()
+    assert shown == f"reading {range_text(*store.score_range(store.memory('L1-0380')))}"
+
+
+def test_narrow_boxes_have_switches_no_wider_than_themselves(pad, store):
+    chars = [store.strokes(c) for c in "你好我们上次"]
+    pad.start(chars, words=[2, 2, 2], whole=[True, False] * 3)
+    pad.resize(700, 800)
+    boxes = pad._box_rects()
+    for i, _name, rect in pad._mode_rects():
+        assert boxes[i].left() <= rect.left() and rect.right() <= boxes[i].right()
+    pad.grab()  # the words shrunk to fit
+    pad.start(chars[:1], copy=True)
+    assert pad._layout().switches == [QRectF()]

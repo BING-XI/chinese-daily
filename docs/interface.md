@@ -1,7 +1,7 @@
 # The window, keys and settings
 
-How the window is laid out, the buttons that switch kinds of test on and off, the keyboard
-shortcuts, the pinyin guide, and Settings. The lesson itself is in [lesson](lesson.md); the pages
+How the window is laid out, a first run's setup, the guide, the buttons that switch kinds of test
+on and off, the keyboard shortcuts, the pinyin guide, and Settings. The lesson itself is in [lesson](lesson.md); the pages
 each key opens are described with their skill, in [reading](reading.md), [writing](writing.md) and
 [speaking](speaking.md).
 
@@ -10,7 +10,57 @@ each key opens are described with their skill, in [reading](reading.md), [writin
 The window opens maximised the first time it is opened after the app starts. A page with a great
 deal on it falls into as many columns as will fit: the results of a group test (one card for each
 word, three to a row), a word's meanings beside its etymology, the words of a writing test, and the
-word list (two columns). A page with little on it stays a narrow card in the middle.
+word list (two columns). A page with little on it stays a narrow card in the middle, and so does a
+page of reading (a course lesson, a sound's page, a tone change, a tone explainer), whose lines ran
+across the whole of a maximised window until 5 December 2026. A page of cards (a group's results,
+similar words, look-alike characters) draws them on the paper; until 5 December 2026 they stood
+inside a card of the page's own. The bar under the header shows how far the round has gone on the
+pages of a round, and the course's lessons passed on the Course tab; elsewhere it is empty, where
+until 5 December 2026 the word list, the sounds pages and the tone mistakes showed it full and red
+after a round.
+
+Right, nearly right and wrong are told by a mark in ink (✓ ≈ ✗), with the percentage where there is
+one, and not by a colour: red, orange, green and blue are the colours of the four tones, and mean
+nothing else on a page (since 4 December 2026). Until then they also meant wrong, nearly right and
+right, so that an orange dāo in a result read either way. A syllable typed or heard is shown in the
+colour of its own tone, with ≈ after it for a wrong tone and ✗ for a wrong sound; a score's bar is in
+ink, with a notch at the 80% under which a word is due; and a box left unfinished is outlined in ink.
+The main button, the links and the cursor's outline keep the app's own red, and so does the gap
+of a comparison that the number keys fill; a word picked for a gap, or marked in an example or a
+look-alike's words, is bold and underlined in ink (until 5 December it was red too, and 到 dào in red
+read as a first tone).
+
+Bold words are drawn at 600, the weight of the headings and buttons, in labels, the guides and on
+the pad (`theme.rich`): Qt draws Noto Sans at 700 with about a third more ink than its own Bold
+face, and until 5 December 2026 bold words stood out as blotches. A row of words (the characters,
+their pinyin and meaning) stands on one baseline (`theme.on_baseline`); until then the larger
+characters sat 8 to 15 px below the rest.
+
+The unit of study is called a round everywhere (**Today's round**, **Again in this round**, **Words
+in a round**, **Open today's round** in the tray menu); "lesson" is kept for a lesson of the course.
+
+## A first run
+
+With no settings file and no word begun, the window opens on a setup page: **You have**, with a
+button each for a pen display and a microphone, switched on if one is found. **Start** keeps the
+answers as the Characters and Speech settings, opens the guide once, and goes on to the home page.
+"No pen display found" stands beside Characters only while Characters is on and no pen display is
+found, so not for someone who has none.
+
+## The guide
+
+**G** on the home or done page, or the **Guide** link there, opens the guide
+(`chinese_daily/guide.py`): a day and its rounds, what each test asks and what counts as right, how
+scores, ranges and "due" work, and the keys. Its figures come from the modules that use them and
+from Settings.
+
+## Pronunciation
+
+The course, the tones page, the sounds list and the tone mistakes are four tabs of one page, with a
+row of tabs at the top of each (**Course · C**, **Tones · T**, **Sounds · V**, **Tone mistakes ·
+M**). The **Pronunciation** link on the home and done pages opens the course; each key opens its tab
+from the home page, the done page or another tab; and Back returns to the page the first was opened
+from. Until 4 December 2026 each had its own link, five of the home page's seven.
 
 ## Switching tests on and off
 
@@ -31,22 +81,31 @@ on.
 ## The word list
 
 **W** on the home or done page opens the word list: every word begun so far, with its reading and
-writing ranges, and its speaking range where speaking tests can be given. The most recently begun
-comes first, along each row and then down, and a row opens the word's page.
+writing ranges, and its speaking range where speaking tests can be given, along each row and then
+down; a row opens the word's page. **Order** puts the most recently begun first (**Newest**) or the
+lowest score first (**Lowest score**, by the lowest of a word's scores that count). The search box
+(Ctrl+F) keeps the words whose characters, pinyin (with tone marks, tone numbers or neither) or
+meanings have what is typed, and Enter in it opens the first word found.
+
+The list also opens from a round, by **W** or the **Word list** link at the top of the page, between
+tests: on a result, a new word's page, a page of similar words, an explainer, or a sentence once
+answered. Back returns to that page as it was. It does not open on a test not yet answered, which it
+would answer.
 
 ## Keys
 
-**Enter** moves from the pinyin box to the meaning box, checks, and moves on. Neither Enter nor the
+**Enter** moves from the pinyin boxes to the meaning box, checks, and moves on; in the pinyin boxes a tone
+number moves on to the next syllable, and **Space** moves on without one. Neither Enter nor the
 Check button (greyed out in the meantime) will check a test in the first second after it appears, so
 pressing Enter twice on a result cannot fail the next test unanswered; and holding Enter down counts
-as one press. **R** plays the sound again; **A** accepts a rejected meaning, or a word heard
+as one press. **R** plays the sound again; **A** accepts a rejected meaning (**Shift+A** adds it to the word's meanings), or a word heard
 wrongly; **P** plays your recording after a speaking test; **Backspace** has a speaking test, or the
 word of an explainer page, said again; **W** opens the word list; **M** the tone mistakes; **V** the
 sounds list; **T** the tones page (**H** practises there); **C** the course in tones and sounds (on a
 lesson's page **H** asks its questions and **Backspace** has you say its words; **0** answers Another
 tone); **K** starts another round (from the done
 page); **S** opens the settings page (from the home, done and word-list pages, where Enter saves);
-**F1** opens the pinyin guide; **Esc** hides the window; and **1** to **9** fill the first empty gap
+**G** opens the guide; **F1** opens the pinyin guide; **Esc** hides the window; and **1** to **9** fill the first empty gap
 of a comparison with that word. Keys typed while the writing pad has the focus go to the lesson
 window.
 

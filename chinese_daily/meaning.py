@@ -6,7 +6,9 @@ senses ("be", "correct", "right", "true"). An answer is right when its words all
 and cover at least half of that sense's content words ("possessive" for "possessive particle"), or when
 it contains a whole sense plus one extra word ("eat food" for "eat") that is not a negation. Word forms
 are matched loosely: plurals, -ing and -ed forms, forms of "to be", two swapped letters in words of
-five letters or more, and one-letter typos in words of seven letters or more.
+five letters or more, and one-letter typos in words of seven letters or more. A measure word's gloss
+on what it counts ("classifier for vehicles") takes only an answer that names a measure word
+("for counting vehicles", "measure word for vehicles", "for vehicles"; `_classifier_senses`).
 
 An answer that is not right is nearly right (`grade`) when it has some of the content words of one
 sense and at most one word besides, not a negation ("remain" or "still exist" for "there still
@@ -32,8 +34,15 @@ GENERIC = frozenset(
     "used particle marker word words indicating indicate indicates expressing express expresses "
     "modal form bound grammatical suffix prefix classifier measure variant abbr lit fig literally "
     "figuratively usu usually esp also written literary colloquial informal formal see same "
-    "opposed verb noun adjective adverb after before followed only sentence end math sports".split()
+    "opposed verb noun adjective adverb after before followed only sentence end math sports mw".split()
 )
+# A measure word's gloss names what it counts ("classifier for vehicles"), and so may an answer
+# ("for counting vehicles", "measure word for vehicles", "MW for vehicles"): `words` makes the words
+# before what is counted one word, MW. Such a gloss is right only for an answer naming a measure word
+# (`_matches`).
+MW = "mw"
+MW_LEADS = (("classifier", "for"), ("measure", "word", "for"), ("measure", "words", "for"), ("counter", "for"),
+            ("mw", "for"), ("for", "counting"))
 NEGATIONS = frozenset("not no never don't dont doesn't isn't cannot can't without non".split())
 IRREGULAR = {
     **dict.fromkeys("is are am was were been being".split(), "be"),
@@ -62,9 +71,78 @@ def _letters(text: str) -> int:
     return sum(ch.isalpha() for ch in text)
 
 
-def _part_senses(part: str) -> list[str]:
+# "classifier for books" (the dictionary), "for counting books" (content/plain_meanings.toml)
+CLASSIFIER = re.compile(r"(?:classifier\b|measure words?\b|(?=for counting\b))\s*(for\b(?:\s+counting\b)?)?\s*(.*)",
+                        re.I | re.S)
+
+
+def _plural(item: str) -> bool:
+    """Whether an item of a measure word's gloss names things counted ("coins", "train wagons"),
+    not an English word for the measure word ("glass", "bout"): its last word is a plural."""
+    ws = re.sub(r"\([^)]*\)|\betc\b\.?", " ", item).split()
+    last = ws[-1].lower() if ws else ""
+    return last.endswith("s") and not last.endswith(("ss", "us", "is"))
+
+
+def _classifier_parts(text: str) -> tuple[list[str], list[str]] | None:
+    """What a measure word counts and the English words for it, from a gloss on a measure word, or
+    None for any other gloss. A list after "classifier for" names things counted ("pieces of cloth,
+    cake, soap etc" for 块). After a colon CC-CEDICT gives either English words for the measure word
+    ("classifier for certain containers of liquids: glass, cup" for 杯; "classifier: handful, bundle,
+    bunch" for 把) or more things counted ("classifier for small objects: coins, badges" for 枚),
+    which are told apart by being plurals (`_plural`)."""
+    m = CLASSIFIER.fullmatch(text.strip())
+    if not m:
+        return None
+    before, colon, after = m.group(2).partition(":")
+    items = [i.split(":")[-1].strip() for i in after.split(",")] if colon else []  # 轮: "disk, or recurring events: round"
+    counted = [c.strip() for c in before.split(",") if c.strip()] if m.group(1) else []
+    counted += [i for i in items if i and _plural(i)]
+    english = [i for i in items if i and not _plural(i)]
+    return (counted, english) if counted or english else None
+
+
+def _classifier_senses(text: str) -> list[str] | None:
+    """The senses of a gloss on a measure word (`_classifier_parts`), or None for any other gloss.
+    Each thing counted is a sense with the measure word named, "classifier for cake", which `words`
+    makes MW and "cake", so that "cake" alone is not a meaning of 块 but "for counting cake" is
+    (since 2026-12-05: until then each thing listed was a sense of its own, and "cake", "soap", "clothes"
+    for 件 and "teeth" for 颗 were right). An English word for the measure word is a sense as it is."""
+    parts = _classifier_parts(text)
+    if parts is None:
+        return None
+    counted, english = parts
+    return [f"classifier for {c}" for c in counted] + english
+
+
+def _classifier_shown(text: str) -> str | None:
+    """A gloss on a measure word as its page shows it, or None for any other gloss: the English words
+    for it after a colon ("glass, cup" for 杯), or else the gloss with "for counting" in place of
+    "classifier for", since a page shows no grammar terms ("for counting pieces of cloth, cake, soap
+    etc" for 块). Until 2026-12-05 the things counted were shown without the rest, as meanings of their
+    own ("cake, soap etc")."""
+    text = re.sub(r"^\s*\([^)]*\)\s*", "", text)  # "(coll.) classifier for money and currency units"
+    parts = _classifier_parts(text)
+    if parts is None:
+        return None
+    counted, english = parts
+    m = CLASSIFIER.fullmatch(text.strip())
+    if english and not any(_plural(i) for i in m.group(2).partition(":")[2].split(",")):
+        return ", ".join(english)
+    return f"for counting {m.group(2).strip()}" if m.group(1) else ", ".join(english)
+
+
+def _part_senses(part: str, affixes: bool = True) -> list[str]:
     part = CJK.sub(" ", part).strip()
-    if not part or part.startswith("CL:") or part.startswith("-") or part.endswith("-"):
+    # a note naming a classifier or the opposite: until 2026-12-05 "opposite: new 新" made "new" a
+    # right meaning of 旧 (old), on the page that tests 新 and 旧 together
+    if not part or part.startswith(("CL:", "opposite:")):
+        return []
+    # an affix is a meaning ("-ing" for 在, "-est" for 最), except in a gloss of the character as a
+    # bound form ("(bound form) having; with; -ful; -ed" for 有, which "ful" does not translate).
+    # Until 2026-12-04 every part starting or ending with a hyphen was dropped, so the "-ing" the
+    # meanings list shows for 在 was never taken.
+    if not affixes and (part.startswith("-") or part.endswith("-")):
         return []
     groups = _top_level_groups(part)
     outside, unwrapped, notes, pos = [], [], [], 0
@@ -79,8 +157,13 @@ def _part_senses(part: str) -> list[str]:
     outside.append(part[pos:])
     unwrapped.append(part[pos:])
     plain = " ".join("".join(outside).split())
-    if groups and _letters(plain) < 3:  # the meaning is in the brackets: "(completed action marker)"
-        return [" ".join(" ".join(notes).replace("(", " ").replace(")", " ").split())]
+    classifier = _classifier_senses(plain)
+    if classifier is not None:
+        return classifier
+    if groups and _letters(plain) < 3:  # the meaning is in the brackets: "(completed action marker)",
+        # and a short word outside them too: "my (sister, uncle etc)", "as (in the capacity of)", "IQ (...)"
+        inside = " ".join(" ".join(notes).replace("(", " ").replace(")", " ").split())
+        return [inside] + ([plain] if _letters(plain) else [])
     full = " ".join(" ".join(unwrapped).replace("(", " ").replace(")", " ").split())
     senses = [s.strip() for s in plain.split(",")]
     if full != plain:
@@ -92,8 +175,9 @@ def _part_senses(part: str) -> list[str]:
 def _senses(meanings: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
     out = []
     for m in meanings:
+        bound = m.lstrip().lower().startswith("(bound form)")
         for part in m.split(";"):
-            for sense in _part_senses(part):
+            for sense in _part_senses(part, affixes=not bound):
                 ws = words(sense)
                 if ws and ws not in out:
                     out.append(ws)
@@ -108,6 +192,11 @@ def words(text: str) -> tuple[str, ...]:
     text = text.lower().replace("’", "'")
     ws = [w.strip("'") for w in re.findall(r"[a-z0-9']+", text)]
     ws = [w for w in ws if w]
+    for i in range(len(ws)):
+        lead = next((lead for lead in MW_LEADS if tuple(ws[i:i + len(lead)]) == lead), None)
+        if lead and i + len(lead) < len(ws):
+            ws = [*ws[:i], MW, *ws[i + len(lead):]]
+            break
     if len(ws) > 1 and ws[0] in ("to", "a", "an", "the"):
         ws = ws[1:]
     return tuple(ws)
@@ -127,6 +216,8 @@ def forms(w: str) -> frozenset[str]:
                 out.add(base + "e")  # making -> make
                 if len(base) >= 3 and base[-1] == base[-2]:
                     out.add(base[:-1])  # running -> run
+            if suffix == "es":
+                out.add(w[:-1])  # times -> time, apples -> apple (until 2026-12-04 only tim and appl)
             break
     return frozenset(out)
 
@@ -159,22 +250,90 @@ def _content(ws: tuple[str, ...]) -> list[str]:
     return [w for w in meaningful if w not in GENERIC] or meaningful
 
 
+# Numbers in words, for meanings such as 万 "ten thousand" and 亿 "100 million". "one" is left out:
+# the dictionary uses it as a pronoun ("as one wishes"), so it stays an ordinary word.
+SMALL_NUMBERS = {
+    **{w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                  "fourteen fifteen sixteen seventeen eighteen nineteen".split()) if w != "one"},
+    **{w: 10 * n for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)},
+}
+SCALES = {"hundred": 100, "thousand": 1000, "million": 10**6, "billion": 10**9}
+
+
+def _is_number(w: str) -> bool:
+    return w.isdigit() or w in SMALL_NUMBERS or w in SCALES
+
+
+def _numbers(ws: tuple[str, ...]) -> tuple[int, ...]:
+    """The numbers that words give, in words or figures: (10000,) for "ten thousand", "10
+    thousand" and "10,000" (which `words` splits into "10" and "000")."""
+    out, total, cur, inside, figures = [], 0, 0, False, False
+    for w in (*ws, ""):
+        if w.isdigit():
+            cur = cur * 1000 + int(w) if figures and len(w) == 3 else cur + int(w)
+            inside, figures = True, True
+            continue
+        figures = False
+        if w in SMALL_NUMBERS:
+            cur, inside = cur + SMALL_NUMBERS[w], True
+        elif w in SCALES:
+            if SCALES[w] == 100:
+                cur = (cur or 1) * 100
+            else:
+                total, cur = total + (cur or 1) * SCALES[w], 0
+            inside = True
+        elif inside:
+            out.append(total + cur)
+            total, cur, inside = 0, 0, False
+    return tuple(sorted(out))
+
+
+def _without_mw(ws: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(w for w in ws if w != MW)
+
+
 def _matches(sense: tuple[str, ...], typed: tuple[str, ...]) -> bool:
+    # A measure word's gloss on what it counts (MW "vehicles") takes an answer naming a measure word
+    # ("for counting vehicles", "for vehicles"), and only such a gloss takes one (since 2026-12-05;
+    # see _classifier_senses): "vehicles" alone is nearly right for 辆, "measure word for books" wrong for 书.
+    if MW in sense or MW in typed:
+        if MW not in sense or not (MW in typed or typed[:1] == ("for",)):
+            return False
+        sense, typed = _without_mw(sense), _without_mw(typed)
+    # Numbers (since 2026-12-05): the numbers typed must be the sense's, in words or figures, and a
+    # number alone is never half of a sense with other words. Until then "ten" and "thousand" were
+    # each half of 万 (ten thousand), and so right, and "hundred million" was not 亿 (100 million).
+    numbers = _numbers(sense)
+    if (numbers or _numbers(typed)) and numbers != _numbers(typed):
+        return False
     content = _content(sense)
     typed_content = [w for w in typed if w not in STOP] or list(typed)
-    covered = sum(1 for c in content if any(same_word(c, t) for t in typed))
-    extra = [t for t in typed_content if not any(same_word(t, s) for s in sense)]
-    if not extra and covered and 2 * covered >= len(content):
+    hit = [c for c in content if (numbers and _is_number(c)) or any(same_word(c, t) for t in typed)]
+    if numbers and all(_is_number(c) for c in hit) and not all(_is_number(c) for c in content):
+        return False  # "ten" for "ten cents" (毛)
+    extra = [t for t in typed_content if not (numbers and _is_number(t)) and not any(same_word(t, s) for s in sense)]
+    if not extra and hit and 2 * len(hit) >= len(content):
         return True
-    return covered == len(content) and len(extra) <= 1 and not any(t in NEGATIONS for t in extra)
+    return len(hit) == len(content) and len(extra) <= 1 and not any(t in NEGATIONS for t in extra)
 
 
 def _partly(sense: tuple[str, ...], typed: tuple[str, ...]) -> bool:
-    """Some of the sense's content words, and at most one word besides that isn't a negation."""
-    if not any(same_word(c, t) for c in _content(sense) for t in typed):
+    """Some of the sense's content words, and at most one word besides that isn't a negation. A
+    number typed must be the sense's ("thousand" is not nearly 万, ten thousand), and counts only
+    with a word besides ("500 grams" for "weight equal to 500 g", not "ten" for "ten cents"). What a
+    measure word counts is nearly right without the measure word named ("cake" for 块)."""
+    sense, typed = _without_mw(sense), _without_mw(typed)
+    if not typed:
         return False
-    typed_content = [w for w in typed if w not in STOP] or list(typed)
-    extra = [t for t in typed_content if not any(same_word(t, s) for s in sense)]
+    numbers = _numbers(typed)
+    if numbers and numbers != _numbers(sense):
+        return False
+    said = [t for t in typed if not _is_number(t)]
+    if not (any(same_word(c, t) for c in _content(sense) if not _is_number(c) for t in typed)
+            or (numbers and any(t not in STOP for t in said))):
+        return False
+    typed_content = [w for w in said if w not in STOP] or list(typed)
+    extra = [t for t in typed_content if not _is_number(t) and not any(same_word(t, s) for s in sense)]
     return len(extra) <= 1 and not any(t in NEGATIONS for t in extra)
 
 
@@ -198,6 +357,59 @@ def check(meanings: list[str], typed: str) -> bool:
     if not ws:
         return False
     return any(_matches(sense, ws) for sense in _senses(tuple(meanings)))
+
+
+# ---------------------------------------------------------------- a sentence's English
+# A sentence's test (LessonWindow.render_sentence) asks for its English. A translation can be put
+# in many ways, so the check is loose, and the result offers Accept my answer besides: the answer is
+# right when it has SENTENCE_RIGHT of the content words of the sentence's own English (word forms
+# matched as for a meaning) and says no where that says no; nearly right from SENTENCE_NEARLY.
+SENTENCE_RIGHT, SENTENCE_NEARLY = 2 / 3, 1 / 3
+CONTRACTIONS = (("can't", "cannot"), ("won't", "will not"), ("shan't", "shall not"), ("let's", "let us"),
+                ("n't", " not"), ("'m", " am"), ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("'d", " would"),
+                ("'s", ""))  # 's is "is" or a possessive: neither is a content word
+NUMBERS = dict(zip("0 1 2 3 4 5 6 7 8 9 10".split(), "zero one two three four five six seven eight nine ten".split()))
+
+
+def sentence_words(text: str) -> list[str]:
+    """A sentence's words in lower case, contractions written out (don't: do not) and the digits
+    up to 10 as words."""
+    text = text.lower().replace("’", "'")
+    for short, full in CONTRACTIONS:
+        text = text.replace(short, full)
+    return [NUMBERS.get(w, w) for w in re.findall(r"[a-z0-9]+", text)]
+
+
+def _same_in_sentence(a: str, b: str) -> bool:
+    return (a in NEGATIONS and b in NEGATIONS) or same_word(a, b)
+
+
+def sentence_share(reference: str, typed: str) -> float:
+    """The share of the content words of a sentence's English that a typed translation has too."""
+    ref = sentence_words(reference)
+    ref = [w for w in ref if w not in STOP] or ref
+    got = sentence_words(typed)
+    if not ref or not got:
+        return 0.0
+    return sum(any(_same_in_sentence(r, g) for g in got) for r in ref) / len(ref)
+
+
+def sentence_grade(reference: str, typed: str) -> float:
+    """1 for a right translation of a sentence, NEARLY for a nearly right one and 0 for any other
+    (see SENTENCE_RIGHT)."""
+    share = sentence_share(reference, typed)
+    negated = [any(w in NEGATIONS for w in sentence_words(text)) for text in (reference, typed)]
+    if share >= SENTENCE_RIGHT - 1e-9 and negated[0] == negated[1]:
+        return 1.0
+    return NEARLY if share >= SENTENCE_NEARLY - 1e-9 else 0.0
+
+
+def shows(meanings: list[str], typed: str) -> bool:
+    """Whether a typed translation of a sentence has one of a word's meanings in it: every content
+    word of one of its senses, in any place."""
+    got = sentence_words(typed)
+    return any(all(any(same_word(c, g) for g in got) for c in _content(sense))
+               for sense in _senses(tuple(meanings)))
 
 
 PIECES = re.compile(r"[;,]")
@@ -273,7 +485,7 @@ NOTE = re.compile(
 )
 AFFIX = re.compile(r"-?[a-z]+-|-[a-z]+", re.I)
 TONE_MARKED = re.compile("[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]")
-CROSS_REFERENCE = re.compile(r"^(erhua |old |archaic )?variant of\b|^see\b|^abbr\.? for\b", re.I)
+CROSS_REFERENCE = re.compile(r"^(erhua |old |archaic )?variant of\b|^see\b|^abbr\.? for\b|^opposite:", re.I)
 
 
 def _is_note(text: str) -> bool:
@@ -318,6 +530,8 @@ def plain(meanings: list[str]) -> list[str]:
     out: list[str] = []
     for m in meanings:
         parts = [_strip_notes(p) for p in m.split(";")]
+        measure = [s for s in map(_classifier_shown, parts) if s]  # "for counting vehicles": shown as it is
+        parts = [p for p in parts if _classifier_shown(p) is None]
         # "you, second person pronoun": keep the pieces of a part that aren't grammar talk
         parts = [", ".join(q.strip() for q in p.split(",") if not JARGON.search(q)) if JARGON.search(p) else p
                  for p in parts]
@@ -325,7 +539,7 @@ def plain(meanings: list[str]) -> list[str]:
                  and not CROSS_REFERENCE.search(p) and not re.search(r"\bpr\.", p)]
         if any(not AFFIX.fullmatch(p) for p in parts):
             parts = [p for p in parts if not AFFIX.fullmatch(p)]
-        gloss = "; ".join(parts)
+        gloss = "; ".join([*parts, *measure])
         if gloss and gloss not in out:
             out.append(gloss)
     return out

@@ -1,0 +1,30 @@
+# Course words of several characters built on the later of two course words that are written the
+# same way and read the same way, so that their reading can't tell which: 一下儿 is the measure
+# word 下 (a stroke), not the 下 of 下午 and 下次 (below; next). The page of a new word lists, under
+# "Its characters in your words", only the words built on the same word as it (Store.families,
+# Store.built_on); a word not listed here is taken to be built on the one taught first.
+# Written on 2026-12-05, after the measure word's page listed 下次 under it, for the six
+# characters that are two course words read the same way (好, 下, 次, 打, 面, 喂), from every
+# course word that holds them. 打 the preposition (from, L5-0153) is in none of them.
+# tests/test_similar.py checks that each `on` is such a second word and each word a course word
+# with its character.
+
+[[built]]
+on = "L2-0589"  # 下, the measure word: a stroke (the noun and verb, below and next, are L1-0389)
+words = ["一下儿", "一下子", "有两下子"]
+
+[[built]]
+on = "L2-0214"  # 好, the adverb: so; very (the adjective, good, is L1-0138)
+words = ["好多", "好久", "好容易"]
+
+[[built]]
+on = "L4-0124"  # 次, next in order; second (the measure word, a time, is L1-0053)
+words = ["其次", "次日", "仅次于", "依次", "层次", "档次"]
+
+[[built]]
+on = "L2-0378"  # 面, flour; noodles (the face and the side are L2-0377)
+words = ["面包", "面条儿", "方便面", "面粉"]
+
+[[built]]
+on = "L4-0760"  # 喂, to feed (the call "hey" is L2-0574)
+words = ["喂养"]

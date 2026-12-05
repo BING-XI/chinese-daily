@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QPen,
     QTextBlockFormat,
     QTextCursor,
+    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QComboBox,
@@ -39,6 +40,7 @@ MUTED = "#857d71"
 ACCENT = "#b8322a"
 ACCENT_HOVER = "#9c2a23"
 
+ADDED = "#7a4fa8"  # meanings you added to a word yourself (Add my meaning), apart from the dictionary's
 TONE_COLOURS = {1: "#d9302c", 2: "#e07b00", 3: "#2c9a4a", 4: "#1f6fd1", 5: "#7d766b"}
 TONE_NAMES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "neutral"}
 
@@ -68,6 +70,8 @@ QPushButton {{
 }}
 QPushButton:hover {{ background: #fbf6ee; border-color: #cdbfa8; }}
 QPushButton#primary {{ background: {ACCENT}; color: white; border: none; font-weight: 600; }}
+QPushButton#joinedLeft {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+QPushButton#joinedRight {{ border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; }}
 QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
 QPushButton#primary:disabled {{ background: #dfa29c; }}
 QPushButton#pill {{
@@ -112,11 +116,23 @@ QLineEdit#answer {{
     selection-background-color: {ACCENT};
 }}
 QLineEdit#answer:focus {{ border-color: {ACCENT}; }}
-QLineEdit#answer[unfinished="true"] {{ border-color: {TONE_COLOURS[2]}; }}
+QLineEdit#answer[unfinished="true"] {{ border-color: {INK}; }}
+QLineEdit#syllable, QLineEdit#tone {{
+    background: white; color: {INK}; border: 2px solid {LINE}; padding: 8px 6px;
+    selection-background-color: {ACCENT};
+}}
+QLineEdit#tone {{ padding: 8px 0; }}
+QLineEdit#syllable {{ border-top-left-radius: 14px; border-bottom-left-radius: 14px; }}
+QLineEdit#tone {{ background: {TINT}; border-left: none; border-top-right-radius: 14px; border-bottom-right-radius: 14px; }}
+QLineEdit#syllable:focus, QLineEdit#tone:focus {{ border-color: {ACCENT}; }}
+QLineEdit#tone[unfinished="true"] {{ border-color: {INK}; border-left: 2px solid {INK}; }}
+QLineEdit#syllable[linked="true"], QLineEdit#tone[linked="true"], QLineEdit#answer[linked="true"] {{
+    background: {TINT}; color: {MUTED};
+}}
 QProgressBar#progress {{ background: {LINE}; border: none; border-radius: 2px; }}
 QProgressBar#progress::chunk {{ background: {ACCENT}; border-radius: 2px; }}
 QProgressBar#meter, QProgressBar#meterLow {{ background: {LINE}; border: none; border-radius: 3px; }}
-QProgressBar#meter::chunk {{ background: {TONE_COLOURS[3]}; border-radius: 3px; }}
+QProgressBar#meter::chunk {{ background: {INK}; border-radius: 3px; }}
 QProgressBar#meterLow::chunk {{ background: {ACCENT}; border-radius: 3px; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
 QScrollBar::handle:vertical {{ background: #d6cdbd; border-radius: 3px; min-height: 30px; }}
@@ -146,11 +162,29 @@ def font(size: float | None = None, family: str | None = None, bold: bool = Fals
     return f
 
 
+STRONG = "<span style='font-weight:600'>"
+
+
+def rich(text: str) -> str:
+    """Rich text with its bold (<b>) at 600, the weight of the headings and buttons. Qt draws Noto Sans
+    at 700 with about a third more ink than its own Bold face, more even than at 800 (measured on
+    5 December 2026), so bold words were blotches beside the headings until then."""
+    return text.replace("<b>", STRONG).replace("</b>", "</span>")
+
+
+class Label(QLabel):
+    """A label of rich text whose bold is drawn at 600 (rich), whenever its text is set."""
+
+    def setText(self, text: str) -> None:
+        super().setText(rich(text))
+
+
 def label(text: str = "", size: float | None = None, colour: str | None = None, bold: bool = False,
           family: str | None = None, align=Qt.AlignLeft, wrap: bool = True, selectable: bool = False,
           name: str | None = None) -> QLabel:
-    lab = QLabel(text)
+    lab = Label()
     lab.setTextFormat(Qt.RichText)
+    lab.setText(text)
     lab.setWordWrap(wrap)
     lab.setAlignment(align)
     lab.setFont(font(size, family, bold))
@@ -165,6 +199,50 @@ def label(text: str = "", size: float | None = None, colour: str | None = None, 
     policy.setHeightForWidth(wrap)
     lab.setSizePolicy(policy)
     return lab
+
+
+def first_line(lab: QLabel) -> tuple[float, float]:
+    """The ascent and height of the first line of a label's rich text, laid out as the label lays it
+    out: its largest characters decide them, those of a larger span inside it too."""
+    doc = QTextDocument()
+    doc.setDocumentMargin(0)
+    doc.setDefaultFont(lab.font())
+    doc.setHtml(lab.text())
+    doc.setTextWidth(4000)
+    doc.size()  # lays it out
+    line = doc.firstBlock().layout().lineAt(0)
+    return line.ascent(), line.height()
+
+
+def on_baseline(cells: list[QWidget]) -> list[QWidget]:
+    """The cells of a row, top-aligned in it, with their text on one baseline: each label lowered by
+    as much as its first line's baseline stands above the lowest (the characters', which are larger),
+    and anything else, such as a score's bar, put in a holder that lowers it to the middle of the
+    first line of the label after it. Until 5 December 2026 a row's characters sat 8 to 15 px below
+    its pinyin and meaning."""
+    lines = {i: first_line(c) for i, c in enumerate(cells) if isinstance(c, QLabel)}
+    if not lines:
+        return cells
+    low = max(ascent for ascent, _ in lines.values())
+    out: list[QWidget] = []
+    for i, cell in enumerate(cells):
+        if i in lines:
+            m = cell.contentsMargins()
+            cell.setContentsMargins(m.left(), m.top() + round(low - lines[i][0]), m.right(), m.bottom())
+            out.append(cell)
+            continue
+        after = next((lines[j] for j in range(i + 1, len(cells)) if j in lines), None)
+        if after is None:
+            out.append(cell)
+            continue
+        ascent, height = after
+        tall = cell.sizeHint().height() if cell.sizeHint().isValid() else cell.minimumHeight()
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(0, max(0, round(low - ascent + (height - tall) / 2)), 0, 0)
+        hl.addWidget(cell, 0, Qt.AlignLeft | Qt.AlignTop)
+        out.append(holder)
+    return out
 
 
 def section(text: str) -> QLabel:
@@ -261,7 +339,9 @@ def frame(name: str, margins=(16, 12, 16, 12), spacing: int = 6) -> tuple[QFrame
 
 class RangeMeter(QWidget):
     """A score as a bar: filled to the low end of its range, lighter on to the high end, with a
-    tick at the score itself; green from THRESHOLD up, else red."""
+    tick at the score itself, all in ink, and a notch at the threshold under which a word is due.
+    (Until 2026-12-04 the bar was green from the threshold up and red under it, the colours of the
+    third and first tones, and a list of words mostly due was a list of red bars.)"""
 
     def __init__(self, low: float, score: float, high: float, threshold: float, width: int = 60):
         super().__init__()
@@ -274,7 +354,7 @@ class RangeMeter(QWidget):
         p.setPen(Qt.NoPen)
         w, h = self.width(), 6.0
         top = (self.height() - h) / 2
-        colour = QColor(TONE_COLOURS[3] if self.score >= self.threshold else ACCENT)
+        colour = QColor(INK)
         p.setBrush(QColor(LINE))
         p.drawRoundedRect(QRectF(0, top, w, h), 3, 3)
         light = QColor(colour)
@@ -284,6 +364,8 @@ class RangeMeter(QWidget):
         p.setBrush(colour)
         p.drawRoundedRect(QRectF(0, top, w * min(1.0, self.low), h), 3, 3)
         p.drawRect(QRectF(w * min(1.0, self.score) - 1, 0, 2, self.height()))
+        p.setBrush(QColor(SURFACE))  # the notch: a gap in the bar at the threshold
+        p.drawRect(QRectF(w * self.threshold - 0.75, top, 1.5, h))
         p.end()
 
 
@@ -362,16 +444,28 @@ class Flow(QLayout):
         return size
 
     def _place(self, rect: QRect, move: bool) -> int:
-        x, y, line = rect.x(), rect.y(), 0
+        """The height of the items in lines across `rect`, and with `move` their places, each centred
+        on its line: until 5 December 2026 each stood at the top of its line, and a result card's
+        chips stood 5 px above the middle of the Listen button beside them."""
+        lines: list[list] = [[]]
+        x = rect.x()
         for item in self.items:
             hint = item.sizeHint()
             if x > rect.x() and x + hint.width() > rect.right() + 1:
-                x, y, line = rect.x(), y + line + self.gap, 0
-            if move:
-                item.setGeometry(QRect(QPoint(x, y), hint))
+                lines.append([])
+                x = rect.x()
+            lines[-1].append((item, hint))
             x += hint.width() + self.gap
-            line = max(line, hint.height())
-        return y + line - rect.y()
+        y = rect.y()
+        for n, line in enumerate(lines):
+            tall = max((hint.height() for _, hint in line), default=0)
+            if move:
+                x = rect.x()
+                for item, hint in line:
+                    item.setGeometry(QRect(QPoint(x, y + (tall - hint.height()) // 2), hint))
+                    x += hint.width() + self.gap
+            y += tall + (self.gap if n < len(lines) - 1 else 0)
+        return y - rect.y()
 
 
 def pane(spacing: int = 10) -> tuple[QWidget, QVBoxLayout]:
@@ -505,10 +599,13 @@ class Columns(QWidget):
 
 
 class Prose(QTextBrowser):
-    """Rich text that sizes itself to its content, with real line spacing (QLabel can't do that)."""
+    """Rich text that sizes itself to its content, with real line spacing (QLabel can't do that).
+    Its lines are 115% of the font's own spacing apart, and its paragraphs 16 px further: until
+    5 December 2026 they were 135% and 10 px, lines 33 px apart at 12.5 pt, close to double spacing,
+    and a paragraph's gap hardly larger than a line's."""
 
-    def __init__(self, html_text: str, size: float = 13, family: str | None = None, line_height: int = 135,
-                 paragraph_gap: int = 10):
+    def __init__(self, html_text: str, size: float = 13, family: str | None = None, line_height: int = 115,
+                 paragraph_gap: int = 16):
         super().__init__()
         self.setFrameShape(QFrame.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -518,7 +615,7 @@ class Prose(QTextBrowser):
         self.setStyleSheet(f"QTextBrowser {{ background: transparent; color: {INK}; border: none; }}")
         self.setFont(font(size, family))
         self.document().setDocumentMargin(0)
-        self.setHtml(html_text)
+        self.setHtml(rich(html_text))
         cursor = QTextCursor(self.document())
         cursor.select(QTextCursor.Document)
         fmt = QTextBlockFormat()
@@ -602,7 +699,12 @@ def pair_shapes(first: int, second: int) -> list[list[tuple[float, float]]]:
     """The pitch of two syllables as they are said together, on Chao's five levels: a third tone
     before another third rises like a second (35), and before any other tone stays low (21, the
     half third); a fourth tone before another fourth falls only halfway (53); a neutral tone is
-    short, at a height set by the tone before it (NEUTRAL_AFTER)."""
+    short, at a height set by the tone before it (NEUTRAL_AFTER); and a first tone after a fourth
+    is level at the middle of the voice (33), not at the top. That is where the clips of the
+    questions on hearing say it: 0.3 semitones above the middle, against 2 to 3 above it for a
+    first tone in the first syllable (the medians of 131 clips of the pair in 14 voices, measured
+    on 2026-12-04). Until then it was drawn at the top, as it is said alone, while the picture of
+    a clip (LessonWindow._clip_pitch) showed it at the middle."""
     if first == 3:
         a = TONE_SHAPES[2] if second == 3 else [(0, 2), (1, 1)]
     elif first == 4 and second == 4:
@@ -612,6 +714,8 @@ def pair_shapes(first: int, second: int) -> list[list[tuple[float, float]]]:
     if second == 5:
         level = NEUTRAL_AFTER[first]
         b = [(0, level), (0.45, level - 0.4)]
+    elif (first, second) == (4, 1):
+        b = [(0, 3), (1, 3)]
     else:
         b = TONE_SHAPES[second]
     return [a, b]
@@ -620,11 +724,15 @@ def pair_shapes(first: int, second: int) -> list[list[tuple[float, float]]]:
 class PairLine(QWidget):
     """The pitch of a tone pair as said (pair_shapes), each syllable in its written tone's colour."""
 
-    def __init__(self, first: int, second: int, height: int = 44):
+    def __init__(self, first: int, second: int, height: int = 44, wanted: int = 0):
         super().__init__()
         self.tones = (first, second)
+        self.wanted = wanted  # the width it takes where there is room; down to its least where there isn't
         self.setMinimumHeight(height)
         self.setMinimumWidth(2 * height)
+
+    def sizeHint(self) -> QSize:
+        return QSize(max(self.wanted, self.minimumWidth()), self.minimumHeight())
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -662,8 +770,9 @@ class ToneCard(QFrame):
         lay.addWidget(label(f"{TONE_NAMES[tone].capitalize()} tone  ·  {tone}", 9, MUTED, bold=True,
                             align=Qt.AlignCenter))
         lay.addWidget(ToneLine(tone))
-        lay.addWidget(label(f"<span style='color:{colour}'>{syllable}</span>&nbsp; {hanzi}", 20,
-                            family=SERIF_CJK, align=Qt.AlignCenter))
+        # the syllable in the sans, as pinyin is everywhere else (in the serif until 5 December 2026)
+        lay.addWidget(label(f"<span style='color:{colour}'>{syllable}</span>&nbsp; "
+                            f"<span style='font-family:\"{SERIF_CJK}\"'>{hanzi}</span>", 20, align=Qt.AlignCenter))
         lay.addWidget(label(meaning, 10, MUTED, align=Qt.AlignCenter))
         lay.addWidget(label(how, 9.5, align=Qt.AlignCenter))
         lay.addStretch(1)

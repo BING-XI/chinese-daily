@@ -5,7 +5,13 @@
 It needs a throwaway data folder (CHINESE_DAILY_DATA) because it learns words and finishes a day.
 The screen stands in for a pen display, so the writing tests and the pad (files named "pad") are
 drawn too; strokes are written on the pad along the printed strokes' centre lines. Groups of
-tests are drawn at random, from a fixed seed (--seed).
+tests are drawn at random, from a fixed seed (--seed). Speaking tests are left out: there is no one
+to speak.
+
+It answers each kind of page the lesson has; a kind it does not know is left by its main button
+(Enter). From 2026-12-02 to 2026-12-04 it stopped with "The day never ended", having no answer for
+a question on hearing tones, a tone explainer or a page on sounds, and it took a writing test with
+a character drawn whole for checked once its last stroke was written.
 """
 
 from __future__ import annotations
@@ -51,6 +57,8 @@ def draw(pad, box: int, median) -> None:
 def write(pad, box: int, share: float = 1.0) -> None:
     """Write the box's strokes that aren't drawn for you, or the first `share` of them."""
     b = pad.boxes[box]
+    if b.char is None:
+        return
     todo = [m for k, m in enumerate(b.char.medians) if k not in b.given]
     for median in todo[: round(len(todo) * share)]:
         draw(pad, box, median)
@@ -79,7 +87,7 @@ def main() -> int:
     from chinese_daily.window import LessonWindow
 
     window_module.pen_display = lambda: app.primaryScreen()
-    settings = Settings(new_per_day=2)
+    settings = Settings(new_per_day=2, speech=False)
     store = Store()
     day = store.study_day()
     learned = store.db.execute(
@@ -133,6 +141,19 @@ def main() -> int:
 
     win.open()
     shot("home")
+    win.render_setup()  # a first run's page, which this folder's settings would not bring
+    shot("setup")
+    win.render_home()
+    win.show_course()
+    shot("pronunciation-course")
+    win.show_tones_page()
+    shot("pronunciation-tones")
+    win.render_home()
+    dlg = win.guide_dialog()
+    dlg.resize(w, h)
+    dlg.show()
+    shot("guide", dlg)
+    dlg.close()
     win.start()
     seen: list[str] = []
     for _ in range(300):
@@ -204,11 +225,22 @@ def main() -> int:
                 shot("writing-pad-partly", win.pad)
             else:
                 for box in range(len(win.pad.boxes)):
-                    write(win.pad, box)  # the last stroke checks the test
+                    write(win.pad, box)  # the last stroke checks the test,
+                if win.results is None:  # unless a character is drawn whole, or something is to be typed
+                    win._check()
                 if n == 0:
                     shot("writing-right")
                     shot("writing-pad-answer", win.pad)
             win._next()
+            if win.direction == "copy":  # a character not written right is copied (LessonWindow.render_copy)
+                if "copy" not in seen:
+                    shot("copy")
+                    shot("copy-pad", win.pad)
+                    for box in range(len(win.pad.boxes)):
+                        write(win.pad, box)
+                    shot("copy-pad-copied", win.pad)
+                    seen.append("copy")
+                win.render()
         elif step.kind == "test":
             n = seen.count("test")
             if n == 0:
@@ -229,17 +261,41 @@ def main() -> int:
             else:
                 read()
             win._next()
-        elif step.kind == "sentence":
-            if "sentence" not in seen:
+        elif step.kind == "sentence":  # its English typed as the sentence's own, but for the first, left wrong
+            first = "sentence" not in seen
+            if first:
                 shot("sentence")
-                win.primary()
+            if win.sentence_box is not None:
+                win.sentence_box.setText("something else" if first else win.sentence.en)
+            win.shown_at -= 2
+            win.primary()
+            if first:
                 shot("sentence-meaning")
-            else:
-                win.primary()
             win.primary()
         elif step.kind == "poem":
             win.primary()
             win.primary()
+        elif step.kind == "tone":  # a question on the tones heard: the first tone offered, for each syllable
+            first = "tone" not in seen
+            if first:
+                shot("tone-question")
+            question = win.tone
+            for _ in range(question.wanted):
+                win._tone_key(question.choices[0])
+            win._check_tone()
+            if first:
+                shot("tone-question-result")
+            win._next_tone()
+        elif step.kind == "course":  # the course's lesson that ends the day's round: its page, then Skip
+            shot("course-lesson")
+            win._finish_course_step()
+        else:  # a tone explainer, a page on sounds heard as others, or a kind of page added since
+            if kind not in seen:
+                shot(kind)
+            for _ in range(3):
+                win.primary()
+                if win.session.current() is not step:
+                    break
         seen.append(kind)
     else:
         sys.exit("The day never ended: a page is no longer answered as this tool expects.")

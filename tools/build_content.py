@@ -17,11 +17,13 @@ import sqlite3
 import sys
 import time
 import tomllib
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
 import jieba
 from pypinyin import Style, load_phrases_dict, pinyin as pypinyin_pinyin
+from pypinyin.contrib.mmseg import seg as pypinyin_words
 from pypinyin_dict.phrase_pinyin_data import large_pinyin
 
 from chinese_daily import pinyin as py
@@ -30,6 +32,7 @@ from chinese_daily.paths import CONTENT_DB, CONTENT_DIR, SOURCES
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_strokes import add_strokes  # noqa: E402
+from build_twins import add_twins  # noqa: E402
 
 HAN = re.compile(r"[㐀-䶿一-鿿]")
 # pypinyin's phrases write 一 and 不 as they are said before another tone; the app writes each
@@ -46,18 +49,95 @@ SPLIT_READINGS = {
     "中选": "zhōng xuǎn", "半打": "bàn dǎ", "懒洋洋": "lǎn yáng yáng", "狗狗": "gǒu gǒu", "好哇": "hǎo wa",
     "无处可去": "wú chù kě qù", "周内": "zhōu nèi", "查查": "chá chá", "粘着": "zhān zhe",
     "这尽够": "zhè jǐn gòu", "不了": "bù liǎo", "差事": "chāi shì", "神曲": "shén qǔ", "分子": "fèn zǐ",
-    "葡萄牙": "pú táo yá", "葡萄牙人": "pú táo yá rén", "辩护士": "biàn hù shì",
+    "辩护士": "biàn hù shì",
     "待在家里": "dāi zài jiā li", "再待": "zài dāi", "人待": "rén dāi", "这待": "zhè dāi", "正待": "zhèng dāi",
     "我待": "wǒ dāi", "想待": "xiǎng dāi", "上待": "shàng dāi", "砍倒": "kǎn dǎo", "树倒": "shù dǎo",
-    "刮倒": "guā dǎo", "烧干": "shāo gān",
+    "刮倒": "guā dǎo", "烧干": "shāo gān", "格列佛": "gé liè fó", "米勒": "mǐ lè", "滴答声": "dī dā shēng",
+    "哇塞": "wā sài", "一无所长": "yī wú suǒ cháng", "晕头转向": "yūn tóu zhuàn xiàng",
 }
 # A word read otherwise where it starts a clause: 不了，谢谢 (no, thanks) against 去不了 (can't go).
 CLAUSE_START = {"不了": "bù le"}
-assert all(len(reading.split()) == len(word) for word, reading in (SPLIT_READINGS | CLAUSE_START).items())
+# A word read otherwise between two of the splitter's words, as (word before, word, word after) with
+# None for any word: 还给 is to give back (huán gěi), and 还 (still) with 给 in 他竟然还给我装傻.
+SPLIT_AT = {
+    ("竟然", "还给", None): "hái gěi", (None, "多重", "来"): "duō chóng", ("体重", "计量", "了"): "jì liáng",
+    ("还", "没干", "。"): "méi gān",
+}
+assert all(
+    len(reading.split()) == len(word)
+    for word, reading in (SPLIT_READINGS | CLAUSE_START | {at[1]: r for at, r in SPLIT_AT.items()}).items()
+)
+# Course words that the sentences only have as two words standing side by side: 都会 is dūhuì, a big
+# city, and 都 会 in 我们都会想你的; 好学 hàoxué, keen to learn, and 好 学 in 法语好学吗; 一行 yīxíng, a
+# party of travellers, and 一 行 in 一行文字. two_words in build_sentences tells more of them by the
+# words either side. Checked against every sentence they come in on 2026-12-03.
+TWO_WORDS = {"都会", "好学", "一行"}
+# Sentence words CC-CEDICT has only as a proper noun, which are plain words in the sentences: 大雪
+# is heavy snow, not the solar term Dàxuě; 大桥 a big bridge; 里加 is 里 and 加 in 往花瓶里加更多的水,
+# not Riga; 好时 the start of 好时机, not Hershey's; 新山 the start of 新山一, Tan Son Nhat, not
+# Johor Bahru. And the days and months, which CC-CEDICT writes with a capital and pinyin doesn't.
+# NAMES_ENGLISH is the English of the proper nouns whose first meaning in CC-CEDICT is not the one
+# their sentences mean (关东 is Northeast China, and Japan's Kantō in 台风袭击了关东地区). All were
+# checked against every sentence, and each name's English against its sentence's, on 2026-12-03.
+NOT_NAMES = {"大雪", "大桥", "里加", "好时", "新山"}
+DATES = re.compile(r"(星期|周|礼拜).|.{1,2}月")
+NAMES_ENGLISH = {"关东": "Kantō", "松江": "Matsue", "松山": "Matsuyama", "宝山区": "Baoshan district"}
 # Course words written alike and read differently (地方 is dìfang, a place, and dìfāng, local). A
 # sentence can't tell them apart, so it gets the reading of the one taught first; these it gets in
 # their other reading, the one the sentences they come in mean (checked on 2026-12-02).
 ALIKE = {"转动": "zhuàndòng", "地道": "dìdao", "大意": "dàyi"}
+# A character that is a sentence word on its own (read_lone in build_sentences) has no word around
+# it to give its reading, and pypinyin gives its commonest whatever it means there. LONE_DEFAULT is
+# the reading such a character usually has on its own, where that is another (待 is dài in 等待, and
+# dāi, to stay, alone). LONE_AT is its reading between two given words, as (word before, character,
+# word after), with None for any word and "" for the sentence's edge. HELPING are words a verb
+# follows, so that 得 and 过 after them are verbs themselves (能过考试), and DEGREE words that
+# follow the 得 of 跑得很快. Every use of every such character was read in its sentence on
+# 2026-12-03, but for 了, 好, 看, 打, 当 and 行, which were checked where another reading was likely.
+# The same rules read a character of a word the splitter glued together and no dictionary knows
+# (长 in 很长, 得 in 喝得): there the words either side are the course words around it, and the
+# entries from ("我", "中", "了") on name those. They were added on 2026-12-03 from the readings the
+# g2pW model gave differently, each checked in its sentences.
+LONE_DEFAULT = {
+    "待": "dāi", "长": "cháng", "尽": "jìn", "系": "jì", "调": "tiáo", "晃": "huàng", "吐": "tù", "地": "de", "铺": "pū",
+}
+LONE_AT = {
+    ("印刷", "量", None): "liàng", ("早", "剥", None): "bō", ("", "切", "…"): "qiè",
+    ("你", "得", "处境"): "de", ("玛丽", "得", "糖尿病"): "dé", ("我会", "得", "头奖"): "dé", ("希望", "得", "满分"): "dé",
+    ("跑", "过", "。"): "guò", ("坐", "过", "站"): "guò", ("不错", "过", None): "guò", ("煎熬", "过", "了"): "guò",
+    ("能活", "过", None): "guò", ("在", "地", None): "dì", ("见到", "地", "精"): "dì",
+    ("有", "为", "的"): "wéi", ("走", "为", "上"): "wéi", ("皆", "为", None): "wéi", ("恐怖分子", "为", "另"): "wéi",
+    ("分钟", "为", "一"): "wéi", ("时间", "为", "两个"): "wéi",
+    ("还有", "待", "考虑"): "dài", ("要", "待", "他"): "dài", ("找", "着", None): "zháo", ("逮", "着", None): "zháo",
+    ("没见", "着", None): "zháo", ("棒球", "着", "了"): "zháo",
+    ("是", "当", "厨房用"): "dàng", ("就", "当", None): "dàng", ("你", "当", "你"): "dàng",
+    ("天", "哪", None): "na", ("要紧", "哪", None): "na", ("当然", "哪", None): "na",
+    ("很", "干", None): "gān", ("收集", "干", "面包"): "gān", ("弄", "干", None): "gān",
+    ("有没有", "空", None): "kòng", (None, "空", "出来"): "kòng",
+    (None, "倒", "在"): "dǎo", ("不", "倒", "。"): "dǎo", ("没", "倒", "过来"): "dǎo", ("屋里", "头", None): "tou",
+    ("你", "转", "的"): "zhuàn", ("太阳", "转", None): "zhuàn", ("他", "转", "了"): "zhuàn", ("了", "转", "他"): "zhuàn",
+    ("照样", "转", None): "zhuàn", ("不", "吐", "不快"): "tǔ", ("鱼刺", "卡", "在"): "qiǎ", ("牙齿", "卡", "了"): "qiǎ",
+    ("时候", "冲", "我"): "chòng", ("丝线", "缝", "了"): "féng", (None, "长", "什么"): "zhǎng", (None, "长", "什么样"): "zhǎng",
+    ("我", "中", "了"): "zhòng", ("时候", "中", "了"): "zhòng", ("说", "中", None): "zhòng", ("考", "中", None): "zhòng",
+    (None, "中", "彩票"): "zhòng", (None, "数", "到"): "shǔ", (None, "数", "羊"): "shǔ",
+    ("个", "假", None): "jià", ("天", "假", None): "jià", ("两", "卷", None): "juàn", ("测", "卷", None): "juàn",
+    ("上", "撒", "了"): "sǎ", (None, "撒", "些"): "sǎ", ("果酱", "撒", "到"): "sǎ", ("要", "盛", "得"): "chéng",
+    ("被", "扒", "了"): "pá", (None, "空", "着"): "kòng", ("没有", "空", None): "kòng", (None, "重", "考"): "chóng",
+    ("古典", "乐", None): "yuè", ("自", "处", "。"): "chǔ", ("下落", "难", "的"): "nàn", ("不", "着", None): "zháo",
+    ("有", "还", "，"): "huán", ("有", "还", "。"): "huán", ("不", "还", "，"): "huán", ("人生", "还", "。"): "huán",
+    ("之内", "还", "上"): "huán", ("一", "行", None): "háng", (None, "背", "着"): "bēi",
+    ("好", "觉", None): "jiào", ("点", "觉", None): "jiào", ("是", "干", "性"): "gān", ("之", "差", None): "chā",
+    (None, "得", "标"): "dé", ("，", "和", "成"): "huó", ("事", "得", "不"): "dé", ("学", "系", None): "xì",
+    ("次", "长", "胡子"): "zhǎng", (None, "数", "以"): "shù", ("没有", "长", "胡子"): "zhǎng", (None, "觉", "着"): "jué",
+    ("信息", "量", None): "liàng", ("多", "过", None): "guò", ("滑", "过", None): "guò", ("转", "过", "来"): "guò",
+    ("游", "过", None): "guò", ("拉", "过", None): "guò", ("逃", "过", None): "guò",
+}
+# Verbs that 为 follows as wéi, to be or become: 选为, 升为, 加为好友.
+BECOMING = set("选升加称改变视列评译降定化")
+HELPING = set("是 要 会 能 可能 希望 必须 应该 可以 想 不想 快".split())
+DEGREE = set("很 比 非常 太 像 多 更 那么 这么 真 特别 要死 不得了 不敢 不能 好".split())
+COUNTING = set("这那哪每几两半一二三四五六七八九十百千")
+NUMBERS = set("一二两三四五六七八九十百千万")
 IDS_OPERATORS = set(chr(c) for c in range(0x2FF0, 0x2FFC)) | {"？"}
 MAX_SENTENCE_HAN = 24
 SCHEMA = """
@@ -122,6 +202,38 @@ class Cedict:
                 out.append(sylls)
         return out
 
+    def proper(self, word: str) -> tuple[str, str, list[str]] | None:
+        """The pinyin, the English and the syllables of a word CC-CEDICT has only as a proper noun,
+        every entry with a capital: a place, a people, a festival, a firm (上海 Shànghǎi, 太平洋
+        Tàipíng Yáng). The pinyin is spelt as a name, a new word at each of CC-CEDICT's capitals.
+        A province entered under its full name is taken from there (广东 from 广东省); any other
+        word that only points to another is left out (湖里 is a district of Xiamen, and "in the
+        lake"), and so is one whose English doesn't start with a capital (中国化, to sinicize)."""
+        entries = self.by_simp.get(word, [])
+        if len(word) < 2 or not entries or not all(e[2][:1].isupper() for e in entries):
+            return None
+        pnum, defs = entries[0][2], entries[0][3]
+        see = re.match(r"see (?:\S+\|)?(\S+?)\[", defs[0])
+        if see:
+            full = self.by_simp.get(see.group(1), [])
+            if not full or not see.group(1).startswith(word) or not see.group(1).endswith(("省", "自治区")):
+                return None
+            defs = full[0][3]
+        english = re.split(r", | \(|; | or ", defs[0].removeprefix("the "))[0].strip()
+        english = re.sub(r" (municipality|Province)$", "", english)
+        numbered = pnum.split()
+        plain = len(numbered) == len(word) and all(re.fullmatch(r"[A-Za-z:]+[1-5]", s) for s in numbered)
+        if not english[:1].isupper() or not plain:
+            return None
+        sylls = [py.numbered_to_marked(s.lower()) for s in numbered]
+        words: list[list[str]] = []
+        for s, marked in zip(numbered, sylls):
+            if s[:1].isupper() or not words:
+                words.append([])
+            words[-1].append(marked)
+        spelt = " ".join((w := joined(word_sylls))[:1].upper() + w[1:] for word_sylls in words)
+        return spelt, english, sylls
+
     def name_gloss(self, word: str) -> str | None:
         """'Tom' for 汤姆: transliterated given names Tatoeba uses a lot."""
         for _trad, _simp, pnum, defs in self.by_simp.get(word, []):
@@ -131,6 +243,15 @@ class Cedict:
                     if m:
                         return m.group(1)
         return None
+
+
+def joined(sylls: list[str]) -> str:
+    """The syllables as one word, with the apostrophe before one that starts with a, o or e."""
+    out = ""
+    for s in sylls:
+        starts = unicodedata.normalize("NFD", s[:1])[:1].lower()
+        out += "'" + s if out and starts in ("a", "o", "e") else s
+    return out
 
 
 def clean_defs(defs: list[str]) -> list[str]:
@@ -421,6 +542,18 @@ def build_sentences(
             return False
         return a.plain == b.plain and a.tone == py.NEUTRAL and b.tone != py.NEUTRAL
 
+    def spelt(p: str) -> str:
+        """Pinyin without the capitals, spaces, hyphens and apostrophes of a word's spelling."""
+        return re.sub(r"[\s'’-]", "", p).lower()
+
+    def as_taught(w: dict, piece: str, sylls: list[str]) -> bool:
+        """Whether the course word is read as `sylls` (a syllable for each character of `piece`):
+        the same but for its spelling, or for 儿 written as r (zhèr for zhè ér)."""
+        own = spelt(w["pinyin"])
+        if own == spelt("".join(sylls)):
+            return True
+        return own.endswith("r") and own == spelt("".join(s for s, c in zip(sylls, piece) if c != "儿")) + "r"
+
     def split_into_vocab(tok: str) -> list[str] | None:
         n = len(tok)
         best: list[list[str] | None] = [None] * (n + 1)
@@ -430,11 +563,40 @@ def build_sentences(
                 continue
             for j in range(i + 1, min(n, i + 8) + 1):
                 piece = tok[i:j]
-                if piece in vocab and (best[j] is None or len(best[i]) + 1 < len(best[j])):
+                if piece in vocab and piece not in TWO_WORDS and (best[j] is None or len(best[i]) + 1 < len(best[j])):
                     best[j] = best[i] + [piece]
         return best[n]
 
-    def read_split(tok: str, pieces: list[str], apart: list[str], starts: bool) -> list[str]:
+    def proper(word: str) -> tuple[str, str, list[str]] | None:
+        """CC-CEDICT's pinyin, English and syllables for a sentence word that is a proper noun and
+        that the course would cut into pieces with a single character among them (日本 into 日
+        and 本); None for any other. A name made of whole course words is spelt well as those
+        (北京烤鸭, Běijīng kǎoyā)."""
+        if word in vocab or word in NOT_NAMES or word in SPLIT_READINGS or DATES.fullmatch(word):
+            return None
+        pieces = split_into_vocab(word)
+        if pieces is None or all(len(p) > 1 for p in pieces):
+            return None
+        found = cedict.proper(word)
+        return found and (found[0], NAMES_ENGLISH.get(word, found[1]), found[2])
+
+    def proper_head(tok: str) -> tuple[str, str] | None:
+        """A word the splitter glued as the proper noun it starts with and the rest: 加拿大人 as
+        加拿大 and 人, 日本料理 as 日本 and 料理. A word CC-CEDICT has is left whole (马拉松 doesn't
+        start with Marat), but for a people, which is cut like 中国人: 德国人 as 德国 and 人."""
+        if not HAN.search(tok) or tok in vocab or cedict.name_gloss(tok):
+            return None
+        if cedict.by_simp.get(tok) and not (tok.endswith("人") and proper(tok)):
+            return None
+        for cut in range(len(tok) - 1, 1, -1):
+            if proper(tok[:cut]) and split_into_vocab(tok[cut:]) is not None:
+                return tok[:cut], tok[cut:]
+        return None
+
+    def read_split(
+        tok: str, pieces: list[str], apart: list[str], starts: bool,
+        flat: list[str], at: int, near: tuple[str, str], loose: bool,
+    ) -> list[str]:
         """A syllable for each character of a sentence word that is not a course word and was
         split into course words (`pieces`; `apart` is their reading one by one; `starts`: the
         word starts a clause). Read one by one, a character with several readings gets its
@@ -444,8 +606,18 @@ def build_sentences(
         none, as pypinyin reads the word. A piece that is a course word of several characters
         keeps the course's reading (衣服 yīfu in 穿衣服), and a character keeps its tone where the
         whole word's reading only drops it (个 stays gè in 这个), unless the course teaches the
-        character without one (得 de). SPLIT_READINGS and CLAUSE_START hold the words this reads
-        wrongly."""
+        character without one (得 de). A word CC-CEDICT doesn't have is no word (很长, 喝得,
+        两只), and so are the course words that are two words here (`loose`, 都会): a character
+        of theirs is read as CC-CEDICT reads a word it makes with its neighbours inside (随地 and
+        吐痰 in 随地吐痰), or else as a character on its own, by read_lone, from the course words
+        around it (`flat`, in which the word's first piece is number `at`); only then as pypinyin
+        reads the word. SPLIT_AT (by the splitter's words either side, `near`), CLAUSE_START and
+        SPLIT_READINGS hold the words all this reads wrongly."""
+        for place in ((near[0], tok, near[1]), (near[0], tok, None), (None, tok, near[1])):
+            if place in SPLIT_AT:
+                return SPLIT_AT[place].split()
+        if tok == "还给" and "除了" in "".join(flat[:at]):  # 除了…还给…: gave as well, not gave back
+            return ["hái", "gěi"]
         if starts and tok in CLAUSE_START:
             return CLAUSE_START[tok].split()
         if tok in SPLIT_READINGS:
@@ -453,20 +625,141 @@ def build_sentences(
         whole = [SANDHI.get(c, {}).get(r[0], r[0]) for c, r in zip(tok, pypinyin_pinyin(tok, style=Style.TONE))]
         if len(whole) != len(tok) or len(apart) != len(tok):
             return apart
-        listed = cedict.readings(tok)
+        listed = [] if loose else cedict.readings(tok)
         if len(listed) == 1:
             read = listed[0]
         elif listed:
             read = apart if apart in listed else whole if whole in listed else listed[0]
         else:
-            read = whole
+            read = apart if loose else whole
+        inside: dict[int, str] = {}  # a character's reading in a dictionary word inside the word, by its place
+        begins = [sum(len(p) for p in pieces[:i]) for i in range(len(pieces) + 1)]
+        i = 0
+        while not listed and i < len(pieces):
+            for j in range(len(pieces), i + 1, -1):  # the longest run of pieces first
+                found = cedict.readings("".join(pieces[i:j])) if j - i < len(pieces) else []
+                if len(found) == 1:
+                    inside.update(zip(range(begins[i], begins[j]), found[0]))
+                    i = j - 1
+                    break
+            i += 1
+        # the characters pypinyin reads in no phrase: those have its commonest reading, whatever they
+        # mean. In a phrase its reading stands (为 in 天下为公), but for 地 and 得, which its phrases get
+        # wrong (不停地 as dì)
+        single, pos = set(range(len(tok))) if loose else set(), 0
+        for word in pypinyin_words.cut(tok):
+            if len(word) == 1:
+                single.add(pos)
+            pos += len(word)
         out: list[str] = []
-        for piece in pieces:
+        for i, piece in enumerate(pieces):
             pos = len(out)
             out += (apart if len(piece) > 1 else read)[pos : pos + len(piece)]
-            if len(piece) == 1 and unstressed(out[pos], apart[pos]) and out[pos] not in taught[piece]:
+            if len(piece) > 1:
+                continue
+            alone = None if listed else inside.get(pos) or read_lone(piece, flat, at + i, phrase=pos not in single)
+            # but not one that only drops the character's tone, unless the course teaches it both ways (得)
+            drops = bool(alone) and unstressed(alone, apart[pos])
+            if alone and not (drops and (alone not in taught[piece] or len(taught[piece]) == 1)):
+                out[pos] = alone
+            elif unstressed(out[pos], apart[pos]) and out[pos] not in taught[piece]:
                 out[pos] = apart[pos]
         return out
+
+    kinds = {hanzi: set("/".join(w.get("pos") or "" for w in same).split("/")) - {""} for hanzi, same in by_hanzi.items()}
+
+    def kind(tok: str) -> set[str]:
+        """The course's parts of speech for a word; for a word it has none for, its last character's."""
+        return kinds.get(tok) or kinds.get(tok[-1:], set())
+
+    def verbish(tok: str) -> bool:
+        """Whether the word is a verb or an adjective that 得 or 过 can lean on (跑 in 跑得快)."""
+        return bool(kind(tok) & {"V", "Adj"}) and tok not in HELPING and tok[-1:] not in HELPING
+
+    def two_words(tok: str, prev: str, nxt: str) -> bool:
+        """Whether a course word is here two words that only stand side by side: those of
+        TWO_WORDS; 穿着 before what is worn (穿 着, not the noun chuānzhuó); 得了 after a verb
+        (帮得了, de liǎo, not déle); 背着 before what is carried on the back (bēi zhe, not bèizhe,
+        behind someone's back); 同行 that isn't someone of the same trade (伴我同行)."""
+        if tok in TWO_WORDS:
+            return True
+        if tok == "穿着":
+            return bool(HAN.search(nxt)) and nxt not in ("上", "打扮") and nxt[:1] != "前"
+        if tok == "得了":
+            return verbish(prev) and prev != "并"
+        if tok == "背着":
+            return nxt in ("书包", "包", "背包", "行李", "孩子")
+        return tok == "同行" and prev not in ("的", "是", "个", "位", "名")
+
+    def read_lone(
+        ch: str, flat: list[str], j: int, near: tuple[str, str] | None = None, phrase: bool = False
+    ) -> str | None:
+        """The reading of a character that is a sentence word on its own, or a character of a word
+        that is none (read_split), from the course words either side (`flat[j]` is the character;
+        `near` is the splitter's words either side of one that is a word on its own, which
+        LONE_AT's older entries name); None to leave it pypinyin's. `phrase`: pypinyin reads it in
+        a phrase, and then only LONE_AT and the rules for 地 and 得 are let to say otherwise. In
+        turn: LONE_AT; the rules below for the
+        characters whose reading follows from their neighbours (了 is liǎo in 来得了; 长 is zhǎng
+        before 得 or 着; 地 is dì at the end of a sentence; 数 is shù before a number; 得 is de
+        after a verb, dé before a
+        noun and děi before a verb; 过 is guo after a verb; 只 and 种 are measure words after a
+        number or 这; 为 is wéi after 以 or a verb of naming, and before a figure; 还 is huán before
+        what is given back; 落 is là in 把…落在; 当 is dàng in 把…当…; 啊 and 哦 by their place in
+        the clause);
+        LONE_DEFAULT; and the course's reading, where it teaches one only (教 jiāo, for which
+        pypinyin gives jiào)."""
+        prev, nxt = flat[j - 1] if j else "", flat[j + 1] if j + 1 < len(flat) else ""
+        for before, after in ([near] if near else []) + [(prev, nxt)]:
+            for at in ((before, ch, after), (before, ch, None), (None, ch, after)):
+                if at in LONE_AT:
+                    return LONE_AT[at]
+        if phrase and ch not in "地得":
+            return None
+        first = max((i + 1 for i in range(j) if not HAN.search(flat[i])), default=0)
+        clause = "".join(flat[first:j])  # the words before it since the last stop
+        after = nxt + (flat[j + 2] if j + 2 < len(flat) else "")
+        if ch == "了" and prev == "得" and j >= 2 and verbish(flat[j - 2]) and flat[j - 2] != "并":
+            return "liǎo"  # 来得了, 帮得了: can
+        if ch == "长" and (nxt in ("得", "着", "回", "有", "不大") or after in ("不大", "不高")):
+            return "zhǎng"  # grows
+        if ch == "地" and nxt[:1] in ("", "。", "！", "？", ".", "!", "?"):
+            return "dì"  # 玉米地。 is ground: the 地 of 慢慢地 has a verb after it
+        if ch == "数" and (nxt[:1] in COUNTING or nxt in ("里", "个")):
+            return "shù"  # several
+        if ch == "得":
+            if nxt in DEGREE or after in DEGREE or (verbish(prev) and prev not in ("还", "准")) or prev == "快":
+                return "de"
+            if prev[-1:] in NUMBERS and nxt[:1] in NUMBERS:
+                return "dé"  # 二得三: makes
+            return "dé" if not HAN.search(nxt) or nxt in ("了", "过") or kinds.get(nxt) == {"N"} else "děi"
+        if ch == "过":
+            return "guo" if verbish(prev) else "guò"
+        if ch == "只":
+            if prev in ("这", "那") and nxt in HELPING:
+                return "zhǐ"  # 那只会…: that only…
+            thing = near[1] if near else nxt  # the splitter's word after it: 老狗 in 这是只老狗
+            return "zhī" if prev[-1:] in COUNTING or (prev[-1:] in "了有是" and kind(thing) == {"N"}) else "zhǐ"
+        if ch == "种":
+            return "zhǒng" if prev[-1:] in COUNTING | set("是么各某同另多有少换") or prev[-1:].isdigit() else "zhòng"
+        if ch == "为":
+            named = "以" in flat[first:j] or prev in BECOMING
+            named = named or any(v in clause for v in ("任命", "选", "称", "看待", "翻译"))
+            return "wéi" if named or nxt[:1].isdigit() else "wèi"
+        if ch == "还":
+            back = nxt in ("了", "的", "回去", "回来", "我", "你", "他", "她", "钱", "债")
+            return "huán" if back or ("把" in clause and nxt in ("到", "上")) else "hái"
+        if ch == "落":
+            return "là" if nxt.startswith("在") and "把" in clause else "luò"
+        if ch == "当" and ("把" in clause or "拿" in clause):
+            return "dàng"
+        if ch == "啊":
+            return "a" if HAN.search(prev) else "á" if nxt[:1] in "？?" else "ā"
+        if ch == "哦":
+            return "o" if HAN.search(prev) and not HAN.search(nxt) else "ò"
+        if ch in LONE_DEFAULT:
+            return LONE_DEFAULT[ch]
+        return next(iter(taught[ch])) if len(taught[ch]) == 1 else None
 
     def choose(hanzi: str, reading: str, sure: bool) -> dict:
         """The course word written `hanzi` that is read so: exactly, if the reading is `sure`
@@ -474,7 +767,10 @@ def build_sentences(
         character on its own gets its commonest reading, whatever it means there); or else the
         one taught first."""
         cands = by_hanzi[hanzi]
-        for same in (lambda w: sure and w["pinyin"] == reading, lambda w: toneless(w["pinyin"]) == toneless(reading)):
+        for same in (
+            lambda w: sure and spelt(w["pinyin"]) == spelt(reading),
+            lambda w: toneless(w["pinyin"]) == toneless(reading),
+        ):
             for w in cands:
                 if same(w):
                     return w
@@ -483,32 +779,71 @@ def build_sentences(
     sentences, needs = [], []
     for sid, zh, en in raw:
         tokens_out, need, ok = [], [], True
+        toks = []
         for tok in jieba.lcut(zh):
+            toks += proper_head(tok) or [tok]
+        # each of the splitter's words as the course words it is made of (itself, if it is one, a
+        # name or not Chinese), and all of them in a row: what read_lone reads a character by
+        parts: list[list[str] | None] = []
+        names: list[str | None] = []
+        places: list[tuple[str, str, list[str]] | None] = []  # the proper nouns among them
+        loose: list[bool] = []
+        for k, tok in enumerate(toks):
+            near = (toks[k - 1] if k else "", toks[k + 1] if k + 1 < len(toks) else "")
+            loose.append(tok in vocab and two_words(tok, *near) and all(c in vocab for c in tok))
+            names.append(None if not HAN.search(tok) or tok in vocab else cedict.name_gloss(tok))
+            places.append(None if not HAN.search(tok) or names[k] else proper(tok))
+            if places[k]:
+                names[k] = places[k][1]
+            if loose[k]:
+                parts.append(list(tok))
+            elif not HAN.search(tok) or tok in vocab or names[k]:
+                parts.append([tok])
+            else:
+                parts.append(split_into_vocab(tok))
+        flat = [piece for pieces in parts for piece in pieces or []]
+        at = 0
+        for k, tok in enumerate(toks):
+            pieces, first = parts[k], at
+            at += len(pieces or [])
             if not HAN.search(tok):
                 tokens_out.append([tok, None, "", None])
                 continue
-            pieces = [tok] if tok in vocab else None
-            if pieces is None:
-                name = cedict.name_gloss(tok)
-                if name:
-                    reading = "".join(s[0] for s in pypinyin_pinyin(tok, style=Style.TONE))
-                    reading = reading[:1].upper() + reading[1:]
-                    tokens_out.append([tok, None, reading, name])
-                    continue
-                pieces = split_into_vocab(tok)
+            if places[k]:  # one word in the sentence, which still needs the course words it is written with
+                reading, _english, sylls = places[k]
+                tokens_out.append([tok, None, reading, names[k]])
+                pos = 0
+                for piece in split_into_vocab(tok):
+                    w = choose(piece, joined(sylls[pos : pos + len(piece)]), True)
+                    pos += len(piece)
+                    if w["id"] not in need:
+                        need.append(w["id"])
+                continue
+            if names[k]:
+                reading = joined([s[0] for s in pypinyin_pinyin(tok, style=Style.TONE)])
+                reading = reading[:1].upper() + reading[1:]
+                tokens_out.append([tok, None, reading, names[k]])
+                continue
             if pieces is None:
                 ok = False
                 break
+            near = (toks[k - 1] if k else "", toks[k + 1] if k + 1 < len(toks) else "")
             # pypinyin returns one list per character; regroup per piece.
             readings = [r[0] for r in pypinyin_pinyin(pieces, style=Style.TONE)]
+            lone = read_lone(tok, flat, first, near) if pieces == [tok] and len(tok) == 1 else None
+            if lone:
+                readings = [lone]
             if len(pieces) > 1:
                 starts = not tokens_out or not HAN.search(tokens_out[-1][0])
-                readings = read_split(tok, pieces, readings, starts)
+                readings = read_split(tok, pieces, readings, starts, flat, first, near, loose[k])
             pos = 0
             for piece in pieces:
-                reading = "".join(readings[pos : pos + len(piece)])
+                sylls = readings[pos : pos + len(piece)]
+                reading = joined(sylls)
                 pos += len(piece)
-                w = choose(piece, reading, len(pieces) > 1 or len(piece) > 1)
+                w = choose(piece, reading, len(pieces) > 1 or len(piece) > 1 or bool(lone))
+                if len(piece) > 1 and as_taught(w, piece, sylls):
+                    reading = w["pinyin"]  # as the course spells the word: Zhōngguó, wèi shénme, zhèr
                 tokens_out.append([piece, w["id"], reading, None])
                 if w["id"] not in need:
                     need.append(w["id"])
@@ -581,6 +916,7 @@ def main() -> None:
     )
     db.commit()
     log.info("Stroke data: %d characters", add_strokes(db))
+    log.info("Words a look-alike character also makes: %d", add_twins(db))
     db.close()
     tmp.replace(CONTENT_DB)
     log.info("Wrote %s in %.0f s", CONTENT_DB, time.time() - t0)

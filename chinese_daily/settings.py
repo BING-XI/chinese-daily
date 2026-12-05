@@ -11,7 +11,7 @@ from .paths import SETTINGS_FILE
 
 @dataclass
 class Settings:
-    words_per_day: int = 20  # the words a round tests ("Words a day"); the day's round finishes the day
+    words_per_day: int = 20  # the words a round tests ("Words in a round"); the day's round finishes the day
     new_per_day: int = 0  # new words the day's round brings by itself; "Learn 1 more word" adds the others
     sentences_per_day: int = 3
     reminder_times: list[str] = field(default_factory=lambda: ["19:00", "21:30"])
@@ -34,6 +34,9 @@ class Settings:
     # ("Speech" in Settings); with tones not tested, a tone said wrong costs nothing
     speech: bool = True
     microphone: str = ""  # a sound input by its system name; empty for the system default
+    # whether the first run's setup page has been answered (LessonWindow.render_setup); false only
+    # where there is no settings file yet
+    set_up: bool = True
 
     @classmethod
     def load(cls, path: Path = SETTINGS_FILE) -> "Settings":
@@ -43,6 +46,8 @@ class Settings:
             raw = {}
         known = {f.name for f in fields(cls)}
         s = cls(**{k: v for k, v in raw.items() if k in known})
+        if not path.exists():  # a first run: the setup page asks what there is to test with
+            s.set_up = False
         if raw.get("autoplay_audio") is False:  # the single setting this replaced
             s.play_new_words = s.play_answers = s.play_writing_tests = s.play_sentences = False
         s.volume = max(0, min(100, int(s.volume)))

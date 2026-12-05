@@ -1,0 +1,236 @@
+# Words of a kind, for family tests: a page that tests together the words of a kind you have begun
+# (chinese_daily/families.py). Written for this project on 2026-12-03; on 2026-12-05 the course's
+# words to HSK 3 were searched for words of each kind left out, and for kinds with no family.
+#
+# Each family has an id, a name shown as the page's title, and its words as written in the course.
+# The title is on the page while its words are tested, so the meaning test must not take it, or a
+# word of it, for one of them: until 2026-12-04 the places were titled "Where: above, below, in
+# front, behind", four of their answers, and until 2026-12-05 "Numbers" was taken for 万 (a great
+# number), "Days" for 后天 and 前天, and "Time words" for 时候 and 时间. A family keeps the name of its
+# kind when one of its words means the kind itself (家人 in Family, 天气 in Weather, 动物 in Animals);
+# 白天 (daytime), 家长 (family head) and 舒服 (feeling well) are left out of Times of day, Family and
+# Feelings, whose titles the test would take for them.
+# A word the course has with more than one reading is written with the reading meant ("长:cháng"):
+# until 2026-12-05 哪, 好 and 看 also stood for 哪 na (a particle), 好 hào (to be fond of) and 看 kān
+# (to look after). Characters that are more than one course word in the same reading (那, 本) stand
+# for each of them.
+# A word whose test does not take the meaning its family calls to mind is left out. Money and 号
+# (date) were left out of the first pass on 2026-12-05, because the tests of 块 and 元 took no
+# "yuan" and that of 号 no "date"; content/plain_meanings.toml adds those answers since. 毛 (ten
+# cents) is still left out of Money: listed, it would also stand for 毛 the noun (hair, L3-0475),
+# whose test does not take "ten cents".
+# tests/test_families.py checks that every word is a course word of one reading, and that no title
+# is taken for a word that does not mean the kind itself.
+
+[[family]]
+id = "question-words"
+name = "Question words"
+words = ["什么", "怎么", "怎么样", "为什么", "谁", "哪:nǎ", "哪儿", "哪里", "哪些", "几", "多少", "多久", "怎样",
+         "什么样", "干什么", "怎么办", "如何"]
+
+[[family]]
+id = "pronouns"
+name = "Pronouns"
+words = ["我", "你", "您", "他", "她", "它", "我们", "你们", "他们", "她们", "它们", "自己", "大家", "咱", "咱们", "别人",
+         "各位"]
+
+[[family]]
+id = "this-and-that"
+name = "Pointing words"
+words = ["这", "那", "这里", "那里", "这儿", "那儿", "这边", "那边", "这么", "那么", "这样", "那样", "这些", "那些"]
+
+[[family]]
+id = "numbers"
+name = "Counting"
+words = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "百", "千", "万", "亿", "两", "零", "半", "一半"]
+
+[[family]]
+id = "family"
+name = "Family"
+words = ["爸爸", "妈妈", "哥哥", "姐姐", "弟弟", "妹妹", "儿子", "女儿", "爷爷", "奶奶", "孩子", "家人", "丈夫", "妻子",
+         "父亲", "母亲", "父母", "家庭", "亲人"]
+
+[[family]]
+id = "days"
+name = "Past and future"
+words = ["今天", "明天", "昨天", "后天", "前天", "上周", "下周", "今年", "明年", "去年", "前年", "后年"]
+
+[[family]]
+id = "times-of-day"
+name = "Times of day"
+words = ["早上", "早晨", "上午", "中午", "下午", "晚上", "夜", "夜里", "半夜", "早", "晚"]
+
+[[family]]
+id = "now-and-then"
+name = "Words for when"
+words = ["现在", "以前", "以后", "刚才", "刚", "刚刚", "已经", "马上", "立刻", "一会儿", "最近", "后来", "当时", "那时候",
+         "从前", "曾经", "将来", "时候", "时间"]
+
+[[family]]
+id = "weekdays"
+name = "Calendar"
+words = ["年", "月", "日", "号", "天", "星期", "周", "周末", "星期天", "星期日", "日期"]
+
+[[family]]
+id = "seasons"
+name = "Seasons"
+words = ["春天", "夏天", "秋天", "冬天"]
+
+[[family]]
+id = "clock"
+name = "The clock"
+words = ["点", "钟", "小时", "分钟", "刻", "半"]
+
+[[family]]
+id = "places"
+name = "Where things are"
+words = ["上", "下", "前", "后", "里", "外", "左", "右", "中", "中间", "旁边", "对面", "上边", "下边", "前边", "后边", "里边",
+         "外边", "左边", "右边", "上面", "下面", "前面", "后面", "里面", "外面", "里头", "内", "面前", "背后"]
+
+[[family]]
+id = "compass"
+name = "Points of the compass"
+words = ["东", "西", "南", "北", "东边", "西边", "南边", "北边", "东方", "西方", "南方", "北方"]
+
+[[family]]
+id = "size-and-amount"
+name = "Opposites: size and amount"
+words = ["大", "小", "多", "少", "长:cháng", "短", "高", "矮", "低", "远", "近", "重:zhòng", "轻", "深", "浅"]
+
+[[family]]
+id = "coming-and-going"
+name = "Opposites: movement"
+words = ["来", "去", "进", "出", "回", "上来", "下来", "进来", "出来", "回来", "出去", "回去", "进去", "上去", "下去",
+         "过来", "过去", "起来"]
+
+[[family]]
+id = "good-and-bad"
+name = "Opposites: how things are"
+words = ["好:hǎo", "坏", "对", "错", "新", "旧", "快", "慢", "冷", "热", "难", "容易", "贵", "便宜", "干净", "脏", "安全",
+         "危险", "简单", "复杂", "安静", "吵"]
+
+[[family]]
+id = "colours"
+name = "Colours"
+words = ["红", "黄", "蓝", "绿", "白", "黑", "红色", "黄色", "蓝色", "绿色", "白色", "黑色", "颜色", "彩色"]
+
+[[family]]
+id = "eating"
+name = "At the table"
+words = ["吃", "喝", "吃饭", "做饭", "饭", "早饭", "午饭", "晚饭", "早餐", "午餐", "晚餐", "饿", "渴", "饱"]
+
+[[family]]
+id = "food"
+name = "Food and drink"
+words = ["水", "茶", "咖啡", "果汁", "牛奶", "酒", "米饭", "菜", "肉", "鱼", "鸡蛋", "面包", "包子", "饺子", "汤", "水果",
+         "苹果", "食物"]
+
+[[family]]
+id = "senses"
+name = "Eyes and ears"
+words = ["看:kàn", "看见", "看到", "见", "见到", "听", "听见", "听到", "听说"]
+
+[[family]]
+id = "language"
+name = "Language"
+words = ["说", "说话", "讲", "读", "写", "问", "回答", "告诉"]
+
+[[family]]
+id = "mind"
+name = "Thoughts"
+words = ["想", "想到", "想起", "知道", "认识", "觉得", "认为", "以为", "相信", "明白", "懂", "记得", "记住", "忘", "忘记"]
+
+[[family]]
+id = "feelings"
+name = "Feelings"
+words = ["喜欢", "爱", "高兴", "快乐", "开心", "幸福", "生气", "难过", "伤心", "累", "怕", "害怕", "紧张", "放心", "满意",
+         "感动", "难受", "不好意思", "感觉", "感到"]
+
+[[family]]
+id = "measure-words"
+name = "Measure words"
+words = ["个", "本", "杯", "件", "张", "只:zhī", "条", "块", "次", "位", "岁", "口", "页", "句", "双", "份", "辆", "遍",
+         "瓶", "篇", "段", "套", "座", "层", "封", "片", "场", "种:zhǒng"]
+
+[[family]]
+id = "money"
+name = "Money"
+words = ["钱", "元", "块", "买", "卖", "贵", "便宜"]
+
+[[family]]
+id = "modal-verbs"
+name = "Modal verbs"
+words = ["会", "能", "可以", "可能", "要", "想", "应该", "必须", "愿意", "敢", "需要"]
+
+[[family]]
+id = "linking-words"
+name = "Linking words"
+words = ["和", "跟", "还是", "或者", "但是", "可是", "不过", "因为", "所以", "因此", "如果", "要是", "只要", "虽然", "而且",
+         "并且", "然后"]
+
+[[family]]
+id = "degree"
+name = "Words of degree"
+words = ["很", "太", "非常", "最", "更", "比较", "特别", "十分", "有点儿", "越"]
+
+[[family]]
+id = "body"
+name = "Parts of the body"
+words = ["身体", "头:tóu", "头发", "脸", "眼睛", "眼", "嘴", "口", "手", "脚", "腿", "心"]
+
+[[family]]
+id = "animals"
+name = "Animals"
+words = ["动物", "狗", "猫", "鸟", "鱼", "鸡", "马", "牛", "羊", "猪"]
+
+[[family]]
+id = "weather"
+name = "Weather"
+words = ["天气", "风", "雨", "下雨", "雪", "下雪", "云", "晴", "晴天", "阴", "阴天", "冷", "热", "凉快", "暖和", "气温"]
+
+[[family]]
+id = "nature"
+name = "Nature"
+words = ["山", "河", "海", "湖", "树", "草", "太阳", "月亮", "星星"]
+
+[[family]]
+id = "getting-about"
+name = "Travel"
+words = ["车", "汽车", "火车", "飞机", "船", "出租车", "地铁", "自行车", "公共汽车", "公交车", "开车", "打车", "骑车", "上车",
+         "下车"]
+
+[[family]]
+id = "town"
+name = "Places in town"
+words = ["商店", "商场", "超市", "饭店", "饭馆", "医院", "银行", "公园", "图书馆", "电影院", "机场", "车站", "地铁站", "公司"]
+
+[[family]]
+id = "school"
+name = "Education"
+words = ["学校", "小学", "中学", "高中", "大学", "学生", "同学", "上学", "放学", "上课", "下课", "课", "课本", "作业", "考试",
+         "教室", "学期", "年级"]
+
+[[family]]
+id = "jobs"
+name = "Jobs"
+words = ["老师", "教师", "医生", "工人", "司机", "经理", "警察", "记者"]
+
+[[family]]
+id = "home"
+name = "At home"
+words = ["房子", "房间", "门", "桌子", "椅子", "床", "洗手间"]
+
+[[family]]
+id = "clothes"
+name = "Clothes"
+words = ["衣服", "穿", "鞋", "裤子", "短裤", "裙子", "衬衫"]
+
+[[family]]
+id = "sport"
+name = "Sport"
+words = ["运动", "跑", "跑步", "游泳", "打球", "篮球", "足球", "比赛"]
+
+[[family]]
+id = "countries"
+name = "The world"
+words = ["中国", "外国", "国家", "汉语", "中文", "英语"]

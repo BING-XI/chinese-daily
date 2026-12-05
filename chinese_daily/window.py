@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import html
+import itertools
 import logging
 import math
 import re
@@ -15,7 +16,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, QSize, Qt, QTimer, Signal
 from PySide6.QtCore import QPointF
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtGui import (QColor, QFont, QFontInfo, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath,
+                           QPen, QShortcut)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -33,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import course as crs
+from . import families
 from . import glyphs, icons
 from . import hearing as hr
 from . import meaning as mn
@@ -47,33 +50,55 @@ from .audio import Speech
 from .drawing import LABEL_PT as PAD_LABEL_PT, PART_PT as PAD_PART_PT, PIECE_GAP, DrawingPad, DrawingResult, pen_display
 from .grading import pinyin_score, reading_score, writing_score
 from .paths import APP_NAME
+from .pinyin_boxes import PinyinBoxes
+from .guide import Guide
 from .pinyin_help import PinyinHelp
-from .memory import THRESHOLD, lower_mark, missed, percent, right
-from .session import WELL_LEARNED, Attempt, Session, Step, heard
+from .memory import THRESHOLD, Memory, lower_mark, missed, percent, right
+from .session import Attempt, Session, Step, heard
 from .settings import Settings
 from .settings_page import READING, TESTED, SettingsForm
 from .store import TONE_MISTAKE_DAYS, CharInfo, Example, SimilarGroup, Store, Word, join_pinyin
 from .strokes import Character, part_strokes, strokes_to_give
 from .tts import TONE_EXAMPLES
-from .theme import ACCENT, INK, LINE, MUTED, TONE_COLOURS, TONE_NAMES, TONE_SHAPES, label
+from .theme import ACCENT, ADDED, INK, LINE, MUTED, TONE_COLOURS, TONE_NAMES, TONE_SHAPES, label
 
 LATIN = re.compile(r"[A-Za-zÀ-ɏ]+|[^A-Za-zÀ-ɏ]+")
 # Examples for the typing hint; one that shares a character with the card would give it away.
 log = logging.getLogger(__name__)
 
-NARROW = 760  # the width of a page with little on it (home, tests, sentences, poems)
+# the width of a page with little on it (home, tests, sentences, poems), and of a page of reading
+# (a course lesson, a sound's page, a tone change, a tone explainer): until 5 December 2026 those
+# were WIDE, and a line of the course ran to about 200 characters in a maximised window
+NARROW = 760
 READING_GROUP = 880  # the width of a reading test of a group: each word with two boxes beside it
 WIDE = 1680  # the width of a page with a lot on it, which falls into columns where they fit
 CARD_WIDTH = 360  # the narrowest card of a group's results: four fit side by side on a wide page
 RESULTS_WIDE = 2000  # the width of a group's result page
 TEST_PAUSE = 1.0  # seconds after a test appears before Enter or the Check button can check it
+AGAIN, NOT_AGAIN = "Again in this round", "Not again in this round"  # a result's line for a word not passed
+LIST_ORDERS = (("new", "Newest"), ("score", "Lowest score"))  # the word list's orders: (key, name)
+# the four pronunciation pages, which share a row of tabs: (page, name, key)
+PRONUNCIATION = (("course", "Course", "C"), ("hearing", "Tones", "T"), ("sounds", "Sounds", "V"),
+                 ("tones", "Tone mistakes", "M"))
 CHECK, CHECK_ANYWAY = "Check  ⏎", "Check anyway  ⏎"  # the second once something looks unfinished
 GIVE_UNTIL = 2  # a character starts with strokes drawn until it is written without a stroke shown on this many days
+WHOLE_FROM = 2  # a word is drawn whole once each of its characters is written without a stroke shown on this many days
 MEANING_BOXES = ("meaning", "another meaning", "a third meaning")  # what a word's meaning boxes say when empty
 UNSURE = 0.75  # a speaking result names the part the judge was least sure of, if it was less sure than this
-GREEN = TONE_COLOURS[3]
-ORANGE = TONE_COLOURS[2]
-RED = "#c62828"
+# Right, nearly right and wrong are told by a mark in ink (✓ ≈ ✗), not by a colour: red, orange,
+# green and blue are the tones'. Until 2026-12-04 they also meant wrong, nearly right and right,
+# so that an orange dāo in a result read either way, and a hearing result showed a wrong first
+# tone as a red 1 and a right one as a green 1.
+
+
+def score_mark(score: float, lower: bool = False) -> str:
+    """The mark for a try's score: ✓ right, ✗ a miss, ≈ between (memory.right, missed)."""
+    return "✓" if right(score, lower) else "✗" if missed(score) else "≈"
+
+
+def tick(ok: bool) -> str:
+    """✓ or ✗, bold (HTML)."""
+    return f"<b>{'✓' if ok else '✗'}</b>"
 
 
 # ---------------------------------------------------------------- rich text helpers
@@ -98,10 +123,16 @@ def tone_spans(pinyin: str) -> list[tuple[str, int | None]]:
     return out
 
 
+LATIN_STOPS = str.maketrans({"，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "、": ","})
+
+
 def pinyin_html(pinyin: str) -> str:
+    """Pinyin as HTML, each syllable in its tone's colour, with Latin punctuation: a sentence's
+    Chinese stops (？，) stood apart from the word before them, as though after a space, until
+    5 December 2026 ("shénme ？")."""
     return "".join(
         html.escape(text) if tone is None else f'<span style="color:{TONE_COLOURS[tone]}">{html.escape(text)}</span>'
-        for text, tone in tone_spans(pinyin)
+        for text, tone in tone_spans(pinyin.translate(LATIN_STOPS))
     )
 
 
@@ -132,6 +163,19 @@ def hanzi_html(hanzi: str, pinyin: str) -> str:
         f'<span style="color:{TONE_COLOURS[s.tone] if s.tone in (1, 2, 3, 4) else INK}">{html.escape(c)}</span>'
         for c, s in zip(chars, sylls)
     )
+
+
+# the word list's parts of speech (HSK 3.0), spelt out
+POS = {"N": "noun", "V": "verb", "Adj": "adjective", "Adv": "adverb", "M": "measure word", "Conj": "conjunction",
+       "Pron": "pronoun", "Prep": "preposition", "Aux": "particle", "Num": "number", "Suffix": "suffix",
+       "Prefix": "prefix", "Intj": "interjection", "Phonetic": "sound word"}  # Aux: 助词 (的, 了, 吗)
+
+
+def pos_text(pos: str) -> str:
+    """A word's parts of speech in words: "verb, noun" for "V/N". Until 2026-12-04 the codes were
+    shown as they are, and on a page with two words written the same way (还 hái and 还 huán) only
+    "Adv" and "V" told them apart."""
+    return ", ".join(POS.get(piece.strip(), piece.strip()) for piece in pos.split("/") if piece.strip())
 
 
 def range_text(low: float, high: float) -> str:
@@ -176,6 +220,7 @@ class BoxMark:
     mark: float  # 1 right, ½ nearly right, 0 wrong
     again: bool = False  # a right meaning, but one another box gave already
     accepted: bool = False  # counted as right by hand
+    added: bool = False  # and added to the word's meanings (Add my meaning)
 
 
 def mean_mark(boxes: list[BoxMark], none: float) -> float:
@@ -230,6 +275,14 @@ class Answer:
         return reading_score(self.check, self.meaning_ok, self.pinyin_asked)
 
 
+UNDO, REDO = QKeySequence("Ctrl+Z"), QKeySequence("Ctrl+Shift+Z")  # the user's G5 and G4 keys send these
+
+
+def _pressed(event, keys: QKeySequence) -> bool:
+    """Whether a key event is the keys."""
+    return QKeySequence(event.keyCombination()) == keys
+
+
 @dataclass
 class ToneAsk:
     """A tone question on the page: the word played, its syllables, and the tones given so far."""
@@ -241,6 +294,7 @@ class ToneAsk:
     audio: tuple[str, str]  # the clip played, as Speech.play takes it
     checked: bool = False
     choices: tuple[int, ...] = (1, 2, 3, 4, 5)  # the tones offered: two in the first stage (hearing.py)
+    taken: list[int] = field(default_factory=list)  # tones taken back (Undo), which Ctrl+Shift+Z puts back
 
     @property
     def wanted(self) -> int:
@@ -295,6 +349,15 @@ class CourseAsk:
     question: crs.Question
     given: str | None = None
     voice: int = -1  # the other voice played last
+
+
+@dataclass
+class SentenceTry:
+    """The English typed for the sentence on the page, once checked."""
+
+    typed: str
+    mark: float  # 1 right, ½ nearly right, 0 wrong (meaning.sentence_grade)
+    accepted: bool = False  # counted as right with Accept my answer
 
 
 @dataclass
@@ -356,6 +419,10 @@ class LessonWindow(QMainWindow):
         self.spoken: list[tuple[speaking.Heard, str] | None] = []  # a speaking test: what was heard of each word, and its recording
         self.utterances: list = []  # utterances not yet judged
         self.asking: int | None = None  # the request being judged
+        # an utterance judged as each word written the same way not yet heard (_judge_next): each
+        # request's word (its place on the page), and the answers in so far
+        self.matching: dict[int, int] = {}
+        self.matched: dict[int, speaking.Heard] = {}
         self.say_views: list[tuple[QLabel, QPushButton, QProgressBar]] = []  # each word, its mark and level meter
         # one word of a checked speaking test being said again: its place, the page's results and words
         self.resay: tuple[int, list[Answer], list[Word]] | None = None
@@ -373,8 +440,18 @@ class LessonWindow(QMainWindow):
         self.pair_cells: dict[tuple[int, int], QFrame] = {}  # the tones page's pairs
         self.pair_word: QHBoxLayout | None = None  # where the tones page shows the word a pair played
         self.voice_turn = -1  # the other voice a question on hearing played last
+        self.tone_pitch: QLabel | None = None  # on the result of a question on hearing: the pitch of the clip played
+        self.course_pitch: QLabel | None = None  # the same on the result of a question of the course
         self._course_examples: dict[tuple[str, str], list[str]] = {}  # course words with each sound
         self.course_back = "home"  # the page the course returns to
+        self.course_step = False  # the unit's page is the last page of the day's round (Step "course")
+        self.copying = False  # the copy page is up (render_copy)
+        self.copy_button: QPushButton | None = None  # its Done or Next button
+        self.round_page = None  # the page of a round the word list was opened from (_back_to_round)
+        self.sentence = None  # the sentence on the page (render_sentence), and the English typed for it once checked
+        self.sentence_try: SentenceTry | None = None
+        self.sentence_box: QLineEdit | None = None
+        self.course_dosed = False  # a run of that lesson is over, so Enter goes on
         self.course_unit: crs.Unit | None = None  # the course unit whose page is open
         self.course_run: CourseRun | None = None
         self.course_ask: CourseAsk | None = None
@@ -394,12 +471,20 @@ class LessonWindow(QMainWindow):
         self.primary = None  # callable for Enter
         self.results: list[Answer] | None = None  # one per word on the test page, once checked
         self.tested: list[Word] = []  # the words on the test page
+        self.shown_words: list[Word] = []  # those shown filled in beside them (Session.shown_with)
         self.inputs: list[tuple[QLineEdit | None, list[QLineEdit]]] = []  # each word's pinyin box and meaning boxes
+        # the syllables typed on this page, by character and reading: (character, base, tone) -> (boxes, place)
+        self.page_syllables: dict[tuple[str, str, int | None], tuple[PinyinBoxes, int]] = {}
         self.warned = False  # the test page has marked what looks unfinished, so the next check goes ahead
         self.check_button: QPushButton | None = None
         self.page = "home"  # home | done | words | word | tones | settings | lesson
         self.settings_back: str | None = None  # the page the settings page returns to; None: the lesson
         self.list_back = "home"  # the page the word list returns to
+        self.list_order = "new"  # the word list's order (LIST_ORDERS)
+        self.list_search = ""  # what its search box holds
+        self.list_found: list[str] = []  # the words it shows, in order
+        self.list_holder: QVBoxLayout | None = None  # where its rows go (_fill_word_list)
+        self.list_search_box: QLineEdit | None = None
         self.tones_back = "home"  # the page the tone mistakes return to
         self.list_scroll = 0
         self.audio_refs: list[tuple[str, str]] = []  # the clips R plays
@@ -436,9 +521,22 @@ class LessonWindow(QMainWindow):
         top_lay.setContentsMargins(30, 16, 30, 10)
         top_lay.setSpacing(8)
         row = QHBoxLayout()
-        self.title = label("", 10, MUTED, bold=True, wrap=False)
+        # centred like the count across from it: top-aligned, it stood 4 px above the count on every
+        # page once the row kept the Word list link's room (5 December 2026)
+        self.title = label("", 10, MUTED, bold=True, wrap=False, align=Qt.AlignLeft | Qt.AlignVCenter)
         self.count = label("", 10, MUTED, align=Qt.AlignRight | Qt.AlignVCenter, wrap=False)
+        # the word list from a page of a round (_round_redraw): until 2026-12-04 it opened only from
+        # the home and done pages, and Esc, which hides the window, was a round's only way out
+        self.list_link = self._link("Word list  ·  W", self.show_word_list)
+        # hidden, it keeps its room, so that the header is as tall on every page: until 5 December 2026
+        # the header grew 8 px with the link, and each page moved down between a test and its result
+        keep = self.list_link.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.list_link.setSizePolicy(keep)
+        self.list_link.hide()
         row.addWidget(self.title, 1)
+        row.addWidget(self.list_link)
+        row.addSpacing(18)
         row.addWidget(self.count)
         top_lay.addLayout(row)
         self.progress = QProgressBar()
@@ -465,6 +563,7 @@ class LessonWindow(QMainWindow):
             QShortcut(QKeySequence(key), self, activated=self._enter, autoRepeat=False)
         QShortcut(QKeySequence("R"), self, activated=self.replay)
         QShortcut(QKeySequence("A"), self, activated=self.accept_meaning)
+        QShortcut(QKeySequence("Shift+A"), self, activated=self.add_meaning)
         QShortcut(QKeySequence("W"), self, activated=self.show_word_list)
         QShortcut(QKeySequence("M"), self, activated=self.show_tone_mistakes)
         QShortcut(QKeySequence("V"), self, activated=self.show_sounds)
@@ -473,11 +572,15 @@ class LessonWindow(QMainWindow):
         QShortcut(QKeySequence("C"), self, activated=self.show_course)
         QShortcut(QKeySequence("K"), self, activated=self.keep_going)
         QShortcut(QKeySequence("S"), self, activated=self.open_settings)
+        QShortcut(QKeySequence("G"), self, activated=self.show_guide)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._find_in_list)
         QShortcut(QKeySequence("P"), self, activated=self.play_mine)
         QShortcut(QKeySequence("Escape"), self, activated=self.hide)
         for n in range(0, 10):  # a word to fill a gap with, or a tone (typed into a box, a digit stays there)
             QShortcut(QKeySequence(str(n)), self, activated=lambda n=n: self._pick_key(n))
         QShortcut(QKeySequence("Backspace"), self, activated=self._backspace)
+        QShortcut(UNDO, self, activated=self._undo)
+        QShortcut(REDO, self, activated=self._redo)
         for key in ("F1", "?"):
             QShortcut(QKeySequence(key), self, activated=self.show_pinyin_help)
 
@@ -519,27 +622,38 @@ class LessonWindow(QMainWindow):
             return False
         pad.start(chars, [len(w.hanzi) for w in words], given or [set() for _ in chars], font=self.hanzi_font,
                   labels=[self._pad_label(w) for w in words], explain=self.prompt == "both",
-                  whole=[self._drawn_whole(w) for w in words])
+                  whole=[self._drawn_whole(c) for w in words for c in w.hanzi],
+                  short_labels=[self._pad_label(w, short=True) for w in words])
         if not self.quiet:
             pad.show_on(pen_display())
         return True
 
-    def _drawn_whole(self, w: Word) -> bool:
-        """Whether the word is drawn whole on the pad and judged at the end (drawing.py): once its
-        writing is learned to WELL_LEARNED (four right days), so that it is written from memory
-        with no stroke checked, shown or given along the way."""
-        return self.store.memory(w.id, "write").consolidation >= WELL_LEARNED
+    def _drawn_whole(self, ch: str) -> bool:
+        """Whether the character is drawn whole on the pad and judged at the end (drawing.py), so
+        that it is written from memory with no stroke checked, shown or given along the way: once it
+        has been written in full with no stroke shown on WHOLE_FROM days, whatever the other
+        characters of its word (their choice of 2026-12-04; until then a word was drawn whole only
+        once each of its characters was, and until 2026-12-03 only once the word's own writing had
+        four right days, which no word had by the time it was next tested). A character drawn whole
+        and not written right (_next) is written stroke by stroke again, until it is written with no
+        stroke shown on a later day (Store.written_reliably)."""
+        return bool(self.store.strokes(ch)) and self.store.written_reliably(ch, WHOLE_FROM)
 
-    def _pad_label(self, w: Word) -> str:
+    def _pad_label(self, w: Word, short: bool = False) -> str:
         """A word's label on the pad (HTML, one line): its pinyin and first two meanings, or for a
-        word written from one of them (Session._prompt), that one alone (up to three meanings)."""
+        word written from one of them (Session._prompt), that one alone (up to three meanings). With
+        `short`, its pinyin and first meaning, which the pad shows where the label is too long for its
+        word's boxes, before shrinking it (drawing.py); none for a word written from one of them."""
+        if short and self.prompt != "both":
+            return ""
         pieces = []
         if self.prompt != "meaning":
             pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{pinyin_html(w.pinyin)}</span>")
         if self.prompt == "meaning":  # the meanings are what the word is written from
             pieces.append(f"<span style='font-size:15pt'>{html.escape('; '.join(w.meanings[:3]))}</span>")
         elif self.prompt == "both":
-            pieces.append(f"<span style='font-size:15pt; color:{MUTED}'>{html.escape('; '.join(w.meanings[:2]))}</span>")
+            shown = w.meanings[:1 if short else 2]
+            pieces.append(f"<span style='font-size:15pt; color:{MUTED}'>{html.escape('; '.join(shown))}</span>")
         return PIECE_GAP.join(pieces)
 
     def _helped(self, ch: str) -> bool:
@@ -638,15 +752,15 @@ class LessonWindow(QMainWindow):
         p.translate(1 / scale - box.left(), 0)
         p.fillPath(path, QColor(INK))
         p.end()
-        buf = QBuffer()
-        buf.open(QIODevice.WriteOnly)
-        img.save(buf, "PNG")
-        data = base64.b64encode(bytes(buf.data())).decode()
-        return f"<img src='data:image/png;base64,{data}' width={width} height={math.ceil(height)} align='middle'>"
+        return self._image_html(img, width, math.ceil(height), " align='middle'")
 
     def _drawing_finished(self) -> None:
         """The last stroke of a writing test: check it, once every box is filled in too, unless
-        the pinyin typed has a syllable without a tone number (_unfinished)."""
+        the pinyin typed has a syllable without a tone number (_unfinished). On the copy page, a copy
+        drawn whole has been judged (Done on the pad)."""
+        if self.copying:
+            self._copy_judged()
+            return
         if (self.page == "lesson" and self.results is None and self.direction == "write"
                 and all(f.text().strip() for f in self._fields())):
             if not self.warned and self._unfinished():  # a tone number missing from the pinyin typed
@@ -664,14 +778,20 @@ class LessonWindow(QMainWindow):
             self.hide()
         elif key == Qt.Key_F1:
             self.show_pinyin_help()
+        elif _pressed(event, UNDO):
+            self._undo()
+        elif _pressed(event, REDO):
+            self._redo()
         elif isinstance(self.focusWidget(), QLineEdit):
             QApplication.sendEvent(self.focusWidget(), event)
+        elif key == Qt.Key_A and event.modifiers() & Qt.ShiftModifier:
+            self.add_meaning()
         else:
             {Qt.Key_R: self.replay, Qt.Key_A: self.accept_meaning, Qt.Key_W: self.show_word_list,
              Qt.Key_M: self.show_tone_mistakes, Qt.Key_V: self.show_sounds, Qt.Key_K: self.keep_going,
              Qt.Key_P: self.play_mine, Qt.Key_T: self.show_tones_page, Qt.Key_H: self._key_h,
              Qt.Key_C: self.show_course, Qt.Key_Backspace: self._backspace,
-             Qt.Key_S: self.open_settings}.get(key, lambda: None)()
+             Qt.Key_S: self.open_settings, Qt.Key_G: self.show_guide}.get(key, lambda: None)()
 
     def prepare(self) -> None:
         """Build today's session if needed and draw the current page."""
@@ -752,12 +872,25 @@ class LessonWindow(QMainWindow):
         self.speech.stop()
         self.pinyin_help_dialog().exec()
 
+    def guide_dialog(self) -> Guide:
+        return Guide(self.settings, self)
+
+    def show_guide(self) -> None:
+        """The guide (guide.py), from the home and done pages (G) and after a first run's setup."""
+        if self.page in ("home", "done", "setup"):
+            self.speech.stop()
+            self.guide_dialog().exec()
+
     # ------------------------------------------------------------ page plumbing
     @property
     def hanzi_font(self) -> str:
         return self.settings.hanzi_font
 
     def _top(self, title: str, right: str = "", progress: float | None = None) -> None:
+        """The header: the page's title, the text across from it, and the bar under them, filled to
+        `progress`, or as far as the round has gone if that is None. A page outside a round gives 0:
+        until 5 December 2026 the word list, the sounds pages and the tone mistakes showed the round's
+        bar, full and red after a round."""
         self.title.setText(html.escape(title))
         self.count.setText(html.escape(right))
         if progress is None and self.session is not None:
@@ -805,13 +938,16 @@ class LessonWindow(QMainWindow):
         super().resizeEvent(event)
         self.fold_timer.start()
 
-    def _page(self, margins=(44, 32, 44, 32), max_width: int = NARROW) -> QVBoxLayout:
+    def _page(self, margins=(44, 32, 44, 32), max_width: int = NARROW, bare: bool = False) -> QVBoxLayout:
+        """The page's card, to fill. A `bare` one, for a page of cards of its own, has no background
+        or border, and its cards stand on the paper: until 5 December 2026 they stood in it, two
+        frames one inside the other."""
         page = QWidget()
         page.setObjectName("page")
         row = QHBoxLayout(page)
         row.setContentsMargins(22, 2, 22, 6)
         card = QFrame()
-        card.setObjectName("card")
+        card.setObjectName("bare" if bare else "card")
         card.setMaximumWidth(max_width)
         lay = QVBoxLayout(card)
         lay.setContentsMargins(*margins)
@@ -833,6 +969,7 @@ class LessonWindow(QMainWindow):
         for b in buttons:
             self.footer_layout.addWidget(b)
         self.footer_layout.addStretch(1)
+        self.list_link.setVisible(self._round_redraw() is not None)  # a page is drawn in full by now
 
     def _button(self, text: str, fn, primary: bool = False) -> QPushButton:
         b = QPushButton(text)
@@ -865,14 +1002,44 @@ class LessonWindow(QMainWindow):
         lay.addLayout(row)
 
     def _page_links(self, lay: QVBoxLayout, explainer: bool = False) -> None:
-        """The home or done page's links, in two rows, since one row is wider than the page."""
-        self._centred(lay, self._link("Word list  ·  W", self.show_word_list),
-                      self._link("Tone mistakes  ·  M", self.show_tone_mistakes),
-                      self._link("Settings  ·  S", self.open_settings), spacing=24)
-        self._centred(lay, self._link("Course  ·  C", self.show_course),
-                      self._link("Sounds  ·  V", self.show_sounds),
-                      self._link("Tones  ·  T", self.show_tones_page),
-                      *([self._link("Pinyin explainer  ·  F1", self.show_pinyin_help)] if explainer else []), spacing=24)
+        """The home or done page's links. Pronunciation opens the course, the first of four pages
+        that share a row of tabs (_pronunciation_tabs); until 2026-12-04 each of the four had a link
+        here, five of the page's seven links."""
+        first = [self._link("Word list  ·  W", self.show_word_list), self._link("Pronunciation  ·  C", self.show_course),
+                 self._link("Settings  ·  S", self.open_settings)]
+        guide = self._link("Guide  ·  G", self.show_guide)
+        if explainer:  # five links are wider than a narrow page: two rows
+            self._centred(lay, *first, spacing=24)
+            self._centred(lay, guide, self._link("Pinyin explainer  ·  F1", self.show_pinyin_help), spacing=24)
+        else:
+            self._centred(lay, *first, guide, spacing=24)
+
+    def _pronunciation_from(self) -> str | None:
+        """Where a pronunciation page opened now goes back to: the home or done page it is opened
+        from, or, from another of the four, where that one goes back; None from any other page."""
+        if self.page in ("home", "done"):
+            return self.page
+        return {"course": self.course_back, "hearing": self.hearing_back, "sounds": self.sounds_back,
+                "tones": self.tones_back}.get(self.page)
+
+    def _pronunciation_tabs(self, lay: QVBoxLayout, current: str, back: str) -> None:
+        """The row of tabs at the top of the four pronunciation pages (PRONUNCIATION), the page
+        shown switched on; a tab, or its key, opens its page, which goes back where this one does."""
+        opens = {"course": self.render_course, "hearing": self.render_tones_page, "sounds": self.render_sounds_list,
+                 "tones": self.render_tone_mistakes}
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch(1)
+        for page, name, key in PRONUNCIATION:
+            b = t.toggle(f"{name}  ·  {key}", page == current)
+            if page == current:
+                b.clicked.connect(lambda _checked=False, b=b: b.setChecked(True))
+            else:
+                b.clicked.connect(lambda _checked=False, page=page: opens[page](back=back))
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addSpacing(8)
 
     def _enter(self) -> None:
         if self.primary:
@@ -896,12 +1063,37 @@ class LessonWindow(QMainWindow):
         b.clicked.connect(self.replay if shortcut else lambda: self.speech.play(kind, ref))
         return b
 
+    def _listen_all(self, refs: list[tuple[str, str]]) -> QPushButton:
+        """A Listen button that plays the clips one after another."""
+        b = self._audio_button(*refs[0], shortcut=False)
+        b.clicked.disconnect()
+        b.clicked.connect(lambda _checked=False: self.speech.play_all(refs))
+        return b
+
     def _tile(self, big: str, small: str, big_size: float = 22, family: str | None = None) -> QFrame:
-        tile, lay = t.frame("tile", margins=(16, 12, 16, 12), spacing=2)
+        # sides of 14 px: at 16, "words due tomorrow" (128.2 px) broke in a done page's tile of 160
+        tile, lay = t.frame("tile", margins=(14, 12, 14, 12), spacing=2)
         lay.addWidget(label(big, big_size, INK, bold=True, family=family, align=Qt.AlignCenter))
         lay.addWidget(label(small, 9.5, MUTED, align=Qt.AlignCenter))
         tile.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         return tile
+
+    def _tile_grid(self, stats: list[tuple[str, str]]) -> QGridLayout:
+        """Tiles in rows of three, or of four when there are seven or more, two columns of the grid to
+        a tile, so that a last row of fewer stands centred under the rest: until 5 December 2026
+        seven tiles left a hole at the end of the second row."""
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        across = 3 if len(stats) <= 6 else 4
+        rows = (len(stats) + across - 1) // across
+        last = len(stats) - (rows - 1) * across  # tiles in the last row
+        for i, (big, small) in enumerate(stats):
+            row, col = divmod(i, across)
+            shift = across - last if row == rows - 1 else 0
+            grid.addWidget(self._tile(big, small), row, 2 * col + shift, 1, 2)
+        for col in range(2 * across):
+            grid.setColumnStretch(col, 1)
+        return grid
 
     def _seal(self, size: int = 76) -> QLabel:
         dpr = self.devicePixelRatio()
@@ -934,6 +1126,9 @@ class LessonWindow(QMainWindow):
         if status.done and not s.queue:
             self.render_done()
             return
+        if not self.settings.set_up and not self.store.known_count():
+            self.render_setup()
+            return
         self.page = "home"
         self.tone, self.hear_run = None, None
         self._hide_pad()
@@ -941,8 +1136,10 @@ class LessonWindow(QMainWindow):
         lay.addStretch(1)
         lay.addWidget(self._seal(150))
         lay.addSpacing(6)
-        lay.addWidget(label("今天的课", 34, family=self.hanzi_font, align=Qt.AlignCenter))
-        lay.addWidget(label("Today's lesson", 12, MUTED, align=Qt.AlignCenter))
+        # "round" names the unit throughout (until 2026-12-04 this was 今天的课, Today's lesson, beside
+        # "Again in this round" and "Words a day"); 轮 lún is a round, as of a game or of talks
+        lay.addWidget(label("今天这一轮", 34, family=self.hanzi_font, align=Qt.AlignCenter))
+        lay.addWidget(label("Today's round", 12, MUTED, align=Qt.AlignCenter))
         lay.addSpacing(18)
 
         tests = len({st.ref for st in s.queue if st.kind == "test" and st.direction != "similar"})
@@ -955,7 +1152,10 @@ class LessonWindow(QMainWindow):
         if s.similar_left:
             tiles.addWidget(self._tile(str(s.similar_left), "comparison" + "s" * (s.similar_left != 1)
                                        + " of similar words"))
-        sentences = max(0, self.settings.sentences_per_day - self.store.sentences_done(s.day))
+        # no more than there are to read: a first lesson, of one word, has no sentence made of words met
+        # (until 2026-12-04 it promised the day's three all the same)
+        sentences = min(max(0, self.settings.sentences_per_day - self.store.sentences_done(s.day)),
+                        len(self.store.readable_sentence_ids()))
         if sentences:
             tiles.addWidget(self._tile(str(sentences), "sentence" + "s" * (sentences != 1) + " to read"))
         if tiles.count():
@@ -963,12 +1163,57 @@ class LessonWindow(QMainWindow):
         if s.catch_up:
             lay.addSpacing(6)
             lay.addWidget(label("Catch-up day: tests only", 10.5, ACCENT, align=Qt.AlignCenter))
-        lay.addStretch(2)
+        # the tests and links 40 px under the tiles (30 and the layout's spacing), the whole centred:
+        # until 5 December 2026 a stretch twice the one above put them at the foot of the card, 360 px
+        # under the tiles when maximised. No more: the done page has to fit a window of 820 x 860, and
+        # a scroll area measures a page by the height it would like, so a gap can't give way.
+        lay.addSpacing(30)
         lay.addLayout(self._test_toggles())
         lay.addSpacing(10)
         self._page_links(lay, explainer=True)
+        lay.addStretch(1)
         self.primary = self.start
         self._set_footer([self._button("Start  ⏎", self.start, primary=True)])
+
+    def render_setup(self) -> None:
+        """A first run's page, before the home page: what there is to test with, a pen display and
+        a microphone, each switched on if one is found. Start keeps the answers as the Characters
+        and Speech settings, opens the guide once, and goes on to the home page. (Until 2026-12-04
+        a first run began on the home page with "No pen display found" in bold red, whether or not
+        there was to be one.)"""
+        self.page = "setup"
+        self.tone, self.hear_run = None, None
+        self._hide_pad()
+        self._top("Setup", progress=0)
+        have = {"drawing": pen_display() is not None, "speech": microphone.connected()}
+        lay = self._page(margins=(44, 40, 44, 28))
+        lay.addStretch(1)
+        lay.addWidget(self._seal(150))
+        lay.addSpacing(6)
+        lay.addWidget(label("你好", 34, family=self.hanzi_font, align=Qt.AlignCenter))
+        lay.addWidget(label("Hello", 12, MUTED, align=Qt.AlignCenter))
+        lay.addSpacing(22)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch(1)
+        row.addWidget(t.section("You have"), 0, Qt.AlignVCenter)
+        row.addSpacing(4)
+        for key, name in (("drawing", "A pen display"), ("speech", "A microphone")):
+            row.addWidget(t.toggle(name, have[key], lambda on, key=key: have.__setitem__(key, on)))
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(2)
+
+        def start():
+            self.settings.drawing, self.settings.speech = have["drawing"], have["speech"]
+            self.settings.set_up = True
+            self._settings_changed()
+            self.show_guide()
+            self.prepare()
+            self.status_changed.emit()
+
+        self.primary = start
+        self._set_footer([self._button("Start  ⏎", start, primary=True)])
 
     def start(self) -> None:
         self.started = True
@@ -994,32 +1239,29 @@ class LessonWindow(QMainWindow):
         lay.addWidget(label("完成了！", 34, family=self.hanzi_font, align=Qt.AlignCenter))
         lay.addWidget(label("Done for now" if again else "Done for today", 12, MUTED, align=Qt.AlignCenter))
         lay.addSpacing(18)
-        grid = QGridLayout()
-        grid.setSpacing(10)
         stats = [
             (str(status.streak), "day streak" if status.streak == 1 else "days streak"),
             (str(totals["words"]), "words learned"),
             (str(totals["chars"]), "characters you can read"),
             (str(totals["sentences"]), "sentences read"),
             (f"{first_right}/{tested}", "right first time today"),
-            (str(tomorrow), "words due tomorrow"),
+            # with the size of a round, since a round tests that many and the rest wait (116 due against 20)
+            (str(tomorrow), f"words due tomorrow<br>rounds of {self.settings.words_per_day}"),
         ]
         if again:
             at = max(again[0][1], self.store.now()).astimezone().strftime("%H:%M")
             stats.insert(5, (str(len(again)), f"{'word' if len(again) == 1 else 'words'} to read again from {at}"))
-        across = 3 if len(stats) <= 6 else 4
-        for i, (big, small) in enumerate(stats):
-            grid.addWidget(self._tile(big, small), i // across, i % across)
-        lay.addLayout(grid)
+        lay.addLayout(self._tile_grid(stats))
         poems = self.store.unlocked_poems()
         if poems:
             lay.addSpacing(8)
             names = "  ·  ".join(html.escape(p.title) for p in poems)
             lay.addWidget(label(f"Poems you can read: {names}", 12, family=self.hanzi_font, align=Qt.AlignCenter))
-        lay.addStretch(2)
+        lay.addSpacing(30)  # as on the home page: one group, centred
         lay.addLayout(self._test_toggles())
         lay.addSpacing(10)
         self._page_links(lay)
+        lay.addStretch(1)
         n = self.settings.new_per_day or 1
         buttons = [self._button(f"Learn {plural(n, 'more word')}", lambda: self._learn_more(n))]
         if any(m.learned for m in self.store.all_memory()):
@@ -1031,8 +1273,10 @@ class LessonWindow(QMainWindow):
     def _test_toggles(self) -> QHBoxLayout:
         """A button for each kind of test (TESTED), on while those tests are given. Of Meaning and
         Pinyin, the only one on can't be switched off, because a reading test asks for one of them.
-        Without a pen display, Characters is off and can't be switched on, with a warning beside it;
-        the setting itself is kept, so writing tests come back once the pen display is found."""
+        Without a pen display, Characters is off and can't be switched on; the setting itself is
+        kept, so writing tests come back once the pen display is found, and while it is on and no
+        pen display is found, a warning stands beside it (none for someone who has said, at a first
+        run or here, that there is none)."""
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch(1)
@@ -1045,7 +1289,7 @@ class LessonWindow(QMainWindow):
             b = t.toggle(name, getattr(self.settings, key) and usable, lambda on, key=key: self._switch_test(key, on))
             b.setEnabled(reading != [key] and usable)
             row.addWidget(b)
-            if not usable:
+            if not usable and self.settings.drawing:
                 row.addWidget(label("No pen display found", 10, ACCENT, bold=True, wrap=False), 0, Qt.AlignVCenter)
         row.addStretch(1)
         return row
@@ -1148,6 +1392,8 @@ class LessonWindow(QMainWindow):
         self.resay, self.drill, self.drill_answer, self.drill_lay, self.drill_meter = None, None, None, None, None
         self.drill_focus = None
         step = self.session.current()
+        self.course_step, self.copying = False, False
+        self.sentence, self.sentence_try = None, None
         self.status_changed.emit()
         if step.kind != "test":
             self._hide_pad()
@@ -1171,6 +1417,8 @@ class LessonWindow(QMainWindow):
             self.render_sounds(step)
         elif step.kind == "tone":
             self.render_tone_question(step)
+        elif step.kind == "course":
+            self.render_course_step()
 
     def _card_top(self, what: str) -> None:
         s = self.session
@@ -1190,29 +1438,43 @@ class LessonWindow(QMainWindow):
         lay.addSpacing(8)
         # The meanings and an example on the left, the characters' etymology on the right; one
         # under the other where they don't fit side by side.
-        lay.addWidget(t.Columns(self._word_panes(w, show_example), min_width=420, most=2, spacing=(36, 18)))
+        lay.addWidget(t.Columns(self._word_panes(w, show_example, family=True), min_width=420, most=2,
+                                spacing=(36, 18)))
 
-    def _chips(self, w: Word) -> list[QLabel]:
-        """The word's HSK level, part of speech, and memory scores."""
+    def _chips(self, w: Word, after: tuple[str, Memory | None] | None = None) -> list[QLabel]:
+        """The word's HSK level, part of speech, and memory scores. `after` is a direction and the
+        word's memory that way as the try on a result page leaves it (Outcome.memory): that score is
+        shown as it now stands, since the page comes before its try is on record. (Until 2026-12-04
+        a result showed the scores from before the try: 点 read right showed "reading 35–66%".)"""
         chips = [t.chip(self._level_text(w))]
         if w.pos:
-            chips.append(t.chip(html.escape(w.pos)))
-        mem = self.store.memory(w.id)
+            chips.append(t.chip(html.escape(pos_text(w.pos))))
+        day = self.store.study_day()
+
+        def score(direction: str) -> tuple[Memory, str]:
+            mem, days = self.store.memory(w.id, direction), self.store.tested_days(w.id, direction)
+            if after is not None and after[0] == direction and after[1] is not None:
+                mem = after[1]
+                days += 0 if self.store.tries(w.id, day, direction) else 1  # today, with this try
+            return mem, range_text(*mem.bounds(day, days)) if mem is not None else ""
+
+        mem, text = score("read")
         if mem and mem.learned:
-            chips.append(t.chip(f"reading {range_text(*self.store.score_range(mem))}"))
-            written = self.store.memory(w.id, "write")
-            if written.learned:
-                chips.append(t.chip(f"writing {range_text(*self.store.score_range(written, 'write'))}"))
-            spoken = self.store.memory(w.id, "speak")
-            if spoken.learned:
-                chips.append(t.chip(f"speaking {range_text(*self.store.score_range(spoken, 'speak'))}"))
+            chips.append(t.chip(f"reading {text}"))
+            for direction, name in (("write", "writing"), ("speak", "speaking")):
+                mem, text = score(direction)
+                if mem.learned:
+                    chips.append(t.chip(f"{name} {text}"))
         return chips
 
-    def _word_panes(self, w: Word, show_example: bool = True, fold: bool = False) -> list[QWidget]:
+    def _word_panes(self, w: Word, show_example: bool = True, fold: bool = False,
+                    family: bool = False) -> list[QWidget]:
         """The word's meanings and an example in one pane, and the characters' etymology and the
         word's slang, if any, in another; with `fold`, the similar words and the etymology are
         folded away under their headings, except where they fit beside something taller
-        (_open_folds)."""
+        (_open_folds). With `family`, under the meanings, the other words begun that are written
+        the same way (Store.same_written: 下 below, on the page of 下 a stroke), and those that
+        share each of its characters (Store.families)."""
         left, ll = t.pane()
         ll.addWidget(t.section("Meaning"))
         grid = QGridLayout()
@@ -1229,8 +1491,42 @@ class LessonWindow(QMainWindow):
                 text += (f"&nbsp;&nbsp;&nbsp;<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(zh)}</span>"
                          f"&nbsp; <span style='color:{MUTED}'>{html.escape(en)}</span>")
             grid.addWidget(label(text, 12.5), i, 1)
+        for i, m in enumerate(w.added, len(w.meanings)):  # meanings you added, to be revised if wrong
+            num = label(str(i + 1), 11, ADDED, align=Qt.AlignRight | Qt.AlignTop, wrap=False)
+            num.setFixedWidth(18)
+            grid.addWidget(num, i, 0, Qt.AlignTop)
+            grid.addWidget(label(html.escape(m), 12.5, ADDED), i, 1)
         grid.setColumnStretch(1, 1)
         ll.addLayout(grid)
+        alike = [self.store.word(o) for o in self.store.same_written(w.id)] if family else []
+        if alike:
+            ll.addSpacing(8)
+            ll.addWidget(t.section("Written the same way"))
+            for o in alike:
+                told = " · ".join(html.escape(x) for x in (pos_text(o.pos), o.meanings[0] if o.meanings else "") if x)
+                ll.addWidget(label(
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{hanzi_html(o.hanzi, o.pinyin)}</span>"
+                    f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{told}</span>", 11.5))
+        families = self.store.families(w) if family else []
+        if families:
+            ll.addSpacing(8)
+            ll.addWidget(t.section("Its characters in your words"))
+            rows = QGridLayout()
+            rows.setHorizontalSpacing(14)
+            rows.setVerticalSpacing(6)
+            for i, (ch, words) in enumerate(families):
+                shown = "&nbsp;&nbsp;&nbsp; ".join(
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{hanzi_html(o.hanzi, o.pinyin)}</span>"
+                    # two spaces after the word: its characters fill their width, and with one the pinyin
+                    # stood against them ("我们wǒmen", until 5 December 2026)
+                    f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{html.escape(o.meanings[0] if o.meanings else '')}</span>"
+                    for o in words)
+                big, line = t.on_baseline([label(html.escape(ch), 22, family=self.hanzi_font, wrap=False),
+                                           label(shown, 11.5)])
+                rows.addWidget(big, i, 0, Qt.AlignTop)
+                rows.addWidget(line, i, 1)
+            rows.setColumnStretch(1, 1)
+            ll.addLayout(rows)
         for group, ids in self.store.similar_to(w.id):
             ll.addSpacing(8)
             if fold:
@@ -1260,10 +1556,11 @@ class LessonWindow(QMainWindow):
                 rl.addWidget(t.section(title))
             panel, pl = t.frame("tint", margins=(16, 12, 18, 14), spacing=10)
             notes = self.store.tone_notes(w)
+            said = self._said(w)
             for i, ch in enumerate(chars):
                 if i:
                     pl.addWidget(t.rule())
-                pl.addLayout(self._char_row(ch, [n for c, n in notes if c == ch]))
+                pl.addLayout(self._char_row(ch, [n for c, n in notes if c == ch], said.get(ch), w.id))
             if slang:
                 pl.addWidget(t.rule())
                 for item in slang:
@@ -1276,15 +1573,27 @@ class LessonWindow(QMainWindow):
         return f"HSK {w.level if w.level < 7 else '7–9'}"
 
     def _slang_html(self, s) -> str:
-        colour = {"rude": RED, "online": TONE_COLOURS[4]}.get(s.register, MUTED)
+        colour = INK if s.register == "rude" else MUTED
         return (f"<span style='font-family:\"{self.hanzi_font}\";font-size:16pt'>{html.escape(s.expr)}</span>"
                 f"&nbsp;&nbsp;{pinyin_html(s.pinyin)}&nbsp;&nbsp;"
                 f"<span style='color:{colour};font-size:9pt'><b>{html.escape(s.register.upper())}</b></span>"
                 f"<br>{html.escape(s.meaning)}")
 
-    def _char_row(self, ch: str, notes: list[str] = ()) -> QHBoxLayout:
-        """A character's reading, meaning and parts, and the notes on how the word says it
-        (tones.py)."""
+    def _said(self, w: Word) -> dict[str, str]:
+        """The reading the word gives each of its characters (tone-marked), where they line up."""
+        out: dict[str, str] = {}
+        for ch, s in zip(w.hanzi, tones.syllables(w.hanzi, w.pinyin) or []):
+            out.setdefault(ch, s.marked())
+        return out
+
+    def _char_row(self, ch: str, notes: list[str] = (), reading: str | None = None,
+                  word: str | None = None) -> QHBoxLayout:
+        """A character's readings, each with its own meanings (Store.char_meanings: the course's
+        for a reading the course has as a word, so that what is shown is what the tests take), the
+        word's `reading` first, and for the `word` that is this character, its own meanings first;
+        its parts; and the notes on how the word says it (tones.py). Until
+        2026-12-04 it showed Make Me a Hanzi's reading beside its definition, which for 地 were de and
+        "earth, ground, soil", meanings of dì."""
         info = self.store.char(ch)
         row = QHBoxLayout()
         row.setSpacing(16)
@@ -1294,8 +1603,13 @@ class LessonWindow(QMainWindow):
         if info is None:
             row.addWidget(label("—", 10.5, MUTED), 1)
             return row
-        definition = "; ".join(mn.plain([info.definition])) if info.definition else ""
-        parts = [f"<b>{pinyin_html(self.store.char_pinyin(ch))}</b>&nbsp;&nbsp;{html.escape(definition)}"]
+        readings = sorted(((r, gl) for r, gl in self.store.char_meanings(ch, first=word).items() if gl),
+                          key=lambda rg: rg[0] != reading)
+        if readings:
+            parts = [f"<b>{pinyin_html(r)}</b>&nbsp;&nbsp;{html.escape('; '.join(gl))}" for r, gl in readings]
+        else:
+            definition = "; ".join(mn.plain([info.definition])) if info.definition else ""
+            parts = [f"<b>{pinyin_html(self.store.char_pinyin(ch))}</b>&nbsp;&nbsp;{html.escape(definition)}"]
         comps, hint = self._parts_html(info)
         if comps:
             parts.append("= " + comps)
@@ -1325,11 +1639,11 @@ class LessonWindow(QMainWindow):
         note = self.store.part_note(info.ch)
         phonetic = note.sound if note and note.sound is not None else info.phonetic
         if info.semantic and part == info.semantic:
-            role = f" <span style='color:{TONE_COLOURS[3]}'><b>meaning</b></span>"
+            role = " <b>meaning</b>"  # in ink: green and blue are the third and fourth tones'
         elif phonetic and part == phonetic:
             reading = self.store.char_pinyin(part)
-            sound = f" {html.escape(reading)}" if reading else ""
-            role = f" <span style='color:{TONE_COLOURS[4]}'><b>sound</b>{sound}</span>"
+            sound = f" {pinyin_html(reading)}" if reading else ""
+            role = f" <b>sound</b>{sound}"
         return (f"<span style='font-family:\"{self.hanzi_font}\"{big}'>{html.escape(part)}</span> "
                 f"{html.escape(self._part_meaning(info, part))}{role}")
 
@@ -1382,30 +1696,41 @@ class LessonWindow(QMainWindow):
         the session puts on this page, in the direction the session gives them. A word is written
         only once it has been passed by reading, so a new word is read until it is learned."""
         words = [self.store.word(st.ref) for st in steps]
-        self.tested = words
         self.inputs = []
+        self.page_syllables = {}
         self.shown_at = time.monotonic()
         self.warned = False
         self.direction = ("write" if steps[0].direction == "write" and self._can_write(words) else
                           "speak" if steps[0].direction == "speak" and self._can_speak(words) else "read")
         self.prompt = steps[0].prompt if self.direction != "read" else "both"
+        if self.direction == "read" and steps[0].direction != "read" and steps == self.session.group():
+            steps = self.session.read_instead()  # the tests of the words written the same way come too
+            words = [self.store.word(st.ref) for st in steps]
+        self.tested = words
+        # the words written as one tested here and not tested themselves: shown filled in
+        self.shown_words = ([] if self.direction == "write" else
+                            [self.store.word(wid) for wid in self.session.shown_with(steps, self.direction)])
+        shown = self.shown_words
         what = "First test" if all(st.first_test for st in steps) else "Test"
+        if steps[0].family and (f := families.find(self.store, steps[0].family)):
+            what = f.name  # a family test: what its words share
         if self.direction == "write":
             self._render_writing_test(words, what)
             return
         if self.direction == "speak":
             self._hide_pad()
-            self._render_speaking_test(words, what)
+            self._render_speaking_test(words, what, shown)
             return
         self._hide_pad()
         self._card_top(what)
-        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if len(words) == 1 else READING_GROUP)
+        alone = len(words) + len(shown) == 1
+        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if alone else READING_GROUP)
         lay.addStretch(2)
-        if len(words) == 1:
+        if alone:
             w = words[0]
             lay.addWidget(label(html.escape(w.hanzi), 96, family=self.hanzi_font, align=Qt.AlignCenter))
             if w.same_hanzi and w.pos:
-                lay.addWidget(label(html.escape(w.pos), 10.5, MUTED, align=Qt.AlignCenter))
+                lay.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
             lay.addSpacing(22)
             pinyin, meanings = self._answer_boxes(w, 400)
             for box in (pinyin, *meanings):
@@ -1415,17 +1740,18 @@ class LessonWindow(QMainWindow):
             grid = QGridLayout()
             grid.setHorizontalSpacing(16)
             grid.setVerticalSpacing(14)
-            for i, w in enumerate(words):
+            for i, w in enumerate(words + shown):
                 cell = QVBoxLayout()
                 cell.setSpacing(0)
                 cell.addStretch(1)  # beside several meaning boxes, the word stays in one piece
                 cell.addWidget(label(html.escape(w.hanzi), 52, family=self.hanzi_font, align=Qt.AlignCenter,
                                      wrap=False))
                 if w.same_hanzi and w.pos:
-                    cell.addWidget(label(html.escape(w.pos), 9.5, MUTED, align=Qt.AlignCenter))
+                    cell.addWidget(label(html.escape(pos_text(w.pos)), 9.5, MUTED, align=Qt.AlignCenter))
                 cell.addStretch(1)
                 grid.addLayout(cell, i, 0)
-                pinyin, meanings = self._answer_boxes(w, 260, least=160)
+                boxes = self._answer_boxes if i < len(words) else self._filled_boxes
+                pinyin, meanings = boxes(w, 260, least=160)
                 if pinyin is not None:  # level with the first meaning box
                     grid.addWidget(pinyin, i, 1, Qt.AlignTop if len(meanings) > 1 else Qt.Alignment())
                 if len(meanings) == 1:
@@ -1443,8 +1769,7 @@ class LessonWindow(QMainWindow):
             lay.addLayout(row)
             lay.addSpacing(6)
         fields = self._fields()
-        for a, b in zip(fields, fields[1:]):
-            QWidget.setTabOrder(a, b)
+        self._chain_tabs(fields)
         if any(pinyin is not None for pinyin, _ in self.inputs):
             self._centred(lay, self._link("Tone numbers explainer  ·  F1", self.show_pinyin_help))
         lay.addStretch(3)
@@ -1504,7 +1829,7 @@ class LessonWindow(QMainWindow):
                     boxes = self._meaning_boxes(w, 400 if single else 300)
                     self.inputs.append((None, boxes))
                 else:
-                    boxes = [self._answer_box("pinyin", 400 if single else 300)]
+                    boxes = [self._pinyin_boxes(w, 400 if single else 300)]
                     self.inputs.append((boxes[0], []))
                 for box in boxes:
                     self._centred(wl, box)
@@ -1516,9 +1841,8 @@ class LessonWindow(QMainWindow):
                 self.explainers.append((explainer, range(len(given), len(given) + len(w.hanzi)), size))
             if not single:
                 wl.addStretch(1)
-            whole = self._drawn_whole(w)
             for c in w.hanzi:  # the strokes drawn for you in each character still helped with, unless drawn whole
-                given.append(set() if whole else self._given_strokes(self.store.strokes(c)))
+                given.append(set() if self._drawn_whole(c) else self._given_strokes(self.store.strokes(c)))
         if cells:
             lay.addWidget(t.Columns(cells, min_width=400, most=3, spacing=(14, 14), even=True))
         if not single and prompt != "meaning":
@@ -1527,8 +1851,10 @@ class LessonWindow(QMainWindow):
             self.audio_refs = [("word", w.id) for w in words]
         lay.addStretch(3)
         fields = self._fields()
-        for a, b in zip(fields, fields[1:]):
-            QWidget.setTabOrder(a, b)
+        self._chain_tabs(fields)
+        for f in fields:  # Ctrl+Z takes back a stroke, not what was typed (eventFilter)
+            for box in [f, *f.findChildren(QLineEdit)]:
+                box.installEventFilter(self)
         self.primary = self._enter_on_writing
         self._set_footer([self._check_button()])
         self._show_pad(words, given)
@@ -1561,30 +1887,34 @@ class LessonWindow(QMainWindow):
                 return False
         return True
 
-    def _render_speaking_test(self, words: list[Word], what: str) -> None:
+    def _render_speaking_test(self, words: list[Word], what: str, shown: list[Word] | tuple = ()) -> None:
         """Say each word into the microphone, one after another: its characters, with its pinyin
         while saying the word is new (Session._spoken_from). The word to say now is in ink with the
         sound level under it, the words still to come are grey, and a word heard has a mark. The
-        last word heard checks the test. Backspace (Again) forgets what has been heard of the page."""
+        last word heard checks the test. Backspace (Again) forgets what has been heard of the page.
+        `shown` are the words written as one said here and not said themselves
+        (Session.shown_with): each stands after them in grey, with its pinyin."""
         self._card_top(f"{what}  ·  speaking")
         single = len(words) == 1
-        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if single else WIDE)
+        alone = single and not shown
+        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if alone else WIDE)
         lay.addStretch(2)
         self.spoken = [None] * len(words)
         self.utterances, self.asking, self.say_views = [], None, []
+        self.matching, self.matched = {}, {}
         row = QHBoxLayout()
         row.setSpacing(40)
         row.addStretch(1)
         for w in words:
             cell = QVBoxLayout()
             cell.setSpacing(4)
-            hanzi = label(html.escape(w.hanzi), 96 if single else 60, family=self.hanzi_font, align=Qt.AlignCenter,
+            hanzi = label(html.escape(w.hanzi), 96 if alone else 60, family=self.hanzi_font, align=Qt.AlignCenter,
                           wrap=False)
             cell.addWidget(hanzi)
             if w.same_hanzi and w.pos:
-                cell.addWidget(label(html.escape(w.pos), 10.5, MUTED, align=Qt.AlignCenter))
+                cell.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
             if self.prompt == "pinyin":
-                cell.addWidget(label(pinyin_html(w.pinyin), 28 if single else 20, align=Qt.AlignCenter, wrap=False))
+                cell.addWidget(label(pinyin_html(w.pinyin), 28 if alone else 20, align=Qt.AlignCenter, wrap=False))
             # once the word is heard: a tick, which says it again when clicked
             mark = self._link("✓   Again", lambda _=False, i=len(self.say_views): self._forget_word(i))
             mark.setFixedHeight(24)
@@ -1597,13 +1927,24 @@ class LessonWindow(QMainWindow):
             policy.setRetainSizeWhenHidden(True)
             meter.setSizePolicy(policy)
             self._centred(cell, meter)
+            cell.addStretch(1)
             self.say_views.append((hanzi, mark, meter))
+            row.addLayout(cell)
+        for w in shown:  # written as a word said here and not said again: grey, with its pinyin
+            cell = QVBoxLayout()
+            cell.setSpacing(4)
+            cell.addWidget(label(html.escape(w.hanzi), 60, MUTED, family=self.hanzi_font, align=Qt.AlignCenter,
+                                 wrap=False))
+            if w.pos:
+                cell.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
+            cell.addWidget(label(pinyin_html(w.pinyin), 20, align=Qt.AlignCenter, wrap=False))
+            cell.addStretch(1)
             row.addLayout(cell)
         row.addStretch(1)
         lay.addLayout(row)
         lay.addStretch(3)
         self.primary = self._enter_on_speaking
-        again = [self._button("Again  ⌫", self._say_again)] if not single else []
+        again = [self._button("Again  ·  ⌫", self._say_again)] if not single else []
         self._set_footer(again + [self._check_button()])
         self._show_said()
         if not self.quiet:
@@ -1645,6 +1986,7 @@ class LessonWindow(QMainWindow):
         if self.mic is not None and self.mic.listening:
             self.mic.stop()
         self.utterances, self.asking, self.drill_on = [], None, False
+        self.matching, self.matched = {}, {}
 
     def _on_level(self, level: float, _speaking: bool) -> None:
         try:
@@ -1673,13 +2015,53 @@ class LessonWindow(QMainWindow):
     def _judge_next(self) -> None:
         """Send the next utterance to be judged as the word to say now. They go one at a time,
         since an utterance in which nothing is heard (a cough, a key) is dropped and the word waits
-        for the next one."""
+        for the next one. On a page with words written the same way (倒 dǎo and 倒 dào, which the
+        session puts on one page), the utterance is judged as each of them not yet heard, and is
+        taken as the one it fits best (_take_match), since the characters don't say which is which
+        (their request of 2026-12-04)."""
         w = self._word_to_say()
         if self.asking is None and w is not None and self.utterances:
-            self.asking = self.hearing.ask(self.utterances.pop(0), w.pinyin, w.id)
+            samples = self.utterances.pop(0)
+            alike = self._alike_unsaid() if not self.drill_on else []
+            if len(alike) < 2:
+                self.asking = self.hearing.ask(samples, w.pinyin, w.id)
+                return
+            self.matching, self.matched = {}, {}
+            for i in alike:
+                first = next(iter(self.matching), None)
+                self.matching[self.hearing.ask(samples, self.tested[i].pinyin, self.tested[i].id,
+                                               same_as=first, log=False)] = i
+            self.asking = next(iter(self.matching))
+
+    def _alike_unsaid(self) -> list[int]:
+        """The places of the words not yet heard that are written as the word to say now, that word first."""
+        now = self._saying()
+        if now is None:
+            return []
+        return [now] + [i for i, heard in enumerate(self.spoken) if heard is None and i != now
+                        and self.tested[i].hanzi == self.tested[now].hanzi]
+
+    def _take_match(self) -> tuple[int, speaking.Heard, int]:
+        """Of an utterance judged as each word written the same way, the judgement it fits best (the
+        highest score, then the surest; the word to say now among equals): its request, what was
+        heard, and that word's place. Only that judgement is logged (Hearing.log_answer)."""
+        tones = self.settings.test_tones
+        order = list(self.matching)
+        best = max(order, key=lambda k: (self.matched[k].found, self.matched[k].score(tones),
+                                         self.matched[k].sureness(tones), -order.index(k)))
+        place, heard = self.matching[best], self.matched[best]
+        self.hearing.log_answer(best, [k for k in order if k != best])
+        self.matching, self.matched = {}, {}
+        return best, heard, place
 
     def _on_heard(self, n: int, heard: speaking.Heard) -> None:
-        if n != self.asking:  # the answer for a page left since
+        place = None  # where an utterance judged as several words written the same way is taken
+        if n in self.matching:
+            self.matched[n] = heard
+            if len(self.matched) < len(self.matching):
+                return
+            n, heard, place = self._take_match()
+        elif n != self.asking:  # the answer for a page left since
             return
         self.asking = None
         if self.drill_on:  # a word said again on an explainer page: shown there, and recorded nowhere
@@ -1698,7 +2080,7 @@ class LessonWindow(QMainWindow):
         if now is None:
             return
         if heard.found:
-            self.spoken[now] = (heard, self.hearing.files.get(n, ""))
+            self.spoken[now if place is None else place] = (heard, self.hearing.files.get(n, ""))
             self._show_said()
         if self._saying() is None:
             self._check()
@@ -1708,8 +2090,9 @@ class LessonWindow(QMainWindow):
     def _on_failed(self, n: int, _message: str) -> None:
         """The listening process failed: there are no more speaking tests in this run, and the
         lesson goes on without them."""
-        if n != self.asking:
+        if n != self.asking and n not in self.matching:
             return
+        self.matching, self.matched = {}, {}
         self.deaf = True
         self._stop_listening()
         if self.isVisible():
@@ -1735,12 +2118,41 @@ class LessonWindow(QMainWindow):
             self.course_saying()
         elif self.tone is not None:
             self._tone_back()
-        elif self.page == "lesson" and self.direction == "write" and self.results is None and self.pad is not None:
+        elif self._writing():
             self.pad.undo()
         elif self.drill is not None:
             self._drill_start()
         else:
             self._say_again()
+
+    def _writing(self) -> bool:
+        """Whether a writing test not yet checked, or a copy, is on the pad."""
+        return (self.page == "lesson" and self.direction in ("write", "copy") and self.results is None
+                and self.pad is not None)
+
+    def _undo(self) -> None:
+        """Ctrl+Z, as the Undo buttons: in a writing test, take back the last stroke of a character
+        drawn whole; on a tone question, the last tone."""
+        if self._writing():
+            self.pad.undo()
+        elif self.tone is not None:
+            self._tone_back()
+
+    def _redo(self) -> None:
+        """Ctrl+Shift+Z: put back what Ctrl+Z or Undo last took back, a stroke or a tone."""
+        if self._writing():
+            self.pad.redo()
+        elif self.tone is not None:
+            self._tone_redo()
+
+    def eventFilter(self, watched, event) -> bool:
+        """In a writing test, a box for typing the pinyin or meaning lets Ctrl+Z and Ctrl+Shift+Z
+        through to the window's shortcuts (_undo, _redo), which take back or put back a stroke,
+        instead of undoing or redoing what was typed."""
+        if (event.type() == QEvent.ShortcutOverride and (_pressed(event, UNDO) or _pressed(event, REDO))
+                and self._writing()):
+            return True
+        return super().eventFilter(watched, event)
 
     def _forget_word(self, i: int) -> None:
         """Forget what was heard of one word of a speaking test not yet checked, so that it is said
@@ -1748,6 +2160,7 @@ class LessonWindow(QMainWindow):
         if self._listening() and 0 <= i < len(self.spoken) and self.spoken[i] is not None:
             self.spoken[i] = None
             self.utterances, self.asking = [], None
+            self.matching, self.matched = {}, {}
             self._unwarn()
             self._show_said()
 
@@ -1867,6 +2280,7 @@ class LessonWindow(QMainWindow):
         elif self._listening():
             self.spoken = [None] * len(self.spoken)
             self.utterances, self.asking = [], None
+            self.matching, self.matched = {}, {}
             self.mic.cutter.reset()
             self._unwarn()
             self._show_said()
@@ -1924,11 +2338,58 @@ class LessonWindow(QMainWindow):
                 p.setPen(QPen(QColor(TONE_COLOURS[s.tone]), 2.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 p.drawPath(path)
         p.end()
+        return self._image_html(img, width, height)
+
+    @staticmethod
+    def _image_html(img: QImage, width: int, height: int, more: str = "") -> str:
+        """A drawn image as HTML, shown at this size (`more`: further attributes of the tag)."""
         buf = QBuffer()
         buf.open(QIODevice.WriteOnly)
         img.save(buf, "PNG")
         data = base64.b64encode(bytes(buf.data())).decode()
-        return f"<img src='data:image/png;base64,{data}' width={width} height={height}>"
+        return f"<img src='data:image/png;base64,{data}' width={width} height={height}{more}>"
+
+    def _clip_pitch(self, clip: hr.Clip | None, cell: int = 160, height: int = 116) -> str:
+        """The pitch of each syllable of a clip as measured in it (HTML): a line in the colour of
+        the syllable's tone, on five lines that run from hr.PITCH_LOW to hr.PITCH_HIGH semitones
+        about the middle of the voice. The syllables share that scale, so the picture shows how each
+        moves within itself and how high it lies beside the other: a first tone after a fourth is
+        level at the middle of the voice, as the tones page draws that pair too (theme.pair_shapes).
+        "" for no clip, or one with no pitch listed."""
+        if clip is None or not clip.pitch or not any(clip.pitch):
+            return ""
+        try:
+            written = [s.tone or py.NEUTRAL for s in py.split_marked(clip.pinyin)]
+        except ValueError:
+            return ""
+        gap, sharp = 22, 2
+        width = len(clip.pitch) * cell + (len(clip.pitch) - 1) * gap
+        img = QImage(width * sharp, height * sharp, QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.scale(sharp, sharp)
+        top, bottom = 8.0, height - 8.0
+
+        def y(above: float) -> float:  # a pitch beyond the lines is drawn just outside them
+            share = (above - hr.PITCH_LOW) / (hr.PITCH_HIGH - hr.PITCH_LOW)
+            return bottom - min(1.1, max(-0.1, share)) * (bottom - top)
+
+        for i, (contour, tone) in enumerate(zip(clip.pitch, written)):
+            x0 = i * (cell + gap)
+            p.setPen(QPen(QColor(LINE), 1))
+            for line in range(5):
+                at = bottom - line / 4 * (bottom - top)
+                p.drawLine(QPointF(x0, at), QPointF(x0 + cell, at))
+            if len(contour) >= 2:
+                step = (cell - 16) / (len(contour) - 1)
+                path = QPainterPath(QPointF(x0 + 8, y(contour[0])))
+                for k, above in enumerate(contour[1:], 1):
+                    path.lineTo(QPointF(x0 + 8 + k * step, y(above)))
+                p.setPen(QPen(QColor(TONE_COLOURS[tone]), 3.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.drawPath(path)
+        p.end()
+        return self._image_html(img, width, height)
 
     def _answer_boxes(self, w: Word, width: int, least: int | None = None) -> tuple[QLineEdit | None, list[QLineEdit]]:
         """A pinyin box if pinyin is tested, and the word's meaning boxes if meanings are tested and
@@ -1939,9 +2400,68 @@ class LessonWindow(QMainWindow):
             meanings = self._meaning_boxes(w, width, least)
         pinyin = None
         if self.settings.test_pinyin or not meanings:
-            pinyin = self._answer_box("pinyin", width, least)
+            pinyin = self._pinyin_boxes(w, width)
         self.inputs.append((pinyin, meanings))
         return pinyin, meanings
+
+    def _filled_boxes(self, w: Word, width: int, least: int | None = None) -> tuple[QLineEdit | None, list[QLineEdit]]:
+        """The boxes of a word that a page of reading tests shows and does not test
+        (Session.shown_with: 地 de beside a repeat test of 地 dì), as _answer_boxes gives a tested
+        word's, with the word's pinyin and meanings in them. They take no typing or focus and are
+        no part of self.inputs, so nothing is checked or recorded for the word."""
+        meanings = []
+        if self.settings.test_meaning and mn.senses(w.answers()):
+            for k in range(self.store.uses_required(w)):
+                box = self._answer_box("", width, least)
+                box.setText(w.meanings[k] if k < len(w.meanings) else "")
+                box.setCursorPosition(0)
+                box.setReadOnly(True)
+                box.setFocusPolicy(Qt.NoFocus)
+                box.setProperty("linked", True)
+                box.style().unpolish(box)
+                box.style().polish(box)
+                meanings.append(box)
+        pinyin = None
+        if self.settings.test_pinyin or not meanings:
+            try:
+                syllables = len(py.split_marked(w.pinyin))
+            except ValueError:
+                syllables = len(w.hanzi)
+            pinyin = PinyinBoxes(syllables, self.settings.test_tones, width)
+            pinyin.fill(py.to_numbered(w.pinyin))
+        return pinyin, meanings
+
+    def _pinyin_boxes(self, w: Word, width: int) -> PinyinBoxes:
+        """The boxes for a word's pinyin: one for each syllable, each with a box for its tone number
+        if tones are tested (pinyin_boxes.py). The syllable of a character that a word before it on
+        the page has in the same reading is not typed again: it shows what is typed there (their
+        request of 2026-12-04, after 最后 and 最 on one page each asked for zuì)."""
+        try:
+            sylls = py.split_marked(w.pinyin)
+        except ValueError:
+            sylls = []
+        box = PinyinBoxes(len(sylls) or len(w.hanzi), self.settings.test_tones, width)
+        if len(sylls) == len(w.hanzi):  # a syllable for each character
+            keys = [(ch, s.base, s.tone) for ch, s in zip(w.hanzi, sylls)]
+            for i, key in enumerate(keys):
+                if key in self.page_syllables:
+                    box.link(i, *self.page_syllables[key])
+            for i, key in enumerate(keys):
+                self.page_syllables.setdefault(key, (box, i))
+        box.edited.connect(lambda b=box: self._unwarn(b))
+        return box
+
+    @staticmethod
+    def _blank(field: QWidget) -> bool:
+        """Whether a box (or a word's pinyin boxes) is still to be typed in."""
+        return field.blank() if isinstance(field, PinyinBoxes) else not field.text().strip()
+
+    @staticmethod
+    def _chain_tabs(fields: list[QWidget]) -> None:
+        """Tab goes through the boxes in order, a word's pinyin boxes one by one."""
+        boxes = [b for f in fields for b in (f.boxes() if isinstance(f, PinyinBoxes) else [f])]
+        for a, b in zip(boxes, boxes[1:]):
+            QWidget.setTabOrder(a, b)
 
     def _meaning_boxes(self, w: Word, width: int, least: int | None = None) -> list[QLineEdit]:
         """A box for each meaning the word's test asks for (Store.uses_required), in any order."""
@@ -1966,8 +2486,9 @@ class LessonWindow(QMainWindow):
         """Enter moves on to the next empty box; with none after this one, it checks."""
         fields = self._fields()
         focus = self.focusWidget()
-        after = fields[fields.index(focus) + 1:] if focus in fields else fields
-        empty = next((f for f in after if not f.text().strip()), None)
+        here = next((k for k, f in enumerate(fields) if focus is not None and (f is focus or f.isAncestorOf(focus))), None)
+        after = fields[here + 1:] if here is not None else fields
+        empty = next((f for f in after if self._blank(f)), None)
         if empty is not None:
             empty.setFocus()
         else:
@@ -1978,7 +2499,7 @@ class LessonWindow(QMainWindow):
         there is still something to write on the pad after typing (the Check button checks
         regardless)."""
         fields = self._fields()
-        empty = next((f for f in fields if not f.text().strip()), None)
+        empty = next((f for f in fields if self._blank(f)), None)
         if empty is not None:
             empty.setFocus()
         elif not fields or self.pad is None or self.pad.done:
@@ -2009,14 +2530,16 @@ class LessonWindow(QMainWindow):
         self._check()
 
     def _unfinished(self) -> bool:
-        """Mark in orange what looks unfinished on the test page, and say whether anything does:
+        """Outline in ink what looks unfinished on the test page, and say whether anything does:
         each character on the pad not written in full, in a word not skipped, and each pinyin box
         with a syllable that sounds like the word's in its place but has no tone number (the
         neutral tone is typed 5). A misspelt syllable is not marked, even where it reads as two
         ("dien3" for diǎn reads as die and n3), because a tone would not make it right."""
         found = False
         for w, (box, _meaning) in zip(self.tested, self.inputs):
-            if box is not None and self.settings.test_tones:
+            if isinstance(box, PinyinBoxes) and self.settings.test_tones:
+                found = box.mark_missing(w.pinyin) or found
+            elif box is not None and self.settings.test_tones:
                 res = py.check(w.pinyin, box.text())
                 missing = res.readable and any(sc.sound_ok and sc.typed.tone is None for sc in res.syllables)
                 self._mark(box, missing)
@@ -2039,14 +2562,18 @@ class LessonWindow(QMainWindow):
         self.warned = True
         self._check_label(CHECK_ANYWAY)
         box = next((b for b, _ in self.inputs if b is not None and b.property("unfinished")), None)
-        if box is not None:
+        if isinstance(box, PinyinBoxes):
+            box.focus_marked()
+        elif box is not None:
             box.setFocus()
             box.end(False)
 
     def _unwarn(self, box: QLineEdit | None = None) -> None:
         """A stroke or an edit: the next check looks for anything unfinished again."""
         self.warned = False
-        if box is not None and box.property("unfinished"):
+        if isinstance(box, PinyinBoxes):
+            box.unmark()
+        elif box is not None and box.property("unfinished"):
             self._mark(box, False)
         self._check_label(CHECK)
 
@@ -2089,8 +2616,7 @@ class LessonWindow(QMainWindow):
         else:
             if not self.inputs:
                 return
-            self.results = [self._grade(w, pinyin, meanings, ms)
-                            for w, (pinyin, meanings) in zip(self.tested, self.inputs)]
+            self.results = self._matched(ms)
             self.inputs = []
         self._render_result()
         self._autoplay_tested("play_answers")
@@ -2116,6 +2642,29 @@ class LessonWindow(QMainWindow):
                       pinyin_half=bool(res and res.sounds_ok and not res.all_ok),
                       meaning_asked=bool(boxes), meaning=typed_meanings(boxes), meaning_ok=mean_mark(boxes, 0.0),
                       ms=ms, drawing=drawing, direction="write", prompt=self.prompt, boxes=boxes)
+
+    def _matched(self, ms: int) -> list[Answer]:
+        """Each word's answer on a page of reading tests: what was typed beside it, except that words
+        written the same way (倒 dǎo and 倒 dào, which the session puts on one page) take what was
+        typed beside any of them, whichever way round scores best in all, since the characters don't
+        say which is which (their request of 2026-12-04). Typed in the order of the words, the
+        answers stay where they are."""
+        words, inputs = self.tested, self.inputs
+        source = list(range(len(words)))
+        alike: dict[str, list[int]] = {}
+        for i, w in enumerate(words):
+            alike.setdefault(w.hanzi, []).append(i)
+        for places in alike.values():
+            if not 2 <= len(places) <= 5:
+                continue
+            best, top = tuple(places), -1.0
+            for order in itertools.permutations(places):  # the order typed first, so that it wins a tie
+                total = sum(self._grade(words[i], *inputs[j], ms).score for i, j in zip(places, order))
+                if total > top + 1e-9:
+                    best, top = order, total
+            for i, j in zip(places, best):
+                source[i] = j
+        return [self._grade(w, *inputs[source[i]], ms) for i, w in enumerate(words)]
 
     def _grade_meanings(self, w: Word, typed: list[str]) -> list[BoxMark]:
         """The marks of the meanings typed into a word's boxes (meaning.grade_boxes)."""
@@ -2164,7 +2713,7 @@ class LessonWindow(QMainWindow):
         results = self.results
         single = len(results) == 1
         outcomes = [self.session.preview(st, r.score, r.direction) for st, r in zip(self.session.group(), results)]
-        lay = self._page(max_width=WIDE if single else RESULTS_WIDE)
+        lay = self._page(max_width=WIDE if single else RESULTS_WIDE, bare=not single)
         if single:
             self._result_word(lay, results[0], outcomes[0], single=True)
         else:
@@ -2179,7 +2728,9 @@ class LessonWindow(QMainWindow):
         QTimer.singleShot(0, self._open_folds)
         buttons = []
         if single and self._can_accept(results[0]):
-            buttons.append(self._button(f"{self._accept_label(results[0])}  ·  A", lambda: self.accept_meaning()))
+            accept = self._button(f"{self._accept_label(results[0])}  ·  A", lambda: self.accept_meaning())
+            buttons.append(self._joined(accept, self._button("Add my meaning  ·  ⇧A", lambda: self.add_meaning()))
+                           if self._can_add(results[0]) else accept)
         if results[0].direction == "speak":
             buttons.append(self._button("Say again  ·  ⌫" if single else "Say all again  ·  ⌫", self._say_again))
         buttons.append(self._button("Next  ⏎", self._next, primary=True))
@@ -2226,7 +2777,7 @@ class LessonWindow(QMainWindow):
         if single:
             chips.setSpacing(8)
         for chip in [self._audio_button("word", w.id, shortcut=single), *self._mine_buttons(r, shortcut=single),
-                     *self._chips(w)]:
+                     *self._chips(w, after=(r.direction, outcome.memory))]:
             chips.addWidget(chip)
         if single:
             chips.addStretch(1)
@@ -2234,7 +2785,9 @@ class LessonWindow(QMainWindow):
         lay.addSpacing(4)
         actions = []  # in a group's card: accept this word's meaning or pronunciation, say this word again
         if not single and self._can_accept(r):
-            actions.append(self._button(f"{self._accept_label(r)}  ·  {number}", lambda: self.accept_meaning(r)))
+            accept = self._button(f"{self._accept_label(r)}  ·  {number}", lambda: self.accept_meaning(r))
+            actions.append(self._joined(accept, self._button("Add my meaning", lambda: self.add_meaning(r)))
+                           if self._can_add(r) else accept)
         if not single and r.direction == "speak":
             actions.append(self._button("Say again", lambda: self._say_word_again(number - 1)))
         marks = (self._marks_box(rows, (nxt, nxt_colour) if single else None, actions, lower_mark(r.direction))
@@ -2277,7 +2830,7 @@ class LessonWindow(QMainWindow):
             rows.append(("Your pinyin", pinyin_score(r.check), pinyin_text))
         for k, box in enumerate(r.boxes):  # each meaning box with its own mark
             text = html.escape(box.text) if box.text else "—"
-            note = ("accepted" if box.accepted else "same meaning again" if box.again else
+            note = ("added" if box.added else "accepted" if box.accepted else "same meaning again" if box.again else
                     "nearly right" if 0 < box.mark < 1 else "")
             if note:
                 text += f"<span style='color:{MUTED}'>  ({note})</span>"
@@ -2303,7 +2856,7 @@ class LessonWindow(QMainWindow):
                 read = "&nbsp;&nbsp;&nbsp;&nbsp;".join(
                     (f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(ch)}</span>"
                      f"<span style='color:{MUTED}'> as </span>" if len(d.chars) > 1 else "")
-                    + f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{MUTED if d.accepted else RED}'>"
+                    + f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{MUTED if d.accepted else INK}'>"
                       f"{html.escape(other)}</span>" for ch, other in d.misread)
                 if d.accepted:
                     read += f"<span style='color:{MUTED}'>  (accepted)</span>"
@@ -2311,9 +2864,8 @@ class LessonWindow(QMainWindow):
             if len(d.chars) > 1:  # each character's own score, so that the one a word failed on shows
                 each = []
                 for ch, score in d.char_scores:
-                    colour = GREEN if right(score, True) else RED if missed(score) else ORANGE
                     each.append(f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{html.escape(ch)}</span>"
-                                f"&nbsp;<span style='color:{colour}'><b>{math.floor(100 * score + 1e-9)}%</b></span>")
+                                f"&nbsp;<b>{score_mark(score, True)}&nbsp;{math.floor(100 * score + 1e-9)}%</b>")
                 rows.append(("Characters", None, "&nbsp;&nbsp;&nbsp;&nbsp;".join(each)))
         if r.direction == "write" and r.prompt != "both":
             rows.append(("Score", r.score, ""))
@@ -2338,38 +2890,42 @@ class LessonWindow(QMainWindow):
 
     @staticmethod
     def _mark_html(name: str, score: float, text: str, writing: bool = False) -> str:
-        """A mark in its colour, as a percentage, then its text. After
-        a writing or a speaking test (`writing`), the Writing and Score marks are green from the
-        lower mark (memory.WRITE_RIGHT)."""
-        colour = GREEN if right(score, writing and name in ("Writing", "Score")) else RED if missed(score) else ORANGE
-        mark = f"<span style='color:{colour}'><b>{math.floor(100 * score + 1e-9)}%</b></span>"
+        """A mark (score_mark) and its percentage, then its text. After a writing or a speaking
+        test (`writing`), the Writing and Score marks are right from the lower mark
+        (memory.WRITE_RIGHT)."""
+        symbol = score_mark(score, writing and name in ("Writing", "Score"))
+        mark = f"<b>{symbol}&nbsp;{math.floor(100 * score + 1e-9)}%</b>"
         return f"{mark}&nbsp;&nbsp;{text}" if text else mark
 
     @staticmethod
     def _meaning_mark(mark: float) -> str:
-        """A meaning box's mark in its colour: ✓ right, ≈ nearly right, ✗ wrong."""
-        colour = GREEN if mark >= 1 else ORANGE if mark else RED
-        return f"<span style='color:{colour}'><b>{'✓' if mark >= 1 else '≈' if mark else '✗'}</b></span>"
+        """A meaning box's mark: ✓ right, ≈ nearly right, ✗ wrong."""
+        return f"<b>{'✓' if mark >= 1 else '≈' if mark else '✗'}</b>"
 
     def _next_line(self, r: Answer, outcome) -> tuple[str, str]:
-        """When the word is tested next, and the colour to say it in."""
+        """When the word is tested next, and the colour to say it in. A word not passed comes again
+        in this round only if the session brings it back (Outcome.returns): one missed on a family's
+        page, or out of tries for the day, does not, and until 2026-12-04 the line said it did."""
         if outcome.passed and outcome.again is not None:
-            return f"Next reading test: in {fmt_interval(outcome.again - self.store.now())}", GREEN
+            return f"Next reading test: in {fmt_interval(outcome.again - self.store.now())}", INK
         if outcome.passed:
             what = {"write": "writing", "speak": "speaking"}.get(r.direction, "reading")
-            return f"Next {what} test: {when(outcome.next_test, self.session.day)}", GREEN
-        return "Again in this round", MUTED
+            return f"Next {what} test: {when(outcome.next_test, self.session.day)}", INK
+        return AGAIN if outcome.returns else NOT_AGAIN, MUTED
 
-    def _marks_box(self, rows: list[tuple[str, float | None, str]], nxt: tuple[str, str] | None,
+    def _marks_box(self, rows: list[tuple[str, float | None, str | QWidget]], nxt: tuple[str, str] | None,
                    buttons: list[QPushButton] | None = None, writing: bool = False) -> QFrame:
-        """The marks in a box, and under them, if given, when the word is tested next and buttons."""
+        """The marks in a box, and under them, if given, when the word is tested next and buttons.
+        A row's text may be a widget made ready, which is shown as it is."""
         box, bl = t.frame("tint", margins=(20, 12, 20, 12), spacing=6)
         grid = QGridLayout()
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(4)
         for i, (name, score, text) in enumerate(rows):
             grid.addWidget(label(name, 10.5, MUTED, wrap=False), i, 0)
-            grid.addWidget(label(text if score is None else self._mark_html(name, score, text, writing), 12.5), i, 1)
+            shown = text if isinstance(text, QWidget) else label(
+                text if score is None else self._mark_html(name, score, text, writing), 12.5)
+            grid.addWidget(shown, i, 1)
         grid.setColumnStretch(1, 1)
         bl.addLayout(grid)
         if nxt is not None:
@@ -2390,13 +2946,15 @@ class LessonWindow(QMainWindow):
             return "—"
         if not res.readable:
             return f"{html.escape(r.pinyin)}<span style='color:{MUTED}'>  (not pinyin)</span>"
-        pieces = []
+        pieces = []  # each syllable in the colour of the tone typed; ≈ after one with the wrong tone, ✗ after a wrong one
         for sc in res.syllables:
             if sc.typed is None:
-                pieces.append(f"<span style='color:{RED}'>…</span>")
+                pieces.append("…&nbsp;<b>✗</b>")
                 continue
-            colour = (GREEN if sc.tone_ok else ORANGE) if sc.sound_ok else RED
-            pieces.append(f"<span style='color:{colour}'><b>{html.escape(sc.typed.marked())}</b></span>")
+            # a space before the mark ("shī≈" until 5 December 2026; Qt draws a thin space as a full one)
+            mark = "" if sc.sound_ok and sc.tone_ok else "&nbsp;<b>≈</b>" if sc.sound_ok else "&nbsp;<b>✗</b>"
+            colour = TONE_COLOURS.get(sc.typed.tone or 5, MUTED)
+            pieces.append(f"<span style='color:{colour}'><b>{html.escape(sc.typed.marked())}</b></span>{mark}")
         text = " ".join(pieces)
         if not res.tones_given:
             text += f"<span style='color:{MUTED}'>  (no tone numbers)</span>"
@@ -2431,11 +2989,53 @@ class LessonWindow(QMainWindow):
             return "Accept my writing and meaning" if LessonWindow._meaning_to_accept(r) else "Accept my writing"
         return "Accept my meaning"
 
+    @staticmethod
+    def _can_add(r: Answer) -> bool:
+        """Whether a meaning typed could be added to the word's meanings: one the checker didn't mark
+        right, and not a right meaning given twice."""
+        return (r.direction != "speak" and LessonWindow._meaning_to_accept(r)
+                and any(box.text and box.mark < 1 and not box.again for box in r.boxes))
+
+    def add_meaning(self, r: Answer | None = None) -> None:
+        """Add the meanings typed that the checker didn't mark right to the word's meanings for good
+        (Store.add_meaning), and count them as right: those of the answer `r`, or (Shift+A) of the
+        only one on the page they can be added to. A right meaning typed twice isn't added."""
+        if r is None:
+            addable = [a for a in self.results or [] if self._can_add(a)]
+            if len(addable) != 1:
+                return
+            r, = addable
+        if not any(a is r for a in self.results or []) or not self._can_add(r):
+            return
+        for box in r.boxes:
+            if box.text and box.mark < 1 and not box.again:
+                self.store.add_meaning(r.word.id, box.text.strip())
+                box.mark, box.accepted, box.added = 1.0, True, True
+        r.meaning_ok = mean_mark(r.boxes, 1.0)
+        r.accepted = True
+        r.word = self.store.word(r.word.id)  # with the meaning added, for its list of meanings
+        self._render_result()
+
+    def _joined(self, *buttons: QPushButton) -> QWidget:
+        """Buttons side by side as one, sharing their inner edges."""
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        for k, b in enumerate(buttons):
+            if len(buttons) > 1:
+                b.setObjectName("joinedLeft" if k == 0 else "joinedRight")
+            row.addWidget(b)
+        return box
+
     def accept_meaning(self, r: Answer | None = None) -> None:
         """Count the meanings typed that the checker didn't mark right as right (a box left empty
         stays wrong), a character drawn whole that reads as another as written right, or a word
         heard wrong as said right: those of the answer `r`, or (the A key) of the only one on the
-        page that can be accepted."""
+        page that can be accepted. On a sentence's result it counts the English typed as right."""
+        if r is None and self.sentence_try is not None and self.page == "lesson":
+            self._accept_sentence()
+            return
         if r is None:
             acceptable = [a for a in self.results or [] if self._can_accept(a)]
             if len(acceptable) != 1:
@@ -2458,11 +3058,106 @@ class LessonWindow(QMainWindow):
         if results is None:
             return
         self.results = None
+        for r in results:  # a character drawn whole and not written right goes back to stroke by stroke
+            if r.drawing and r.drawing.whole:
+                for ch, score in r.drawing.char_scores:
+                    if ch in r.drawing.whole and not right(score, True):
+                        self.store.record_whole_miss(ch, self.session.day)
         self.session.answer_group([Attempt(r.score, r.pinyin or None, r.pinyin_ok, r.meaning or None, r.meaning_ok,
                                            r.accepted, r.ms, r.direction, r.drawing.char_scores if r.drawing else (),
                                            r.said.mistaken() if r.said and not r.accepted else ())
                                    for r in results])
+        copies = self._to_copy(results)
+        if copies:
+            self.render_copy(copies)
+        else:
+            self.render()
+
+    def _to_copy(self, results: list[Answer]) -> list[tuple[Word, list[str], set[str]]]:
+        """Each word of a writing test with the characters of it that were not written right (their
+        own score under the mark for right, or the word skipped), where the pad is there to copy
+        them on and has their strokes, and those of them that were drawn whole (freehand)."""
+        if self.pad is None or not self.writing_possible():
+            return []
+        out = []
+        for r in results:
+            if r.direction != "write" or r.drawing is None:
+                continue
+            chars = [ch for ch, score in r.drawing.char_scores if not right(score, True) and self.store.strokes(ch)]
+            if chars:
+                out.append((r.word, list(dict.fromkeys(chars)), set(r.drawing.whole)))
+        return out
+
+    def render_copy(self, copies: list[tuple[Word, list[str], set[str]]]) -> None:
+        """The page after the result of a writing test in which a character was not written right:
+        each such character is copied on the pad, where its printed character stands in one box
+        and is written in the empty box beside it, stroke by stroke, or drawn whole (freehand) if
+        it was drawn whole in the test (since 2026-12-05: copied stroke by stroke, a character
+        written well enough to be drawn whole was too easy to copy); this window shows the word.
+        A test alone showed the answer and moved on, and the character was next written from
+        memory a few pages later: 爱 scored 54, 18, 43, 6, 48, 49, 72, 92 and 30% in nine tries on
+        2026-12-04. Copying moves no memory, counts as no try and not as a day on which the
+        character was written with no stroke shown, and Enter leaves it at any point."""
+        self.results = None
+        self.page = "lesson"
+        self.direction = "copy"
+        self.copying = True
+        self.prompt = "both"
+        self.tested, self.inputs, self.explainers = [], [], []
+        self.speech.stop()
+        self.status_changed.emit()
+        self._card_top("Copy")
+        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if len(copies) == 1 else READING_GROUP)
+        lay.addStretch(2)
+        cells = []
+        for w, _chars, _whole in copies:
+            cell, cl = t.pane(spacing=6)
+            cl.addWidget(label(hanzi_html(w.hanzi, w.pinyin), 96 if len(copies) == 1 else 64,
+                               family=self.hanzi_font, align=Qt.AlignCenter))
+            cl.addWidget(label(pinyin_html(w.pinyin), 18, align=Qt.AlignCenter))
+            cl.addWidget(label(html.escape("; ".join(w.meanings[:2])), 13, MUTED, align=Qt.AlignCenter))
+            cells.append(cell)
+        row = QHBoxLayout()
+        row.setSpacing(36)
+        row.addStretch(1)
+        for cell in cells:
+            row.addWidget(cell)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(3)
+        self.audio_refs = [("word", w.id) for w, _chars, _whole in copies]
+        copied = [(self.store.strokes(ch), ch in whole) for _w, chars, whole in copies for ch in chars]
+        boxes = [c for c, _freehand in copied for _ in range(2)]  # the printed character, and the box to copy it in
+        given = [set(range(len(c.medians))) if k % 2 == 0 else set() for k, c in enumerate(boxes)]
+        freehand = [k % 2 == 1 and copied[k // 2][1] for k in range(len(boxes))]
+        self.pad.start(boxes, [2 * len(chars) for _w, chars, _whole in copies], given, font=self.hanzi_font,
+                       labels=[self._pad_label(w) for w, _chars, _whole in copies], whole=freehand, copy=True,
+                       short_labels=[self._pad_label(w, short=True) for w, _chars, _whole in copies])
+        if not self.quiet:
+            self.pad.show_on(pen_display())
+        self.shown_at = time.monotonic()
+        self.primary = self._leave_copy
+        # "Done" while a copy drawn whole waits to be judged, which Enter does first (until 5 December
+        # 2026 the button said Next, and the first press judged the copy and stayed)
+        self.copy_button = self._button("Done  ⏎" if any(freehand) else "Next  ⏎", self._leave_copy, primary=True)
+        self._set_footer([self.copy_button])
+
+    def _leave_copy(self) -> None:
+        """Enter, Done or Next on the copy page; not within TEST_PAUSE of its appearing, so that a
+        second press of Enter meant for the result before it cannot pass over the copy. A copy drawn
+        whole with strokes not yet judged is judged first, as Done on the pad does, and the button
+        then reads Next; the next press leaves."""
+        if time.monotonic() - self.shown_at < TEST_PAUSE:
+            return
+        if self.pad is not None and self.pad.judge(drawn_only=True):
+            self._copy_judged()
+            return
         self.render()
+
+    def _copy_judged(self) -> None:
+        """The copy drawn whole is judged: the copy page's button now leaves it."""
+        if self.copying and self.copy_button is not None:
+            self.copy_button.setText("Next  ⏎")
 
     # ------------------------------------------------------------ similar words
     def _sentence_html(self, ex: Example, fill: str | None, colour: str) -> tuple[str, str]:
@@ -2482,7 +3177,11 @@ class LessonWindow(QMainWindow):
         return html.escape(before) + zh + html.escape(after), pinyin_html(p_before) + pin + pinyin_html(p_after)
 
     def _clip(self, gap: Gap, word_id: str) -> tuple[str, str]:
-        """The audio clip of a comparison sentence with the word in its gap."""
+        """The audio clip of a comparison sentence with the word in its gap; for a look-alike
+        character's example, which is a course word, that word's clip. (Until 2026-12-04 such a word
+        was asked for as a sentence's clip, which there is none of, so look-alike tests were silent.)"""
+        if gap.example.word:
+            return "word", gap.example.word
         return "example", gap.example.clip(self.store.word(word_id).hanzi)
 
     def _uses_box(self, group: SimilarGroup, ids: list[str]) -> QFrame:
@@ -2497,17 +3196,29 @@ class LessonWindow(QMainWindow):
 
     def render_similar(self, step: Step) -> None:
         """The page that teaches a group of similar words: what each learned word is used for, with
-        a sentence each (the group's test then gives sentences to fill in). A word that has joined
-        the group since it was last taught is marked new."""
+        a sentence each (the group's test then gives sentences to fill in), and its characters'
+        readings, meanings and parts (_char_row; their request of 2026-12-04). A character every
+        word has is described once, above the words. A word that has joined the group since it was
+        last taught is marked new."""
         group = self.store.similar_group(step.ref)
+        if group.kind == "shape":
+            self.render_lookalikes(group)
+            return
         taught = self.store.taught(group.id)
         words = [self.store.word(wid) for wid in self.store.similar_words(group.id)]
         self._card_top("Similar words")
-        lay = self._page(max_width=WIDE)
+        lay = self._page(max_width=WIDE, bare=True)
         lay.addWidget(label("&nbsp;&nbsp;·&nbsp;&nbsp;".join(hanzi_html(w.hanzi, w.pinyin) for w in words), 44,
                             family=self.hanzi_font, align=Qt.AlignCenter))
         lay.addWidget(label(html.escape(group.shared), 13, MUTED, align=Qt.AlignCenter))
         lay.addSpacing(10)
+        notes = [note for w in words for note in self.store.tone_notes(w)]
+        said = {ch: r for w in words for ch, r in self._said(w).items()}
+        shared = [ch for ch in dict.fromkeys(words[0].hanzi) if all(ch in w.hanzi for w in words)] if len(words) > 1 else []
+        if shared:
+            lay.addWidget(self._chars_box(shared, notes, "Shared character" if len(shared) == 1 else "Shared characters",
+                                          said), 0, Qt.AlignHCenter)
+            lay.addSpacing(6)
         cards = []
         for w in words:
             card, cl = t.frame("card", margins=(22, 18, 22, 20), spacing=8)
@@ -2528,11 +3239,16 @@ class LessonWindow(QMainWindow):
             example = next((ex for ex in group.examples if w.hanzi in ex.parts()[1]), None)
             if example:
                 box, bl = t.frame("tint", margins=(16, 12, 16, 14), spacing=2)
-                zh, pin = self._sentence_html(example, w.id, ACCENT)
+                zh, pin = self._sentence_html(example, w.id, INK)  # in ink: red is the first tone's
                 bl.addWidget(label(zh, 18, family=self.hanzi_font))
                 bl.addWidget(label(pin, 11))
                 bl.addWidget(label(html.escape(example.en), 11.5, MUTED))
                 cl.addWidget(box)
+            own = [ch for ch in dict.fromkeys(w.hanzi) if ch not in shared]
+            if own:
+                cl.addSpacing(4)
+                title = ("Other character" if shared else "Character") + ("s" if len(own) > 1 else "")
+                cl.addWidget(self._chars_box(own, notes, title, self._said(w), tint=False))
             cl.addStretch(1)
             cards.append(card)
         lay.addWidget(t.Columns(cards, min_width=340, most=3, spacing=(16, 16)))
@@ -2541,9 +3257,103 @@ class LessonWindow(QMainWindow):
         self.primary = self._finish_similar
         self._set_footer([self._button("Got it  ⏎", self._finish_similar, primary=True)])
 
+    def _chars_box(self, chars: list[str], notes: list[tuple[str, str]], title: str, said: dict[str, str],
+                   tint: bool = True) -> QWidget:
+        """The characters' readings, meanings and parts (_char_row) under a heading, one under the
+        other, with the notes on how a word says each; `said` gives the reading the words give each."""
+        box, bl = t.frame("tint", margins=(18, 12, 18, 14), spacing=10) if tint else t.pane(spacing=10)
+        bl.addWidget(t.section(title))
+        for i, ch in enumerate(chars):
+            if i:
+                bl.addWidget(t.rule())
+            bl.addLayout(self._char_row(ch, [n for c, n in notes if c == ch], said.get(ch)))
+        if tint:
+            box.setMaximumWidth(720)
+        return box
+
     def _finish_similar(self) -> None:
         self.session.finish_similar()
         self.render()
+
+    def _marked_in(self, hanzi: str, ch: str, colour: str = INK) -> str:
+        """A word's characters (HTML), with `ch` bold and underlined, in `colour`: in ink, since until
+        5 December 2026 it was in the app's red, which beside the tone colours reads as the first tone."""
+        return "".join(f"<span style='color:{colour}'><b><u>{html.escape(c)}</u></b></span>" if c == ch
+                       else html.escape(c) for c in hanzi)
+
+    def _shape_words(self, ch: str, most: int = 4) -> list[Word]:
+        """The words learned that have the character, in course order."""
+        learned = [self.store.word(m.word_id) for m in self.store.all_memory() if m.learned]
+        return sorted((w for w in learned if ch in w.hanzi), key=lambda w: w.id)[:most]
+
+    def render_lookalikes(self, group: SimilarGroup) -> None:
+        """The page that teaches a group of look-alike characters: the characters side by side, and
+        for each its reading, its meaning, the group's note on its use if it has one
+        (content/lookalikes.toml), and the words you have learned with it, the character bold and underlined,
+        with a Listen button that says them. A character that has joined the group since it was
+        last taught is marked new."""
+        taught = self.store.taught(group.id)
+        chars = [self.store.word(wid) for wid in self.store.similar_words(group.id)]
+        self._card_top("Look-alike characters")
+        lay = self._page(max_width=WIDE, bare=True)
+        lay.addWidget(label("&nbsp;&nbsp;&nbsp;".join(html.escape(c.hanzi) for c in chars), 72,
+                            family=self.hanzi_font, align=Qt.AlignCenter))
+        lay.addSpacing(10)
+        cards = []
+        said: list[tuple[str, str]] = []  # the clips of the words listed, which R plays
+        for c in chars:
+            card, cl = t.frame("card", margins=(22, 18, 22, 20), spacing=8)
+            head = QHBoxLayout()
+            head.setSpacing(16)
+            head.addWidget(label(html.escape(c.hanzi), 56, family=self.hanzi_font, wrap=False), 0, Qt.AlignTop)
+            head.addWidget(label(f"<b>{pinyin_html(c.pinyin)}</b><br>{html.escape('; '.join(c.meanings))}", 14),
+                           1, Qt.AlignVCenter)
+            cl.addLayout(head)
+            words = self._shape_words(c.hanzi)
+            new = bool(taught) and c.id not in taught
+            if words or new:
+                chips = QHBoxLayout()
+                chips.setSpacing(8)
+                if words:
+                    chips.addWidget(self._listen_all([("word", w.id) for w in words]))
+                    said += [("word", w.id) for w in words]
+                if new:
+                    chips.addWidget(t.chip("new"))
+                chips.addStretch(1)
+                cl.addLayout(chips)
+            if group.uses.get(c.id):
+                cl.addWidget(label(self._note_html(group.uses[c.id]), 12.5))
+            for w in words:
+                cl.addWidget(label(f"<span style='font-family:\"{self.hanzi_font}\";font-size:20pt'>"
+                                   f"{self._marked_in(w.hanzi, c.hanzi)}</span>&nbsp;&nbsp;{pinyin_html(w.pinyin)}"
+                                   f"&nbsp;&nbsp;<span style='color:{MUTED}'>{html.escape(w.meanings[0] if w.meanings else '')}</span>",
+                                   12))
+            cl.addStretch(1)
+            cards.append(card)
+        lay.addWidget(t.Columns(cards, min_width=300, most=4, spacing=(16, 16)))
+        lay.addStretch(1)
+        self.audio_refs = list(dict.fromkeys(said))
+        if not self.quiet:
+            self.speech.prefetch(self.audio_refs)
+        self.primary = self._finish_similar
+        self._set_footer([self._button("Got it  ⏎", self._finish_similar, primary=True)])
+
+    def _shapes_box(self, chars: list[Word], uses: dict[str, str] | None = None) -> QFrame:
+        """Each look-alike character, with its reading and meaning, and the group's note on its use
+        if it has one (`uses`)."""
+        box, bl = t.frame("tint", margins=(16, 12, 16, 14), spacing=8)
+        for c in chars:
+            bl.addWidget(label(f"<span style='font-family:\"{self.hanzi_font}\";font-size:22pt'>{html.escape(c.hanzi)}</span>"
+                               f"&nbsp;&nbsp;{pinyin_html(c.pinyin)}&nbsp;&nbsp;"
+                               f"<span style='color:{MUTED}'>{html.escape('; '.join(c.meanings))}</span>", 12))
+            if uses and uses.get(c.id):
+                bl.addWidget(label(self._note_html(uses[c.id]), 11.5))
+        return box
+
+    def _note_html(self, text: str) -> str:
+        """A note in English with Chinese in it (HTML), the Chinese in the hanzi font."""
+        return re.sub(r"([\u3400-\u9fff]+)", lambda m: f"<span style='font-family:\"{self.hanzi_font}\"'>{m.group(1)}</span>",
+                      html.escape(text))
 
     def render_similar_test(self, step: Step) -> None:
         """A test of a group of similar words: sentences, each with its English, and a gap to fill
@@ -2556,9 +3366,11 @@ class LessonWindow(QMainWindow):
         self.shown_at = time.monotonic()
         self.choices = [self.store.word(wid) for wid in self.store.similar_words(step.ref)]
         self.gaps = [Gap(ex, fits) for ex, fits in self.session.gaps(step.ref)]
+        shapes = self.store.similar_group(step.ref).kind == "shape"
         if not self.quiet:  # the sentences are read out once checked
             self.speech.prefetch([self._clip(gap, wid) for gap in self.gaps for wid in gap.fits])
-        self._card_top("First comparison" if step.first_test else "Comparison")
+        self._card_top(("First comparison" if step.first_test else "Comparison")
+                       + ("  ·  look-alike characters" if shapes else ""))
         lay = self._page(margins=(44, 32, 44, 32))
         lay.addStretch(1)
         self.gap_views = []
@@ -2574,12 +3386,18 @@ class LessonWindow(QMainWindow):
             row.setSpacing(8)
             buttons = []
             for n, w in enumerate(self.choices, 1):
-                b = QPushButton(f"{n}   {w.hanzi}  {w.pinyin}")
+                # a look-alike character by its shape alone: its reading would give it away
+                b = QPushButton(f"{n}   {w.hanzi}" if shapes else f"{n}   {w.hanzi}  {w.pinyin}")
                 b.setObjectName("choice")
                 b.setCheckable(True)
                 b.setFocusPolicy(Qt.NoFocus)
                 b.setCursor(Qt.PointingHandCursor)
-                b.setFont(t.font(13, family=self.hanzi_font))
+                # the pinyin in the sans, as everywhere else, and the characters in theirs: until 5 December
+                # 2026 the whole button was in the characters' font, its pinyin in the serif. (The sans by
+                # its own name: led by the alias "Sans Serif", Qt drew the whole button in the second.)
+                f = t.font(13)
+                f.setFamilies([QFontInfo(f).family(), self.hanzi_font])
+                b.setFont(f)
                 b.clicked.connect(lambda _checked=False, i=i, wid=w.id: self._pick(i, wid))
                 row.addWidget(b)
                 buttons.append(b)
@@ -2593,11 +3411,13 @@ class LessonWindow(QMainWindow):
         self._set_footer([self._check_button()])
 
     def _show_gaps(self) -> None:
-        """Each sentence with the word picked in its gap; the first empty gap, which the number keys
-        fill, in the accent colour."""
+        """Each sentence with the word picked in its gap, in ink, bold and underlined; the first empty
+        gap, which the number keys fill, in the accent colour, as a cursor. Until 5 December 2026 a
+        word picked was in the accent colour too, which beside the tone colours reads as the first tone."""
         current = next((i for i, g in enumerate(self.gaps) if g.picked is None), None)
         for i, (gap, (zh, pin, buttons)) in enumerate(zip(self.gaps, self.gap_views)):
-            text, reading = self._sentence_html(gap.example, gap.picked, ACCENT if i == current or gap.picked else MUTED)
+            colour = ACCENT if i == current else INK if gap.picked else MUTED
+            text, reading = self._sentence_html(gap.example, gap.picked, colour)
             zh.setText(text)
             pin.setText(reading)
             for w, b in zip(self.choices, buttons):
@@ -2632,7 +3452,7 @@ class LessonWindow(QMainWindow):
         changes = {ch.index: ch for ch in self.store.tone_changes(w)}
         shown = [changes[i] for i in step.at if i in changes]
         self._card_top("Tones")
-        lay = self._page(max_width=WIDE)
+        lay = self._page(max_width=NARROW)
         self._word_head(lay, w)
         say = self._drill_box(lay, w)
         lay.addSpacing(6)
@@ -2645,7 +3465,7 @@ class LessonWindow(QMainWindow):
             title, text = tones.RULES[rule]
             lay.addSpacing(8)
             lay.addWidget(t.section(title))
-            lay.addWidget(label(html.escape(text), 12.5))
+            lay.addWidget(label(tones.rule_html(text), 12.5))
             others = [o for o in learned if any(ch.rule == rule for ch in self.store.tone_changes(o))][:8]
             if others:
                 lay.addSpacing(4)
@@ -2739,6 +3559,7 @@ class LessonWindow(QMainWindow):
 
     def _show_tone(self) -> None:
         q = self.tone
+        self.tone_pitch = None
         lay = self._page(margins=(44, 36, 44, 36))
         lay.addStretch(1)
         lay.addWidget(label("Which tones do you hear?", 14, align=Qt.AlignCenter))
@@ -2770,7 +3591,7 @@ class LessonWindow(QMainWindow):
         lay.addLayout(row)
         lay.addStretch(2)
         self.primary = self._check_tone
-        undo = self._button("Undo  ⌫", self._tone_back)
+        undo = self._button("Undo  ·  ⌫", self._tone_back)
         undo.setEnabled(bool(q.given))
         self._set_footer([undo, self._button("Check  ⏎", self._check_tone, primary=True)])
 
@@ -2781,12 +3602,20 @@ class LessonWindow(QMainWindow):
             return
         if len(q.given) < q.wanted:
             q.given.append(n)
+            q.taken = []
         self._show_tone()
 
     def _tone_back(self) -> None:
         q = self.tone
         if q is not None and not q.checked and q.given:
-            q.given.pop()
+            q.taken.append(q.given.pop())
+            self._show_tone()
+
+    def _tone_redo(self) -> None:
+        """Put back the last tone taken back (_tone_back)."""
+        q = self.tone
+        if q is not None and not q.checked and q.taken and len(q.given) < q.wanted:
+            q.given.append(q.taken.pop())
             self._show_tone()
 
     def _check_tone(self) -> None:
@@ -2799,16 +3628,22 @@ class LessonWindow(QMainWindow):
         lay = self._page(max_width=WIDE)
         self._word_head(lay, w, audio=q.audio)
         lay.addSpacing(4)
-        given = "&nbsp;&nbsp;".join(f"<span style='color:{GREEN if ok else RED}'><b>{tone}</b></span>"
-                                    for tone, ok in zip(q.given, marks))
-        box = self._marks_box([("Your tones", None, given)], None)
+        given = "&nbsp;&nbsp;&nbsp;".join(  # each tone given in its own colour, with its mark
+            f"<span style='color:{TONE_COLOURS.get(tone, MUTED)}'><b>{tone}</b></span>"
+            f"&nbsp;{tick(ok)}" for tone, ok in zip(q.given, marks))
+        clip = hr.find(q.step.clip) if q.step.clip else None
+        rows: list = [("Your tones", None, given)]
+        drawn = self._clip_pitch(clip)
+        if drawn:  # the pitch of the clip played; Another voice puts that voice's in its place
+            self.tone_pitch = label(drawn, 12.5)
+            rows.append(("Pitch", None, self.tone_pitch))
+        box = self._marks_box(rows, None)
         for ch in self.store.tone_changes(w):
             box.layout().addWidget(label(html.escape(ch.note), 12.5))
         lay.addWidget(box)
         lay.addStretch(1)
         self.primary = self._next_tone
         buttons = []
-        clip = hr.find(q.step.clip) if q.step.clip else None
         if clip is not None and hr.voices_of(clip):
             buttons.append(self._button("Another voice", self._another_voice))
         run = self.hear_run
@@ -2829,6 +3664,8 @@ class LessonWindow(QMainWindow):
         if others:
             self.voice_turn = (self.voice_turn + 1) % len(others)
             self.audio_refs = [("file", str(others[self.voice_turn].path))]
+            if self.tone_pitch is not None:
+                self.tone_pitch.setText(self._clip_pitch(others[self.voice_turn]))
             self.speech.play(*self.audio_refs[0])
 
     def _next_tone(self) -> None:
@@ -2889,11 +3726,11 @@ class LessonWindow(QMainWindow):
         for gap in self.gaps:
             box, bl = t.frame("tint", margins=(20, 14, 20, 16), spacing=3)
             shown = gap.picked if gap.right else gap.fits[0]
-            zh, pin = self._sentence_html(gap.example, shown, GREEN)
+            zh, pin = self._sentence_html(gap.example, shown, INK)
             clips.append(self._clip(gap, shown))
             row = QHBoxLayout()
             row.setSpacing(12)
-            row.addWidget(label("✓" if gap.right else "✗", 16, GREEN if gap.right else RED, bold=True, wrap=False),
+            row.addWidget(label("✓" if gap.right else "✗", 16, INK, bold=True, wrap=False),
                           0, Qt.AlignVCenter)
             row.addWidget(label(zh, 20, family=self.hanzi_font), 1)
             row.addWidget(self._audio_button(*clips[-1], shortcut=False), 0, Qt.AlignVCenter)
@@ -2905,20 +3742,23 @@ class LessonWindow(QMainWindow):
                 answer = (f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(picked.hanzi)}</span> "
                           f"{pinyin_html(picked.pinyin)}" if picked else "—")
                 bl.addWidget(label(f"<span style='color:{MUTED}'>Your answer</span>&nbsp;&nbsp;"
-                                   f"<span style='color:{RED}'>{answer}</span>", 11.5))
+                                   f"{answer}", 11.5))
             lay.addWidget(box)
         lay.addSpacing(4)
-        colour = GREEN if right(score) else RED if missed(score) else ORANGE
-        lay.addWidget(label(f"<span style='color:{MUTED}'>Score</span>&nbsp;&nbsp;<span style='color:{colour}'>"
-                            f"<b>{math.floor(100 * score + 1e-9)}%</b></span>", 12.5))
+        lay.addWidget(label(f"<span style='color:{MUTED}'>Score</span>&nbsp;&nbsp;"
+                            f"<b>{score_mark(score)}&nbsp;{math.floor(100 * score + 1e-9)}%</b>", 12.5))
         if outcome.passed:
             nxt = f"Next comparison: {when(outcome.next_test, self.session.day)}"
         else:
-            nxt = "Again in this lesson"
-        lay.addWidget(label(nxt, 10.5, GREEN if outcome.passed else MUTED))
+            nxt = AGAIN if outcome.returns else NOT_AGAIN
+        lay.addWidget(label(nxt, 10.5, INK if outcome.passed else MUTED))
         lay.addSpacing(8)
-        lay.addWidget(t.section(f"Similar words: {group.shared}"))
-        lay.addWidget(self._uses_box(group, [w.id for w in self.choices]))
+        if group.kind == "shape":
+            lay.addWidget(t.section(f"Look-alike characters: {' '.join(c.hanzi for c in self.choices)}"))
+            lay.addWidget(self._shapes_box(self.choices, group.uses))
+        else:
+            lay.addWidget(t.section(f"Similar words: {group.shared}"))
+            lay.addWidget(self._uses_box(group, [w.id for w in self.choices]))
         lay.addStretch(1)
         self.audio_refs = clips
         if not self.quiet and self.settings.play_answers:
@@ -2937,52 +3777,119 @@ class LessonWindow(QMainWindow):
 
     # ------------------------------------------------------------ sentence
     def render_sentence(self, step: Step) -> None:
+        """A sentence made of words you have met. With meanings tested it asks for its English, in
+        one box (since 2026-12-04; until then a sentence was only shown, so nothing recorded
+        whether it was understood); Enter or Check marks it and shows the sentence in full
+        (_show_sentence). With meanings not tested, Enter shows it."""
         sent = self.store._sentence(step.ref)
         done = self.store.sentences_done(self.session.day)
         self._top("Sentence", f"{done + 1} of {self.settings.sentences_per_day}")
         self.speech.request("sentence", sent.id, urgent=True)
+        self.sentence, self.sentence_try, self.sentence_box = sent, None, None
         lay = self._page()
         lay.addStretch(2)
         lay.addWidget(label(html.escape(sent.zh), 32, family=self.hanzi_font, align=Qt.AlignCenter,
                             selectable=True))
+        if not self.settings.test_meaning:
+            lay.addStretch(3)
+            self.primary = self._show_sentence
+            self._set_footer([self._button("Show meaning  ⏎", self._show_sentence, primary=True)])
+            return
+        lay.addSpacing(26)
+        self.sentence_box = self._answer_box("English", 640)
+        self._centred(lay, self.sentence_box)
         lay.addStretch(3)
+        self.shown_at = time.monotonic()
+        self.primary = self._check_sentence
+        self._set_footer([self._button(CHECK, self._check_sentence, primary=True)])
+        self.sentence_box.setFocus()
 
-        def reveal():
-            self.revealed = True
-            lay2 = self._page()
-            lay2.addSpacing(8)
-            lay2.addWidget(label(html.escape(sent.zh), 30, family=self.hanzi_font, align=Qt.AlignCenter,
-                                 selectable=True))
-            lay2.addWidget(label(pinyin_html(sent.pinyin), 15, align=Qt.AlignCenter))
-            lay2.addWidget(label(html.escape(sent.en), 14, MUTED, align=Qt.AlignCenter, family=t.SERIF_CJK))
-            self._centred(lay2, self._audio_button("sentence", sent.id))
-            lay2.addSpacing(10)
-            lay2.addWidget(t.section("Words"))
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(18)
-            grid.setVerticalSpacing(6)
-            r = 0
-            for text, word_id, reading, gloss in sent.tokens:
-                if not word_id and not gloss:
-                    continue
-                meaning = gloss or "; ".join(self.store.word(word_id).meanings[:2])
-                grid.addWidget(label(html.escape(text), 18, family=self.hanzi_font, wrap=False), r, 0)
-                grid.addWidget(label(pinyin_html(reading), 12, wrap=False), r, 1)
-                grid.addWidget(label(html.escape(meaning), 11.5, MUTED), r, 2)
-                r += 1
-            grid.setColumnStretch(2, 1)
-            lay2.addLayout(grid)
-            lay2.addStretch(1)
-            self.primary = next_
-            self._set_footer([self._button("Next  ⏎", next_, primary=True)])
+    def _check_sentence(self) -> None:
+        """Enter or Check on a sentence's test: mark the English typed (meaning.sentence_grade), an
+        empty box as wrong; not within TEST_PAUSE of the page appearing, so that a second press of
+        Enter meant for the page before cannot answer it empty."""
+        if (self.sentence is None or self.sentence_try is not None or self.sentence_box is None
+                or time.monotonic() - self.shown_at < TEST_PAUSE):
+            return
+        typed = self.sentence_box.text().strip()
+        self.sentence_try = SentenceTry(typed, mn.sentence_grade(self.sentence.en, typed) if typed else 0.0)
+        self._show_sentence()
+
+    def _sentence_credit(self) -> list[str]:
+        """The sentence's words that its English, typed right, counts for: those whose meaning the
+        answer has in it (meaning.shows). None for an answer not right."""
+        sent, st = self.sentence, self.sentence_try
+        if sent is None or st is None or st.mark < 1:
+            return []
+        ids = [word_id for _text, word_id, _reading, _gloss in sent.tokens if word_id]
+        return [wid for wid in dict.fromkeys(ids) if mn.shows(self.store.word(wid).answers(), st.typed)]
+
+    def _show_sentence(self, play: bool = True) -> None:
+        """The sentence in full: its pinyin, its English and its words. After its test, the English
+        typed with its mark above them, a tick by each word the answer counts for
+        (Session.finish_sentence), and Accept my answer (A) for an answer not marked right, since a
+        sentence can be put into English in many ways."""
+        sent, st = self.sentence, self.sentence_try
+        if sent is None:
+            return
+        self.revealed = True
+        lay = self._page()
+        lay.addSpacing(8)
+        lay.addWidget(label(html.escape(sent.zh), 30, family=self.hanzi_font, align=Qt.AlignCenter,
+                            selectable=True))
+        lay.addWidget(label(pinyin_html(sent.pinyin), 15, align=Qt.AlignCenter))
+        lay.addWidget(label(html.escape(sent.en), 14, MUTED, align=Qt.AlignCenter))  # serif until 5 December 2026
+        self._centred(lay, self._audio_button("sentence", sent.id))
+        if st is not None:
+            lay.addSpacing(6)
+            typed = html.escape(st.typed) if st.typed else "—"
+            lay.addWidget(self._marks_box([("Your English", None, f"{self._meaning_mark(st.mark)}&nbsp;&nbsp;{typed}")], None))
+        lay.addSpacing(10)
+        lay.addWidget(t.section("Words"))
+        credit = set(self._sentence_credit())
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(6)
+        r = 0
+        for text, word_id, reading, gloss in sent.tokens:
+            if not word_id and not gloss:
+                continue
+            meaning = gloss or "; ".join(self.store.word(word_id).meanings[:2])
+            cells = [label(html.escape(text), 18, family=self.hanzi_font, wrap=False),
+                     label(pinyin_html(reading), 12, wrap=False), label(html.escape(meaning), 11.5, MUTED)]
+            if word_id in credit:
+                cells.append(label(self._meaning_mark(1.0), 12, wrap=False))
+            for column, cell in enumerate(t.on_baseline(cells)):
+                grid.addWidget(cell, r, column)
+            r += 1
+        grid.setColumnStretch(2, 1)
+        lay.addLayout(grid)
+        lay.addStretch(1)
+        buttons = []
+        if st is not None and st.typed and st.mark < 1:
+            buttons.append(self._button("Accept my answer  ·  A", self._accept_sentence))
+        buttons.append(self._button("Next  ⏎", self._next_sentence, primary=True))
+        self.primary = self._next_sentence
+        self._set_footer(buttons)
+        if play:
             self._autoplay("play_sentences", "sentence", sent.id)
 
-        def next_():
-            self.session.finish_sentence()
-            self.render()
+    def _accept_sentence(self) -> None:
+        """Count the English typed for the sentence as right (the A key)."""
+        st = self.sentence_try
+        if self.sentence is None or st is None or not st.typed or st.mark >= 1:
+            return
+        st.mark, st.accepted = 1.0, True
+        self._show_sentence(play=False)
 
-        self.primary = reveal
-        self._set_footer([self._button("Show meaning  ⏎", reveal, primary=True)])
+    def _next_sentence(self) -> None:
+        st = self.sentence_try
+        if st is None:
+            self.session.finish_sentence()
+        else:
+            self.session.finish_sentence(st.typed, st.mark, st.accepted, tuple(self._sentence_credit()))
+        self.sentence, self.sentence_try = None, None
+        self.render()
 
     # ------------------------------------------------------------ poem
     def render_poem(self, step: Step) -> None:
@@ -3043,35 +3950,177 @@ class LessonWindow(QMainWindow):
 
     # ------------------------------------------------------------ word list
     def show_word_list(self) -> None:
+        """The word list, from the home and done pages and from a page of a round that can be
+        drawn again afterwards (_round_redraw)."""
         if self.page in ("home", "done"):
-            self.list_scroll = 0
+            self.list_scroll, self.list_search = 0, ""
             self.render_word_list(back=self.page)
+        elif (redraw := self._round_redraw()) is not None:
+            self.list_scroll, self.list_search = 0, ""
+            self.round_page = (redraw, self.title.text(), self.count.text(), self.progress.value())
+            self.speech.stop()
+            self.render_word_list(back="round")
+
+    def _round_redraw(self):
+        """What draws the round's page again after a look at the word list, or None where the list
+        can't be opened: on a test not yet answered, which the list would answer, and on a page
+        that would not come back as it stands (a comparison's result, the copy page, the course)."""
+        if self.page != "lesson" or self.session is None or self.copying:
+            return None
+        if self.results is not None:
+            return self._render_result
+        kind = self.session.current().kind
+        if kind == "sentence":
+            if self.revealed:
+                return lambda: self._show_sentence(play=False)
+            return None if self.settings.test_meaning else self.render
+        return self.render if kind in ("intro", "similar", "explain", "sound", "poem") else None
+
+    def _back_to_round(self) -> None:
+        """Back from the word list to the page of the round it was opened from."""
+        redraw, title, count, progress = self.round_page
+        self.page = "lesson"
+        self.title.setText(title)
+        self.count.setText(count)
+        self.progress.setValue(progress)
+        redraw()
 
     def render_word_list(self, back: str | None = None) -> None:
         """Every word begun so far, with its reading and writing scores, and its speaking score
-        when speaking tests can be given, the most recently begun first, along each row and then
-        down; a row opens the word's page. Writing and speaking have no score until the word has
-        been passed by reading."""
+        when speaking tests can be given, along each row and then down; a row opens the word's
+        page. Writing and speaking have no score until the word has been passed by reading.
+
+        Above the words (since 2026-12-04; until then the list came in one order, with no way to
+        find a word in it): a search box, which keeps the words whose characters, pinyin (with or
+        without tones) or meanings have what is typed, and the order, the most recently begun first
+        (Newest) or the lowest score first (Lowest score: the lowest of a word's scores that
+        count). Enter in the search box opens the first word found."""
         if back:
             self.list_back = back
         self.page = "words"
         self.audio_refs = []
         self._hide_pad()
+        self._top("Word list", "", progress=None if self.list_back == "round" else 0)
+        lay = self._page(margins=(26, 20, 26, 20), max_width=WIDE)
+        lay.setSpacing(2)
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        search = QLineEdit(self.list_search)
+        search.setObjectName("field")
+        search.setFont(t.font(11))
+        search.setPlaceholderText("Search  ·  Ctrl+F")
+        search.setClearButtonEnabled(True)
+        search.setFixedWidth(280)
+        controls.addWidget(search)
+        controls.addStretch(1)
+        controls.addWidget(t.section("Order"), 0, Qt.AlignVCenter)
+        controls.addSpacing(4)
+        orders = {}
+        for key, name in LIST_ORDERS:
+            orders[key] = t.toggle(name, self.list_order == key)
+            controls.addWidget(orders[key])
+        lay.addLayout(controls)
+        lay.addSpacing(8)
+        holder = QWidget()
+        self.list_holder = QVBoxLayout(holder)
+        self.list_holder.setContentsMargins(0, 0, 0, 0)
+        self.list_holder.setSpacing(2)
+        lay.addWidget(holder)
+        lay.addStretch(1)
+        self.list_search_box = search
+
+        def reorder(key: str) -> None:
+            self.list_order = key
+            for k, b in orders.items():
+                b.setChecked(k == key)
+            self._fill_word_list()
+
+        for key, b in orders.items():
+            b.clicked.connect(lambda _checked=False, key=key: reorder(key))
+        typed = QTimer(search)  # the list is drawn again a moment after the last key
+        typed.setSingleShot(True)
+        typed.setInterval(150)
+        typed.timeout.connect(self._fill_word_list)
+
+        def searched(text: str) -> None:
+            self.list_search = text
+            typed.start()
+
+        search.textChanged.connect(searched)
+
+        def go_back():
+            if self.list_back == "round":
+                self._back_to_round()
+            else:
+                self.render_done() if self.list_back == "done" else self.render_home()
+
+        def enter():
+            if self.focusWidget() is search and search.text().strip():
+                typed.stop()
+                self._fill_word_list()
+                if self.list_found:
+                    self.render_word(self.list_found[0])
+            else:
+                go_back()
+
+        self.primary = enter
+        self._set_footer([self._button("Back  ⏎", go_back, primary=True)])
+        self._fill_word_list()
+        if self.list_scroll:
+            scroll = self.list_scroll
+            QTimer.singleShot(50, lambda: self.scroll.verticalScrollBar().setValue(scroll))
+
+    def _list_words(self) -> list[Memory]:
+        """The word list's words: those the search keeps (all with nothing typed), in its order."""
+        day = self.store.study_day()
+        mems = self.store.all_memory()
+        query = self.list_search.strip().lower()
+        if query:
+            def has(m) -> bool:
+                w = self.store.word(m.word_id)
+                numbered = py.to_numbered(w.pinyin).lower()
+                plain = re.sub(r"[\d\s']", "", numbered)
+                texts = [w.hanzi, w.pinyin.lower(), numbered.replace(" ", ""), plain, *(x.lower() for x in w.meanings + w.added)]
+                return any(query.replace(" ", "") in text.replace(" ", "") for text in texts)
+
+            mems = [m for m in mems if has(m)]
+        if self.list_order == "score":
+            written = {m.word_id: m for m in self.store.all_memory("write")}
+            spoken = {m.word_id: m for m in self.store.all_memory("speak")} if self.speaking_possible() else {}
+
+            def lowest(m) -> float:
+                """The lowest of the word's scores shown as bars; 0 for a word not yet passed by reading."""
+                scores = [m.score(day) if m.learned else 0.0]
+                if self.store.writing_counts(m) and m.word_id in written and written[m.word_id].learned:
+                    scores.append(written[m.word_id].score(day))
+                if m.word_id in spoken and self.store.speaking_counts(m) and spoken[m.word_id].learned:
+                    scores.append(spoken[m.word_id].score(day))
+                return min(scores)
+
+            return sorted(mems, key=lowest)
+        # newest first: by the day begun, and within a day the last begun first
+        return sorted(reversed(mems), key=lambda m: m.introduced_on, reverse=True)
+
+    def _fill_word_list(self) -> None:
+        """Draw the word list's rows (render_word_list) for the search and order as they stand."""
+        if self.page != "words" or self.list_holder is None:
+            return
+        try:
+            while self.list_holder.count():
+                item = self.list_holder.takeAt(0)
+                if item.widget():
+                    item.widget().hide()
+                    item.widget().deleteLater()
+        except RuntimeError:  # the page went while a key was waiting to be searched for
+            return
         day = self.store.study_day()
         written = {m.word_id: m for m in self.store.all_memory("write")}
         speaks = self.speaking_possible()
         spoken = {m.word_id: m for m in self.store.all_memory("speak")} if speaks else {}
-
-        def scores(m) -> tuple[float, float | None]:
-            """The reading score, and the writing score where writing counts."""
-            counts = self.store.writing_counts(m)
-            return m.score(day), (written[m.word_id].score(day) if counts else None)
-
-        # newest first: by the day begun, and within a day the last begun first
-        mems = sorted(reversed(self.store.all_memory()), key=lambda m: m.introduced_on, reverse=True)
-        self._top("Word list", plural(len(mems), "word"))
-        lay = self._page(margins=(26, 20, 26, 20), max_width=WIDE)
-        lay.setSpacing(2)
+        mems = self._list_words()
+        self.list_found = [m.word_id for m in mems]
+        total = self.store.known_count()
+        self.count.setText(plural(total, "word") if len(mems) == total else f"{len(mems)} of {plural(total, 'word')}")
         widths = (84, 104, None, 60, 64, 60, 64) + ((60, 64) if speaks else ())
 
         def heading() -> QWidget:
@@ -3103,10 +4152,9 @@ class LessonWindow(QMainWindow):
         rows = []
         for m in mems:
             w = self.store.word(m.word_id)
-            reading, writing_score = scores(m)
             gloss = "; ".join(w.meanings[:2])
             read_bar, read_text = meter(m, "read") if m.learned else (blank(), "new")
-            if writing_score is None:
+            if not self.store.writing_counts(m):
                 write_bar, written_text = blank(), "—"
             elif written[m.word_id].learned:
                 write_bar, written_text = meter(written[m.word_id], "write")
@@ -3129,6 +4177,9 @@ class LessonWindow(QMainWindow):
                     cells += [bar, label(text, 10.5, wrap=False)]
                 else:
                     cells += [blank(), label("new", 10.5, wrap=False)]
+            for cell in cells:
+                cell.setAttribute(Qt.WA_TransparentForMouseEvents)
+            cells = t.on_baseline(cells)  # the characters' baseline: they hung below the rest until 5 December 2026
             row = ClickRow()
             rl = QHBoxLayout(row)
             rl.setContentsMargins(12, 6, 12, 6)
@@ -3140,17 +4191,17 @@ class LessonWindow(QMainWindow):
                 rl.addWidget(cell, 0 if width else 1, Qt.AlignTop)
             row.clicked.connect(lambda wid=m.word_id: self.render_word(wid))
             rows.append(row)
-        lay.addWidget(t.Columns(rows, min_width=620 + 152 * speaks, most=2, spacing=(28, 2), head=heading))
-        lay.addStretch(1)
+        if rows:
+            self.list_holder.addWidget(t.Columns(rows, min_width=620 + 152 * speaks, most=2, spacing=(28, 2), head=heading))
 
-        def go_back():
-            self.render_done() if self.list_back == "done" else self.render_home()
-
-        self.primary = go_back
-        self._set_footer([self._button("Back  ⏎", go_back, primary=True)])
-        if self.list_scroll:
-            scroll = self.list_scroll
-            QTimer.singleShot(50, lambda: self.scroll.verticalScrollBar().setValue(scroll))
+    def _find_in_list(self) -> None:
+        """Ctrl+F on the word list: the cursor goes to its search box."""
+        if self.page == "words" and self.list_search_box is not None:
+            try:
+                self.list_search_box.setFocus()
+                self.list_search_box.selectAll()
+            except RuntimeError:
+                self.list_search_box = None
 
     def render_word(self, word_id: str, back=None) -> None:
         """The word's page, from the word list or (`back`) another list to go back to."""
@@ -3159,7 +4210,7 @@ class LessonWindow(QMainWindow):
         back = back or self.render_word_list
         self.page = "word"
         w = self.store.word(word_id)
-        self._top("Word list", plural(self.store.known_count(), "word"))
+        self._top("Word list", plural(self.store.known_count(), "word"), progress=None if self.list_back == "round" else 0)
         lay = self._page(max_width=WIDE)
         self._word_details(lay, w, show_example=True)
         lay.addStretch(1)
@@ -3170,8 +4221,8 @@ class LessonWindow(QMainWindow):
 
     # ------------------------------------------------------------ the sounds list
     def show_sounds(self) -> None:
-        if self.page in ("home", "done"):
-            self.render_sounds_list(back=self.page)
+        if back := self._pronunciation_from():
+            self.render_sounds_list(back=back)
 
     def _sound_record(self) -> dict:
         """How each sound and tone fared in what was said in the last snd.DAYS days."""
@@ -3179,13 +4230,10 @@ class LessonWindow(QMainWindow):
 
     @staticmethod
     def _record_html(entry) -> str:
-        """A sound's record: how often it was heard right of how often it was said, in green,
-        orange or red, and what it was most often heard as."""
+        """A sound's record: how often it was heard right of how often it was said."""
         if entry is None or not entry.tries:
             return f"<span style='color:{MUTED}'>—</span>"
-        share = entry.right / entry.tries
-        colour = GREEN if share >= 0.9 else RED if share < 0.5 else ORANGE
-        return f"<span style='color:{colour}'><b>{entry.right} of {entry.tries}</b></span>"
+        return f"<b>{entry.right} of {entry.tries}</b>"
 
     @staticmethod
     def _heard_as(kind: str, entry, most: int = 2) -> str:
@@ -3217,9 +4265,10 @@ class LessonWindow(QMainWindow):
         self.speech.stop()
         self.drill, self.drill_answer, self.drill_lay, self.drill_meter, self.drill_focus = None, None, None, None, None
         notes, record = snd.notes(), self._sound_record()
-        self._top("Sounds", f"last {snd.DAYS} days")
+        self._top("Pronunciation  ·  Sounds", f"last {snd.DAYS} days", progress=0)
         lay = self._page(margins=(26, 20, 26, 20), max_width=WIDE)
         lay.setSpacing(2)
+        self._pronunciation_tabs(lay, "sounds", self.sounds_back)
         widths = (190, 76, None)
 
         def row(name: str, said: str, heard: str, open_) -> ClickRow:
@@ -3303,9 +4352,11 @@ class LessonWindow(QMainWindow):
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(6)
         for i, w in enumerate(words):
-            grid.addWidget(label(hanzi_html(w.hanzi, w.pinyin), 24, family=self.hanzi_font, wrap=False), i, 0)
-            grid.addWidget(label(pinyin_html(w.pinyin), 14, wrap=False), i, 1)
-            grid.addWidget(label(html.escape("; ".join(w.meanings[:2])), 12, MUTED), i, 2)
+            cells = t.on_baseline([label(hanzi_html(w.hanzi, w.pinyin), 24, family=self.hanzi_font, wrap=False),
+                                   label(pinyin_html(w.pinyin), 14, wrap=False),
+                                   label(html.escape("; ".join(w.meanings[:2])), 12, MUTED)])
+            for column, cell in enumerate(cells):
+                grid.addWidget(cell, i, column)
             grid.addWidget(self._audio_button("word", w.id, shortcut=False), i, 3)
             if can_say and self.store.speakable(w.id):
                 say = QPushButton("Say it")
@@ -3351,8 +4402,8 @@ class LessonWindow(QMainWindow):
         self.speech.stop()
         self.drill_focus = (kind, which)
         entry = self._sound_record().get((kind, which))
-        self._top("Sounds", {"tone": "tone", "initial": "initial", "final": "final"}[kind])
-        lay = self._page(max_width=WIDE)
+        self._top("Sounds", {"tone": "tone", "initial": "initial", "final": "final"}[kind], progress=0)
+        lay = self._page(max_width=NARROW)
         head = QHBoxLayout()
         head.setSpacing(22)
         if kind == "tone":
@@ -3392,6 +4443,9 @@ class LessonWindow(QMainWindow):
         if others:
             lay.addSpacing(10)
             lay.addWidget(t.section("Often taken for"))
+            # the names' column as wide as the widest: at 190 px it left about 200 px between a sound
+            # such as j and how the two differ (until 5 December 2026)
+            wide = max(QFontMetrics(t.font(15, bold=True)).horizontalAdvance(o.name) for o, _ in others) + 8
             for other, differ in others:
                 r = ClickRow()
                 rl = QHBoxLayout(r)
@@ -3401,7 +4455,7 @@ class LessonWindow(QMainWindow):
                 if kind == "tone":
                     name = f"<span style='color:{TONE_COLOURS[int(other.label)]}'>{name}</span>"
                 cells = [label(name, 15, bold=True, wrap=False), label(html.escape(differ), 12.5)]
-                cells[0].setFixedWidth(190)
+                cells[0].setFixedWidth(wide)
                 for cell in cells:
                     cell.setAttribute(Qt.WA_TransparentForMouseEvents)
                 rl.addWidget(cells[0], 0, Qt.AlignTop)
@@ -3420,10 +4474,10 @@ class LessonWindow(QMainWindow):
         self._stop_listening()
         self.speech.stop()
         self.drill_focus = None
-        self._top("Sounds", "tone change")
-        lay = self._page(max_width=WIDE)
+        self._top("Sounds", "tone change", progress=0)
+        lay = self._page(max_width=NARROW)
         lay.addWidget(label(html.escape(title), 26, bold=True))
-        lay.addWidget(label(html.escape(text), 13))
+        lay.addWidget(label(tones.rule_html(text), 13))
         learned = [self.store.word(m.word_id) for m in self.store.all_memory() if m.learned]
         words = [w for w in learned if any(ch.rule == rule for ch in self.store.tone_changes(w))][:8]
         say = self._drill_holder(lay, words)
@@ -3462,16 +4516,16 @@ class LessonWindow(QMainWindow):
                 continue
             percent = f"<span style='color:{MUTED}'>&nbsp;&nbsp;{math.floor(100 * (sure or 0))}%</span>"
             if ok:
-                return f"<span style='color:{GREEN}'><b>✓</b></span>{percent}"
+                return f"{tick(True)}{percent}"
             other = notes.sound(kind, heard or "")
             name = html.escape(other.name if other else (heard or ""))
-            return f"<span style='color:{RED}'><b>✗</b></span>&nbsp;&nbsp;heard as {name}{percent}"
+            return f"{tick(False)}&nbsp;&nbsp;heard as {name}{percent}"
         return None
 
     # ------------------------------------------------------------ tones page
     def show_tones_page(self) -> None:
-        if self.page in ("home", "done"):
-            self.render_tones_page(back=self.page)
+        if back := self._pronunciation_from():
+            self.render_tones_page(back=back)
 
     def render_tones_page(self, back: str | None = None, ran: str = "") -> None:
         """How the tones were heard in questions on words not begun (hearing.py) over the last
@@ -3493,9 +4547,11 @@ class LessonWindow(QMainWindow):
         self.speech.stop()
         self.drill, self.drill_answer, self.drill_lay, self.drill_meter, self.drill_focus = None, None, None, None, None
         pairs, by_tone = hr.tallies(self.store, self.store.study_day())
-        self._top("Tones", "  ·  ".join(x for x in (ran, f"hearing, last {hr.DAYS} days") if x), progress=0)
+        self._top("Pronunciation  ·  Tones", "  ·  ".join(x for x in (ran, f"hearing, last {hr.DAYS} days") if x),
+                  progress=0)
         lay = self._page(margins=(26, 20, 26, 20), max_width=WIDE)
         lay.setSpacing(2)
+        self._pronunciation_tabs(lay, "hearing", self.hearing_back)
         notes = snd.notes()
         widths = (56, 150, 76, None)
 
@@ -3551,8 +4607,10 @@ class LessonWindow(QMainWindow):
                 cl = QVBoxLayout(cell)
                 cl.setContentsMargins(8, 6, 8, 6)
                 cl.setSpacing(0)
-                line = t.PairLine(a, b, height=40)
-                line.setMinimumWidth(112)
+                # 112 wide where there is room, down to 84 in a narrow window (until 5 December 2026 the
+                # grid took 112 a cell regardless, and ran off the page below about 1000 px wide)
+                line = t.PairLine(a, b, height=40, wanted=112)
+                line.setMinimumWidth(84)
                 record = label(self._record_html(pairs.get((a, b))), 10.5, wrap=False, align=Qt.AlignCenter)
                 for w in (line, record):
                     w.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -3580,21 +4638,21 @@ class LessonWindow(QMainWindow):
         lay.addStretch(1)
         self._tones_footer()
 
-    def _contrast_row(self) -> QHBoxLayout:
+    def _contrast_row(self) -> t.Flow:
         """The first stage of questions on hearing (hearing.py): each contrast of two tones, with how
         many of its last hr.PASS_LAST syllables were heard right and a tick once it is passed; one
-        not yet open is grey. A contrast asks hr.RUN questions on its two tones when clicked."""
+        not yet open is grey. A contrast asks hr.RUN questions on its two tones when clicked. They
+        wrap onto a second row in a narrow window (until 5 December 2026 they ran off the page)."""
         record = hr.contrast_record(self.store)
         opened = hr.open_contrasts(record) or list(hr.CONTRASTS)
-        row = QHBoxLayout()
-        row.setSpacing(8)
+        row = t.Flow(8)
         for c in hr.CONTRASTS:
             heard = record.get(c, [])[-hr.PASS_LAST:]
             a, b = c
             if c in opened:
                 name = (f"<span style='color:{TONE_COLOURS[a]}'>{TONE_NAMES[a]}</span> or "
                         f"<span style='color:{TONE_COLOURS[b]}'>{TONE_NAMES[b]}</span>")
-                done = f"<span style='color:{GREEN}'>&nbsp;✓</span>" if hr.passed(record.get(c, [])) else ""
+                done = "&nbsp;✓" if hr.passed(record.get(c, [])) else ""
                 tally = self._record_html(snd.Tally(tries=len(heard), right=sum(heard))) + done
             else:
                 name = f"<span style='color:{MUTED}'>{TONE_NAMES[a]} or {TONE_NAMES[b]}</span>"
@@ -3609,7 +4667,6 @@ class LessonWindow(QMainWindow):
                 cl.addWidget(w)
             cell.clicked.connect(lambda c=c: self.practise_hearing(contrast=c))
             row.addWidget(cell)
-        row.addStretch(1)
         return row
 
     def _tones_footer(self) -> None:
@@ -3660,9 +4717,10 @@ class LessonWindow(QMainWindow):
         audio = ("file", str(clip.path))
         self.audio_refs = [audio]
         self.pair_word.addSpacing(12)
-        self.pair_word.addWidget(label(hanzi_html(w.hanzi, w.pinyin), 24, family=self.hanzi_font, wrap=False))
-        self.pair_word.addWidget(label(pinyin_html(w.pinyin), 14, wrap=False))
-        self.pair_word.addWidget(label(html.escape("; ".join(w.meanings[:2])), 12, MUTED))
+        for cell in t.on_baseline([label(hanzi_html(w.hanzi, w.pinyin), 24, family=self.hanzi_font, wrap=False),
+                                   label(pinyin_html(w.pinyin), 14, wrap=False),
+                                   label(html.escape("; ".join(w.meanings[:2])), 12, MUTED)]):
+            self.pair_word.addWidget(cell)
         self.pair_word.addWidget(self._audio_button(*audio))
         self.pair_word.addStretch(1)
         if not self.quiet:
@@ -3693,8 +4751,8 @@ class LessonWindow(QMainWindow):
 
     # ------------------------------------------------------------ course (course.py)
     def show_course(self) -> None:
-        if self.page in ("home", "done"):
-            self.render_course(back=self.page)
+        if back := self._pronunciation_from():
+            self.render_course(back=back)
 
     def _key_h(self) -> None:
         """H: on a course unit's page, its questions on hearing; on the tones page, practice."""
@@ -3717,7 +4775,7 @@ class LessonWindow(QMainWindow):
     def _stage_html(marks: list[bool], last: int, passed: bool) -> str:
         """A part of a unit: a tick once passed, else how many of its last answers were right."""
         if passed:
-            return f"<span style='color:{GREEN}'><b>✓</b></span>"
+            return tick(True)
         tail = marks[-last:]
         if not tail:
             return f"<span style='color:{MUTED}'>—</span>"
@@ -3730,6 +4788,7 @@ class LessonWindow(QMainWindow):
         if back:
             self.course_back = back
         self.page = "course"
+        self.course_step = False
         self._hide_pad()
         self._stop_listening()
         self.speech.stop()
@@ -3739,9 +4798,11 @@ class LessonWindow(QMainWindow):
         units = crs.tone_units() + crs.sound_units(self.store, record)
         state = {u: crs.progress(self.store, u) for u in units}
         done = sum(p.passed for p in state.values())
-        self._top("Course", ran or f"{done} of {plural(len(units), 'lesson')} passed", progress=done / len(units))
+        self._top("Pronunciation  ·  Course", ran or f"{done} of {plural(len(units), 'lesson')} passed",
+                  progress=done / len(units))
         lay = self._page(margins=(26, 20, 26, 20), max_width=NARROW)
         lay.setSpacing(2)
+        self._pronunciation_tabs(lay, "course", self.course_back)
         widths = (70, None, 90, 90, 24)
 
         def heading() -> QWidget:
@@ -3772,7 +4833,7 @@ class LessonWindow(QMainWindow):
                 cells = [shape, label(name, 14, bold=True, wrap=False),
                          label(self._stage_html(p.heard, crs.HEAR_LAST, p.hearing_passed) if opened else "", 11, wrap=False),
                          label(self._stage_html(p.said, crs.SAY_LAST, p.saying_passed) if opened else "", 11, wrap=False),
-                         label(f"<span style='color:{GREEN}'><b>✓</b></span>" if p.passed else "", 13, wrap=False)]
+                         label(tick(True) if p.passed else "", 13, wrap=False)]
                 row = self._list_row(cells, widths, (lambda u=u: self.render_unit(u)) if opened else (lambda: None))
                 if not opened:
                     row.setCursor(Qt.ArrowCursor)
@@ -3785,7 +4846,7 @@ class LessonWindow(QMainWindow):
             cells = [label(f"<b>{len(left)}</b>", 14, wrap=False), label(names, 11.5, MUTED)]
             lay.addWidget(self._list_row(cells, (70, None), self.course_check))
         else:
-            lay.addWidget(label(f"<span style='color:{GREEN}'><b>✓</b></span>", 13))
+            lay.addWidget(label(tick(True), 13))
         lay.addStretch(1)
 
         def go_back():
@@ -3804,6 +4865,24 @@ class LessonWindow(QMainWindow):
             buttons[0] = self._button("Back  ⏎", go_back, primary=True)
         self._set_footer(buttons)
 
+    def render_course_step(self) -> None:
+        """The last page of the day's round: the page of the course's current lesson
+        (Session.course_lesson), where one run of its questions on hearing, or of its words to
+        say, is the day's practice of the tones; after the run Enter goes on, and Skip passes it
+        by. With no such lesson left, the round goes on at once."""
+        unit = self.session.course_lesson()
+        if unit is None:
+            self.session.finish_course()
+            self.render()
+            return
+        self.course_step, self.course_dosed = True, False
+        self.render_unit(unit)
+
+    def _finish_course_step(self) -> None:
+        self.course_step = False
+        self.session.finish_course()
+        self.render()
+
     def render_unit(self, unit: crs.Unit, ran: str = "") -> None:
         """A unit's page, its explainer: for the first tone, what a tone is; how the tone or sound
         is said; for a tone, what to listen for, and for a sound, the sounds said in its place and
@@ -3821,8 +4900,12 @@ class LessonWindow(QMainWindow):
         p = crs.progress(self.store, unit)
         notes = snd.notes()
         sound = notes.sound(unit.kind, unit.label)
-        self._top("Course", ran or ("passed" if p.passed else unit.kind))
-        lay = self._page(max_width=WIDE)
+        # where the lesson stands in the course (until 5 December 2026 its kind alone: "tone")
+        units = crs.tone_units() + crs.sound_units(self.store, self._course_record())
+        place = f"Lesson {units.index(unit) + 1} of {len(units)}" if unit in units else ""
+        self._top("Course", ran or "  ·  ".join(x for x in (place, "passed" if p.passed else "") if x),
+                  progress=None if self.course_step else 0)  # the round's bar only as the round's last page
+        lay = self._page(max_width=NARROW)
         head = QHBoxLayout()
         head.setSpacing(22)
         if unit.tone in TONE_SHAPES:
@@ -3871,13 +4954,14 @@ class LessonWindow(QMainWindow):
             if others:
                 lay.addSpacing(6)
                 lay.addWidget(t.section("Said in its place"))
-                for other in others:
-                    name = notes.sound(unit.kind, other).name
+                names = [notes.sound(unit.kind, other).name for other in others]
+                wide = max(QFontMetrics(t.font(15, bold=True)).horizontalAdvance(n) for n in names) + 8  # as on a sound's page
+                for other, name in zip(others, names):
                     differ = notes.differ(unit.label, other)
                     row = QHBoxLayout()
                     row.setSpacing(18)
                     cell = label(html.escape(name), 15, bold=True, wrap=False)
-                    cell.setFixedWidth(190)
+                    cell.setFixedWidth(wide)
                     row.addWidget(cell, 0, Qt.AlignTop)
                     row.addWidget(label(html.escape(differ), 12.5), 1)
                     lay.addLayout(row)
@@ -3889,8 +4973,10 @@ class LessonWindow(QMainWindow):
             grid.setHorizontalSpacing(18)
             grid.setVerticalSpacing(6)
             for i, clip in enumerate(clips):
-                grid.addWidget(label(hanzi_html(clip.hanzi, clip.pinyin), 24, family=self.hanzi_font, wrap=False), i, 0)
-                grid.addWidget(label(pinyin_html(clip.pinyin), 14, wrap=False), i, 1)
+                cells = t.on_baseline([label(hanzi_html(clip.hanzi, clip.pinyin), 24, family=self.hanzi_font,
+                                             wrap=False), label(pinyin_html(clip.pinyin), 14, wrap=False)])
+                for column, cell in enumerate(cells):
+                    grid.addWidget(cell, i, column)
                 grid.addWidget(self._audio_button("file", str(clip.path), shortcut=False), i, 2)
             grid.setColumnStretch(3, 1)
             lay.addLayout(grid)
@@ -3899,13 +4985,17 @@ class LessonWindow(QMainWindow):
         can_say = self.can_listen()
         hear_next = not p.hearing_passed
         say_next = p.hearing_passed and not p.saying_passed and can_say
+        if self.course_step and self.course_dosed:  # in a round, after the day's run: Enter goes on
+            hear_next = say_next = False
         hear = self._button("Hearing  ⏎" if hear_next else "Hearing  ·  H", self.course_hearing, primary=hear_next)
         say = self._button("Saying  ⏎" if say_next else "Saying  ·  ⌫", self.course_saying, primary=say_next)
         say.setEnabled(can_say)
-        back = self._button("Back to the course" + ("" if hear_next or say_next else "  ⏎"), self.render_course,
-                            primary=not (hear_next or say_next))
-        self.primary = self.course_hearing if hear_next else self.course_saying if say_next else self.render_course
-        self._set_footer([back, hear, say])
+        leave = self._finish_course_step if self.course_step else self.render_course
+        name = ("Next" if self.course_dosed else "Skip") if self.course_step else "Back to the course"
+        back = self._button(name + ("" if hear_next or say_next else "  ⏎"), leave, primary=not (hear_next or say_next))
+        self.primary = self.course_hearing if hear_next else self.course_saying if say_next else leave
+        main = hear if hear_next else say if say_next else back  # last, as on every page (until 5 December
+        self._set_footer([b for b in (back, hear, say) if b is not main] + [main])  # 2026 it could be in the middle)
 
     # ------------------------------------------------------------ the course's questions on hearing
     def course_hearing(self) -> None:
@@ -3923,6 +5013,7 @@ class LessonWindow(QMainWindow):
             q = crs.question(self.store, run.unit, self._course_record(), avoid=set(run.asked))
         if q is None:
             if run is not None:
+                self.course_dosed = True
                 self.render_unit(run.unit, ran=f"{run.right} of {len(run.asked)} right just now" if run.asked else "")
             return
         run.asked.append(q.clip.word_id)
@@ -3959,7 +5050,13 @@ class LessonWindow(QMainWindow):
             lay.addWidget(label(hanzi_html(clip.hanzi, clip.pinyin), 60, family=self.hanzi_font, align=Qt.AlignCenter,
                                 wrap=False))
             lay.addWidget(label(pinyin_html(clip.pinyin), 24, align=Qt.AlignCenter, wrap=False))
+            drawn = self._clip_pitch(clip) if q.unit.kind == "tone" else ""
+            self.course_pitch = label(drawn, 12.5, align=Qt.AlignCenter) if drawn else None
+            if self.course_pitch is not None:
+                lay.addSpacing(6)
+                lay.addWidget(self.course_pitch)
         else:
+            self.course_pitch = None
             lay.addSpacing(40)
         lay.addSpacing(10)
         row = QHBoxLayout()
@@ -3971,10 +5068,12 @@ class LessonWindow(QMainWindow):
             b.setFocusPolicy(Qt.NoFocus)
             b.setFont(t.font(12, bold=True))
             colour = TONE_COLOURS[int(choice.key)] if q.unit.kind == "tone" and choice.key != crs.OTHER else INK
-            if done and choice.key == q.answer:
-                b.setStyleSheet(f"color: {colour}; border: 2px solid {GREEN};")
+            if done and choice.key == q.answer:  # the answer: ✓ and a solid border; a wrong one given: ✗, dashed
+                b.setText(f"{b.text()}   ✓")
+                b.setStyleSheet(f"color: {colour}; border: 2px solid {INK};")
             elif done and choice.key == a.given:
-                b.setStyleSheet(f"color: {colour}; border: 2px solid {RED};")
+                b.setText(f"{b.text()}   ✗")
+                b.setStyleSheet(f"color: {colour}; border: 2px dashed {MUTED};")
             else:
                 b.setStyleSheet(f"color: {colour};")
             if not done:
@@ -4037,6 +5136,8 @@ class LessonWindow(QMainWindow):
         others = hr.voices_of(a.question.clip) if a is not None and a.given is not None else []
         if others:
             a.voice = (a.voice + 1) % len(others)
+            if self.course_pitch is not None:
+                self.course_pitch.setText(self._clip_pitch(others[a.voice]))
             self.speech.play("file", str(others[a.voice].path))
 
     # ------------------------------------------------------------ the course's words to say
@@ -4073,6 +5174,7 @@ class LessonWindow(QMainWindow):
             if run.unit is None:
                 self.render_course(ran=ran)
             else:
+                self.course_dosed = True
                 self.render_unit(run.unit, ran=ran)
             return
         run.asked.append(clip.word_id)
@@ -4141,7 +5243,7 @@ class LessonWindow(QMainWindow):
                 if sounds.tone == unit.tone and len(said.tones) == 5:
                     likely = said.tones[unit.tone - 1]
                     ok = likely >= crs.SAY_SURE
-                    marks.append(f"<span style='color:{GREEN if ok else RED}'><b>{'✓' if ok else '✗'}</b></span>"
+                    marks.append(f"{tick(ok)}"
                                  f"<span style='color:{MUTED}'>&nbsp;&nbsp;{math.floor(100 * likely)}%</span>")
             rows.insert(0, ("This tone", None, "&nbsp;&nbsp;&nbsp;&nbsp;".join(marks)))
         elif unit is not None:
@@ -4157,8 +5259,8 @@ class LessonWindow(QMainWindow):
 
     # ------------------------------------------------------------ tone mistakes
     def show_tone_mistakes(self) -> None:
-        if self.page in ("home", "done"):
-            self.render_tone_mistakes(back=self.page)
+        if back := self._pronunciation_from():
+            self.render_tone_mistakes(back=back)
 
     def render_tone_mistakes(self, back: str | None = None) -> None:
         """Each syllable whose tone was typed wrong in the last TONE_MISTAKE_DAYS days (Store.tone_mistakes):
@@ -4171,9 +5273,10 @@ class LessonWindow(QMainWindow):
         self.audio_refs = []
         self._hide_pad()
         mistakes = self.store.tone_mistakes(self.store.study_day())
-        self._top("Tone mistakes", f"last {TONE_MISTAKE_DAYS} days")
+        self._top("Pronunciation  ·  Tone mistakes", f"last {TONE_MISTAKE_DAYS} days", progress=0)
         lay = self._page(margins=(26, 20, 26, 20), max_width=NARROW)
         lay.setSpacing(2)
+        self._pronunciation_tabs(lay, "tones", self.tones_back)
         widths = (96, 64, None, 72, 84)
         if mistakes:
             head = QWidget()

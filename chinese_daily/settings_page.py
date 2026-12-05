@@ -58,19 +58,16 @@ class SettingsForm(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
 
-        grid = self._section(lay, "Lessons", first=True)
+        grid = self._section(lay, "Rounds", first=True)
         self.words = t.Stepper(1, 200, settings.words_per_day, font_size)
-        self._row(grid, "Words a day", self.words)
+        self._row(grid, "Words in a round", self.words)
         self.new = t.Stepper(0, 30, settings.new_per_day, font_size)
         self._row(grid, "New words per day", self.new)
         self.sentences = t.Stepper(0, 10, settings.sentences_per_day, font_size)
         self._row(grid, "Sentences to read per day", self.sentences)
-        self.times = QLineEdit(", ".join(settings.reminder_times))
-        self.times.setObjectName("field")
-        self.times.setFont(t.font(font_size))
-        self.times.setPlaceholderText("19:00, 21:30")
-        self.times.setFixedWidth(220)
-        self._row(grid, "Reminder times", self.times)
+
+        # Font and Reminder times stood under Rounds until 5 December 2026
+        grid = self._section(lay, "Display")
         self.font = self._combo(FONTS, settings.hanzi_font)
         self._row(grid, "Font", self.font)
 
@@ -104,6 +101,12 @@ class SettingsForm(QWidget):
         grid = self._section(lay, "Start-up")
         self.login = t.toggle("Start at login", autostart.enabled())
         self._row(grid, "", self.login)
+        self.times = QLineEdit(", ".join(settings.reminder_times))
+        self.times.setObjectName("field")
+        self.times.setFont(t.font(font_size))
+        self.times.setPlaceholderText("19:00, 21:30")
+        self.times.setMinimumWidth(260)
+        self._row(grid, "Reminder times", self.times)
 
     # ------------------------------------------------------------ building
     def _section(self, lay: QVBoxLayout, title: str, first: bool = False) -> QGridLayout:
@@ -120,7 +123,9 @@ class SettingsForm(QWidget):
         return grid
 
     def _row(self, grid: QGridLayout, name: str, what: QWidget | QHBoxLayout, fill: bool = False) -> None:
-        """A setting's name and what sets it, as wide as it needs or (`fill`) as the column."""
+        """A setting's name and what sets it, as wide as it needs or (`fill`) as the column. A field (a
+        list or a box to type in) is as wide as the column too, so that the fields' right edges meet:
+        until 5 December 2026 the five came in four widths."""
         row = grid.rowCount()
         lab = t.label(name, self.font_size, t.MUTED, wrap=False)
         if fill:  # level with the first row of what sets it
@@ -130,6 +135,8 @@ class SettingsForm(QWidget):
             grid.addLayout(what, row, 1)
         elif fill:
             grid.addWidget(what, row, 1)
+        elif what.objectName() == "field":
+            grid.addWidget(what, row, 1, Qt.AlignVCenter)
         else:
             grid.addWidget(what, row, 1, Qt.AlignLeft | Qt.AlignVCenter)
 

@@ -32,6 +32,14 @@ def test_track_finds_a_steady_pitch():
         assert abs(f - 220) < 6
 
 
+def test_semitones_measures_a_contour_from_the_middle_of_the_voice():
+    fall = np.array([200.0] * 4 + [100.0] * 4)  # down an octave
+    above = pitch.semitones(fall, 200.0, 5)
+    assert len(above) == 5 and above[0] == 0.0 and above[-1] == -12.0
+    assert pitch.semitones(fall[:4], 200.0, 5) == []  # too short to show a shape
+    assert pitch.semitones(fall, 0.0, 5) == []  # no middle to measure from
+
+
 def test_reshape_makes_a_rise_a_fall_and_a_dip():
     x = voice(220)
     rise = thirds(pitch.reshape(x, SR, pitch.chao([(0, 3), (1, 5)], 160, 260)))

@@ -39,12 +39,13 @@ def store(tmp_path):
     return Store(progress_path=tmp_path / "p.sqlite")
 
 
-def write_clips(words: dict, voices=("cloned-A", "cloned-B"), tones: dict | None = None):
+def write_clips(words: dict, voices=("cloned-A", "cloned-B"), tones: dict | None = None, pitch: bool = False):
     """An index of clips of these words in these voices (the files need not exist); `tones` gives
-    a word's judged tones, as the tool lists them."""
+    a word's judged tones, as the tool lists them, and `pitch` lists a level pitch for each syllable."""
     hearing.FOLDER.mkdir(parents=True, exist_ok=True)
     clips = [{"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": v, "file": f"{v}/{wid}.ogg",
-              **({"tones": tones[wid]} if tones and wid in tones else {})}
+              **({"tones": tones[wid]} if tones and wid in tones else {}),
+              **({"pitch": [[1.0] * 5] * len(hz)} if pitch else {})}
              for wid, (hz, pin) in words.items() for v in voices]
     hearing.INDEX.write_text(json.dumps({"voices": {}, "clips": clips}, ensure_ascii=False), encoding="utf-8")
 
@@ -182,8 +183,8 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
     win.resize(1500, 900)
     win.open()
     win.render_done()
-    write_clips({**SINGLES, **PAIRS})
-    assert "Course  ·  C" in [b.text() for b in buttons(win, win.scroll.widget())]
+    write_clips({**SINGLES, **PAIRS}, pitch=True)
+    assert "Pronunciation  ·  C" in [b.text() for b in buttons(win, win.scroll.widget())]
     win.show_course()
     text = page_text(win)
     assert win.page == "course"
@@ -194,7 +195,8 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
     text = page_text(win)
     assert win.page == "unit" and win.course_unit.id == "tone:1"
     assert "WHAT A TONE IS" in text and "WHAT TO LISTEN FOR" in text and "EXAMPLES" in text and "mother" in text
-    assert footer(win) == ["Back to the course", "Hearing  ⏎", "Saying  ·  ⌫"]
+    assert footer(win) == ["Back to the course", "Saying  ·  ⌫", "Hearing  ⏎"]  # the main button last
+    assert win.count.text() == "Lesson 1 of 7"  # five tones and two sounds (until 5 December 2026 "tone")
 
     for run in range(2):
         win._enter()  # ten questions on hearing
@@ -207,6 +209,7 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
             win._pick_key(int(given))
             last = "Done  ⏎" if k == crs.RUN - 1 else "Next  ⏎"
             assert win.course_ask.given == given and footer(win)[-1] == last
+            assert win.course_pitch.text().startswith("<img ")  # the pitch measured in the clip played
             win._enter()
         assert win.page == "unit" and win.count.text() == f"{crs.RUN - 1 + run} of {crs.RUN} right just now"
     assert crs.progress(store, crs.Unit("tone", "1")).hearing_passed
@@ -254,3 +257,106 @@ def test_a_sound_units_page_says_what_is_said_in_its_place(app, tmp_path, monkey
     mic.hear()
     settle(app)
     assert "heard as x" in page_text(win) and store.course_marks("initial:sh", "say") == [False]
+
+
+# ---------------------------------------------------------------- the course's lesson at the end of the day's round
+WO = "L1-0380"  # 我
+
+
+def round_of(store, **settings):
+    """A round with 我 due and nothing else: no new word and no sentence."""
+    from datetime import timedelta
+
+    from chinese_daily.session import Session
+    from chinese_daily.settings import Settings
+
+    store.learn(WO, store.study_day() - timedelta(days=3))
+    return Session(store, Settings(new_per_day=0, sentences_per_day=0, **settings))
+
+
+def kinds_of(s) -> list[str]:
+    """Each page of the round to its end, the tests answered right."""
+    from chinese_daily.session import Attempt
+
+    kinds = []
+    while s.current().kind != "done":
+        kinds.append(s.current().kind)
+        if kinds[-1] == "test":
+            s.answer_group([Attempt(1.0)] * len(s.group()))
+        else:
+            assert kinds[-1] == "course", kinds
+            s.finish_course()
+    return kinds
+
+
+def test_the_days_round_ends_with_the_courses_current_lesson(store):
+    write_clips(SINGLES)
+    s = round_of(store)
+    assert s.course_lesson().id == "tone:1"
+    assert kinds_of(s) == ["test", "course"]
+    assert store.is_done(store.study_day())
+
+
+def test_no_lesson_ends_the_round_without_clips_or_with_tones_not_tested_or_once_practised_today(store, tmp_path):
+    assert kinds_of(round_of(store)) == ["test"]  # no clips to ask about
+    write_clips(SINGLES)
+    other = Store(progress_path=tmp_path / "q.sqlite")
+    assert kinds_of(round_of(other, test_tones=False)) == ["test"]
+    third = Store(progress_path=tmp_path / "r.sqlite")
+    third.record_course("tone:1", "hear", "x.ogg", "1", True)  # practised today already
+    assert kinds_of(round_of(third)) == ["test"]
+
+
+def test_the_lesson_that_ends_the_round_asks_one_run_and_goes_on(app, tmp_path):
+    from chinese_daily import window as window_module
+    from chinese_daily.session import Attempt
+    from chinese_daily.settings import Settings
+
+    class Speech:
+        def __getattr__(self, name):
+            return lambda *a, **k: False
+
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    write_clips(SINGLES, pitch=True)
+    round_of(store)
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False),
+                                     Speech())
+    win.resize(1200, 900)
+    win.open()
+    win.start()
+    win.session.answer_group([Attempt(1.0)] * len(win.session.group()))
+    win.render()
+    assert win.page == "unit" and win.course_step and win.course_unit.id == "tone:1"
+    assert footer(win) == ["Skip", "Saying  ·  ⌫", "Hearing  ⏎"]
+    win._enter()
+    for _ in range(crs.RUN):
+        assert win.page == "course-hear"
+        win._pick_key(int(win.course_ask.question.answer))
+        win._enter()
+    assert win.page == "unit" and footer(win)[-1] == "Next  ⏎" and "Hearing  ·  H" in footer(win)
+    win._enter()
+    assert win.page == "done" and not win.session.queue
+    assert len(store.course_marks("tone:1", "hear")) == crs.RUN
+
+
+def test_skip_passes_the_lesson_by(app, tmp_path):
+    from chinese_daily import window as window_module
+    from chinese_daily.session import Attempt
+    from chinese_daily.settings import Settings
+
+    class Speech:
+        def __getattr__(self, name):
+            return lambda *a, **k: False
+
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    write_clips(SINGLES, pitch=True)
+    round_of(store)
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False),
+                                     Speech())
+    win.open()
+    win.start()
+    win.session.answer_group([Attempt(1.0)] * len(win.session.group()))
+    win.render()
+    assert win.page == "unit" and win.course_step
+    win._finish_course_step()
+    assert win.page == "done" and store.course_marks("tone:1", "hear") == []

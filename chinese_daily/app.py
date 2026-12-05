@@ -47,7 +47,7 @@ class TrayApp:
         self.tray = QSystemTrayIcon(self.icon_dot)
         self.tray.setToolTip(APP_NAME)
         menu = QMenu()
-        self.open_action = QAction("Open today's lesson", menu, triggered=self.open_window)
+        self.open_action = QAction("Open today's round", menu, triggered=self.open_window)
         menu.addAction(self.open_action)
         menu.addAction(QAction("Settings…", menu, triggered=self.open_settings))
         menu.addSeparator()

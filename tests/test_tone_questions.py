@@ -1,4 +1,4 @@
-"""Tone explainers after a tone got wrong, and tone questions every few pages (session.py)."""
+"""Tone explainers after a tone got wrong, and questions on the tones heard (session.py)."""
 
 import os
 from datetime import datetime, timedelta, timezone
@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 
 from chinese_daily.paths import CONTENT_DB  # noqa: E402
-from chinese_daily.session import TONE_EVERY, Attempt, Session, Step  # noqa: E402
+from chinese_daily.session import Attempt, Session, Step  # noqa: E402
 from chinese_daily.settings import Settings  # noqa: E402
 from chinese_daily.store import Store  # noqa: E402
 
@@ -17,6 +17,7 @@ pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build
 HAISHI, BUYAO, WOMEN, WO, NI, DE, LE, SHI = (
     "L1-0133", "L2-0035", "L1-0381", "L1-0380", "L1-0271", "L1-0067", "L1-0210", "L1-0337")  # 还是 不要 我们 我 你 的 了 是
 SHENME, BINGXIANG = "L1-0328", "L4-0048"  # 什么 冰箱
+PAGES = 14  # pages of word tests answered in a row, more than twice the six after which a tone question once came
 
 
 class Clock:
@@ -63,29 +64,26 @@ def test_no_explainer_for_a_tone_got_right_or_one_the_word_says_as_its_character
     assert s.tones_missed(BUYAO, "bu3yao4") == (0,)
 
 
-def test_every_few_pages_a_tone_question_comes_on_a_word_not_begun(store):
+def test_a_round_asks_no_tone_question_of_itself(store):
+    """Until 2026-12-04 one came after every sixth page of word tests; the course ends the day's
+    round instead (tests/test_course.py)."""
     from test_hearing import write_clips
 
     write_clips({BINGXIANG: ("冰箱", "bīngxiāng")})
     s = session(store, due=[WO, NI, DE, LE, SHI], well=[WOMEN, HAISHI, BUYAO])  # 我们, 还是 and 不要 change a tone
-    for _ in range(4):
-        s.queue = [Step("test", WO, practice=True)] + s.queue
-        for page in range(TONE_EVERY):
-            s._group = [s.queue[0]]
-            s.answer_group([Attempt(1.0, pinyin="wo3", pinyin_ok=True, meaning="I", meaning_ok=1.0)])
-            if page < TONE_EVERY - 1:
-                assert s.queue[0].kind != "tone"
-                s.queue.insert(0, Step("test", WO, practice=True))
-        step = s.queue[0]
-        assert step.kind == "tone" and step.practice
-        assert (step.direction, step.ref) == ("hear", BINGXIANG)  # never a learned word
-        s.answer_tone("11", True)
+    for _ in range(PAGES):
+        s.queue.insert(0, Step("test", WO, practice=True))
+        s._group = [s.queue[0]]
+        s.answer_group([Attempt(1.0, pinyin="wo3", pinyin_ok=True, meaning="I", meaning_ok=1.0)])
+        assert not any(st.kind == "tone" for st in s.queue)
+    step = s._tone_question()  # the Tones page still asks them
+    assert (step.kind, step.direction, step.ref) == ("tone", "hear", BINGXIANG)  # never a learned word
 
 
 def test_no_tone_question_is_on_a_learned_word(store):
     s = session(store, due=[WO], well=[WOMEN, HAISHI, BUYAO])
     assert s._tone_question() is None  # no clips: no question, though three learned words change a tone
-    for _ in range(TONE_EVERY):
+    for _ in range(PAGES):
         s.queue.insert(0, Step("test", WO, practice=True))
         s._group = [s.queue[0]]
         s.answer_group([Attempt(1.0, pinyin="wo3", pinyin_ok=True, meaning="I", meaning_ok=1.0)])
@@ -156,6 +154,10 @@ def test_the_explainer_and_a_tone_question_answered_with_the_keys(store):
         win._pick_key(n)
     undo().click()  # takes the 4 back, as Backspace does
     assert win.tone.given == [3]
+    win._redo()  # Ctrl+Shift+Z puts it back
+    assert win.tone.given == [3, 4]
+    win._undo()  # and Ctrl+Z takes it back again
+    assert win.tone.given == [3]
     win._pick_key(5)
     win._pick_key(1)  # one tone a syllable: no more
     win._enter()
@@ -173,7 +175,7 @@ def test_with_tones_not_tested_no_explainer_or_tone_question_comes(store):
     s.queue.sort(key=lambda st: st.ref != HAISHI)
     s.answer(1.0, pinyin="hai2shi4", pinyin_ok=True, meaning="still", meaning_ok=True)
     assert all(st.kind == "test" for st in s.queue)
-    for _ in range(TONE_EVERY):
+    for _ in range(PAGES):
         s.queue.insert(0, Step("test", WO, practice=True))
         s._group = [s.queue[0]]
         s.answer_group([Attempt(1.0, pinyin="wo3", pinyin_ok=True, meaning="I", meaning_ok=1.0)])

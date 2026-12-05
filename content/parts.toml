@@ -46,7 +46,7 @@ origin = "Plants sprouting in the sun 日: spring."
 
 ["每"]
 part = "an ornament in the hair"
-origin = "A woman 母 wearing an ornament in her hair; borrowed for 'every'. 母 mǔ gives the sound."
+origin = "A woman 母 wearing an ornament in her hair; borrowed for ‘every’. 母 mǔ gives the sound."
 
 ["及"]
 part = "a person, written 人"
@@ -75,7 +75,7 @@ origin = "To see 见: to look over."
 
 ["惠"]
 part = "叀, a spindle"
-origin = "A heart 心 as careful as a spinner's hands: kindness."
+origin = "A heart 心 as careful as a spinner’s hands: kindness."
 
 ["监"]
 part = "an eye 臣 and a person 人 bending over"
@@ -101,7 +101,7 @@ origin = "Smoke rising from the fire 灬 below: to smoke, to fumigate."
 
 ["黎"]
 part = "a worn-down 利 lì, which gave the sound"
-origin = "Millet 黍; borrowed for 'black' and for the common people (黎民)."
+origin = "Millet 黍; borrowed for ‘black’ and for the common people (黎民)."
 
 ["颈"]
 part = "the worn-down 巠 jīng, which gave the sound"
@@ -129,7 +129,7 @@ meanings = { "艹" = "plant" }
 
 ["也"]
 whole = true
-origin = "A picture, probably of a pouring vessel (匜); borrowed for its sound to mean 'also'."
+origin = "A picture, probably of a pouring vessel (匜); borrowed for its sound to mean ‘also’."
 
 ["用"]
 whole = true
@@ -137,7 +137,7 @@ origin = "A picture, probably of a wooden bucket, something put to use: to use."
 
 ["方"]
 whole = true
-origin = "A picture, probably of a plough, or of two boats tied side by side; borrowed for 'square' and 'direction'."
+origin = "A picture, probably of a plough, or of two boats tied side by side; borrowed for ‘square’ and ‘direction’."
 
 ["发"]
 whole = true
@@ -145,7 +145,7 @@ origin = "A cursive form of 發, shooting an arrow from a bow 弓; it also stand
 
 ["万"]
 whole = true
-origin = "An old form used for 萬, a scorpion, borrowed for 'ten thousand'."
+origin = "An old form used for 萬, a scorpion, borrowed for ‘ten thousand’."
 
 ["永"]
 whole = true
@@ -153,7 +153,7 @@ origin = "A river 水 with long winding branches, flowing on and on: forever."
 
 ["单"]
 whole = true
-origin = "Simplified from 單, a picture of a forked weapon for hunting; borrowed for 'single'."
+origin = "Simplified from 單, a picture of a forked weapon for hunting; borrowed for ‘single’."
 
 ["久"]
 whole = true
@@ -161,7 +161,7 @@ origin = "A person 人 held from behind, or treated with moxa (灸), which takes
 
 ["业"]
 whole = true
-origin = "Simplified from 業, the toothed board that bells and drums hang from; later 'trade, work'."
+origin = "Simplified from 業, the toothed board that bells and drums hang from; later ‘trade, work’."
 
 ["专"]
 whole = true
@@ -173,7 +173,7 @@ origin = "A picture of a knife."
 
 ["升"]
 whole = true
-origin = "A picture of a ladle scooping grain: a measure of volume; also 'to rise'."
+origin = "A picture of a ladle scooping grain: a measure of volume; also ‘to rise’."
 
 ["齐"]
 whole = true
@@ -189,7 +189,7 @@ origin = "Simplified from 臨, a person looking down 臣 at things below: to fac
 
 ["余"]
 whole = true
-origin = "A picture of a hut on posts; borrowed for 'I' and for 餘, 'surplus'."
+origin = "A picture of a hut on posts; borrowed for ‘I’ and for 餘, ‘surplus’."
 
 ["巴"]
 whole = true
@@ -202,7 +202,7 @@ sound = ""
 
 ["甲"]
 whole = true
-origin = "A picture of a seed's hard shell, or of armour: a shell; also 'first'."
+origin = "A picture of a seed’s hard shell, or of armour: a shell; also ‘first’."
 
 ["肃"]
 whole = true
@@ -222,7 +222,7 @@ origin = "Hands raising something up to offer it: to present respectfully."
 
 ["乞"]
 whole = true
-origin = "A form of 气, breath, with a stroke left out; borrowed for 'to beg'."
+origin = "A form of 气, breath, with a stroke left out; borrowed for ‘to beg’."
 
 # ---------------------------------------------------------------- more built from parts
 # (Make Me a Hanzi's own note on how the character came about is kept unless one is given)
@@ -318,11 +318,11 @@ meanings = { "夭" = "a person" }
 
 ["年"]
 whole = true
-origin = "Grain 禾 carried on a person's back 人: the harvest, a year. The modern shape no longer shows the two."
+origin = "Grain 禾 carried on a person’s back 人: the harvest, a year. The modern shape no longer shows the two."
 
 ["今"]
 whole = true
-origin = "An upside-down mouth 亼 holding something in, as in 含; borrowed for 'now'."
+origin = "An upside-down mouth 亼 holding something in, as in 含; borrowed for ‘now’."
 
 ["非"]
 whole = true

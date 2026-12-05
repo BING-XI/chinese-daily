@@ -24,7 +24,7 @@ done <<'BOXES'
 07:smug:smug:0:190:580
 08:shout:shout:218:0:500
 09:annoyed:annoyed:0:195:500
-10:glance:glance:30:92:230
+10:glance:glance:-40:40:200
 11:brick:brick:315:140:1900
 12:giggle:giggle:0:242:722
 13:phone:phone:0:135:500
@@ -33,9 +33,8 @@ done <<'BOXES'
 16:sulk:sulk:0:213:580
 17:rifle:rifle:40:200:680
 18:sunglasses:sunglasses:0:0:200
-19:angry:angry:0:0:976
+19:angry:angry:-22:-22:250
 20:stand-c:stand-c:-161.5:0:740
-21:whistle:whistle:75:395:380
 22:tears:tears:-54:285:400
 23:headphones:headphones:-59:220:400
 24:astonished:astonished:5:165:720
@@ -43,5 +42,14 @@ done <<'BOXES'
 26:wander:wander:-30:147:517
 27:smirk:smirk:-46:145:531
 28:sentry:sentry:-149:329:1234
+29:bashful:bashful:8:-12:280
+30:window:window:28:-4:290
+31:cheeky:cheeky:0:11:430
+32:note:note:-44:-10:270
+33:sit:sit:-28:229:600
+34:paw:paw:-42:177:600
+36:wish:wish:-3:0:300
+37:wave:wave:-290:-22:1300
+38:greet:greet:-35:-23:560
 BOXES
 rm -f "$here/.plate-512.png"; echo "composed into $out"

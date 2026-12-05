@@ -170,7 +170,7 @@ def test_a_page_has_at_most_four_words_to_say_all_shown_the_same(env):
     assert max(sizes) > 1
 
 
-def test_a_new_word_is_read_then_said_in_turns(env):
+def test_a_new_word_is_read_until_it_is_passed_and_then_said(env):
     store, _ = env
     s = Session(store, Settings(new_per_day=1, sentences_per_day=0), speaking=True)
     wid = s.current().ref
@@ -182,7 +182,8 @@ def test_a_new_word_is_read_then_said_in_turns(env):
             break
         ways.append(step.direction)
         s.answer_group([Attempt(1.0, direction=step.direction)])
-    assert ways == ["read", "speak", "read", "speak"]
+    # said only once its reading is passed (Session._left), as the window gives the tests
+    assert ways == ["read", "read", "speak", "speak"]
     assert store.memory(wid).learned and store.memory(wid, "speak").learned
 
 
@@ -781,7 +782,7 @@ def said_line(pinyin: str, initial: str, final: str, ok: bool) -> str:
 def test_the_sounds_list_shows_every_sound_and_how_it_fared(app, tmp_path, monkeypatch):
     log = said_line("shì", "x", "vn", False) * 2 + said_line("shì", "sh", "iii", True)
     store, win, mic, ear = at_the_end(app, tmp_path, monkeypatch, [SHI, WO, NI], log)
-    assert win.page == "done" and "Sounds  ·  V" in [b.text() for b in buttons(win, win.scroll.widget())]
+    assert win.page == "done" and "Pronunciation  ·  C" in [b.text() for b in buttons(win, win.scroll.widget())]
     win.show_sounds()
     text = page_text(win)
     assert win.page == "sounds" and not mic.listening
@@ -915,3 +916,98 @@ def test_the_word_list_shows_speaking_scores(app, tmp_path, monkeypatch):
     assert "SPEAKING" in page_text(win)
     win.render_word(WO)
     assert "speaking" in page_text(win)
+
+
+DAO3, DAO4 = "L2-0109", "L2-0111"  # 倒 dǎo, to fall; 倒 dào, to pour: both verbs
+
+
+class Says(Ear):
+    """A listening process that hears each utterance as the pinyin given for it, in turn: judged as
+    a word with that pinyin it is right, and as any other its last tone is wrong."""
+
+    def __init__(self, said):
+        super().__init__()
+        self.said, self.k, self.logged = list(said), -1, []
+
+    def ask(self, samples, pinyin, word_id="", same_as=None, log=True):
+        if same_as is None:  # a new utterance; else the same one judged as another word
+            self.k += 1
+        self.wrong = set() if py.to_numbered(pinyin) == py.to_numbered(self.said[self.k]) else {word_id}
+        return super().ask(samples, pinyin, word_id)
+
+    def log_answer(self, n, others=()):
+        self.logged.append((n, list(others)))
+
+
+def test_words_written_the_same_way_are_said_on_one_page_in_any_order(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    read_yesterday(store, [DAO3, DAO4])
+    for wid in (DAO3, DAO4):  # known: shown without pinyin, so the characters don't say which
+        store.learn(wid, store.study_day() - timedelta(days=6), half_life=1, days=3, direction="speak")
+    mic, ear = Mic(), Says([])
+    win = window_module.LessonWindow(store, settings(), SilentSpeech(), mic, ear)
+    win.resize(900, 860)
+    win.open()
+    win.start()
+    assert win.direction == "speak" and win.prompt == "hanzi" and {w.id for w in win.tested} == {DAO3, DAO4}
+    first, second = win.tested
+    ear.said = [second.pinyin, first.pinyin]  # the second said first, while the first is waiting
+    mic.hear()
+    settle(app)
+    assert win.spoken[0] is None and win.spoken[1] is not None  # taken as the second
+    assert len(ear.logged) == 1 and len(ear.logged[0][1]) == 1  # logged as that word alone
+    mic.hear()
+    settle(app)
+    assert [(r.word.id, r.score) for r in win.results] == [(first.id, 1.0), (second.id, 1.0)]
+
+
+def test_on_a_repeat_test_the_word_written_the_same_way_is_shown_with_its_pinyin_and_not_said(
+        app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    read_yesterday(store, [DAO3, DAO4])
+    for wid in (DAO3, DAO4):
+        store.learn(wid, store.study_day() - timedelta(days=6), half_life=1, days=3, direction="speak")
+    mic, ear = Mic(), Says([])
+    win = window_module.LessonWindow(store, settings(), SilentSpeech(), mic, ear)
+    win.resize(900, 860)
+    win.open()
+    win.start()
+    first, second = win.tested
+    ear.said = [second.pinyin, second.pinyin]  # the second said twice: the first is heard wrong
+    mic.hear()
+    settle(app)
+    mic.hear()
+    settle(app)
+    assert [(r.word.id, r.score == 1.0) for r in win.results] == [(first.id, False), (second.id, True)]
+    win._next()
+    win.session.queue = [st for st in win.session.queue if st.kind == "test" and st.ref == first.id
+                         and st.direction == "speak"]
+    win.session._group = []
+    win.render()
+    assert win.direction == "speak" and win.prompt == "hanzi"
+    assert [w.id for w in win.tested] == [first.id] and [w.id for w in win.shown_words] == [second.id]
+    assert len(win.say_views) == 1 and second.pinyin in html_text(page_text(win))
+    assert len(store.tries(second.id, store.study_day(), "speak")) == 1
+
+
+def html_text(markup: str) -> str:
+    import re
+
+    return re.sub(r"<[^>]+>", "", markup)
+
+
+def test_a_word_shown_with_its_pinyin_is_said_on_its_own(env):
+    store, _clock = env
+    read_yesterday(store, [DAO3, DAO4])
+    s = Session(store, settings(), speaking=True)
+    page = s.group()
+    assert page[0].direction == "speak" and page[0].prompt == "pinyin"  # the pinyin says which
+    assert not any(st.same_written for st in page)

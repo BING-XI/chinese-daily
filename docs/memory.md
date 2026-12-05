@@ -41,7 +41,9 @@ narrows with each day the word is tested (4 to the power 1/√n after n days). T
 with the shortest half-life, and the high end with the longest, so that on the day the word passes
 its test both are the score itself (a miss leaves the range open until it passes again). With each
 day after that the low end falls faster than the score (you may have forgotten the word) and the high
-end more slowly (you may still know it). The chips on a word's page give the range, and the word list
+end more slowly (you may still know it). The chips on a word's page give the range (on a result
+page as the try just made leaves it; until 4 December 2026 a result showed the range from before the
+try, so 点 read right showed "reading 35–66%"), and the word list
 draws it as a bar: filled to the low end, lighter to the high end, with a tick at the score. A word
 still falls due by the score itself; the range only weighs the draw of the words not due that fill a
 round. Checked against the tries logged from 2026-11-23 to 2026-11-29 (gaps of one or two days only),

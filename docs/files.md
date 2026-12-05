@@ -10,6 +10,8 @@ files have a page of their own: [Icons](icons.md).
 | `chinese_daily/` | the app (PySide6); `theme.py` holds the colours and the stylesheet |
 | `content/slang.toml` | slang and colloquial uses, keyed by word id; read when the app starts |
 | `content/parts.toml` | the 129 course characters in which Make Me a Hanzi leaves a part unnamed: what that part is, which characters are one picture (and so have no parts), what a named part means there, and how the character came about where its note is missing or wrong; written for this project |
+| `content/families.toml` | words of a kind (question words, pronouns, opposites), for family tests; written for this project |
+| `content/lookalikes.toml` | groups of characters that look alike, for the look-alike pages and comparison tests; written for this project |
 | `content/similar.toml` | groups of words whose meanings overlap: what each word is for, and sentences that only one of them fits; `tests/test_similar.py` checks them against the course |
 | `content/plain_meanings.toml` | plain meanings, most with an example, for grammar words (了, 吗, 着 …), for words whose common meaning the dictionary misses (会: to be able to), and for words with several uses (看). They are shown in place of the dictionary's, and each is one use that the meaning test can ask for; other words have grammar notes stripped by `meaning.plain()` |
 | `content/sounds.toml` | how each tone, initial and final is said, and how sounds often taken for one another differ, for the sounds list and for the page that follows a speaking test in which a sound was heard as another; written for this project |
@@ -22,10 +24,10 @@ files have a page of their own: [Icons](icons.md).
 | `data/settings.json` | settings (also editable from the tray menu) |
 | `data/content.sqlite` | built from the sources below by `tools/build_content.py` |
 | `data/audio/<voice>/` | generated speech |
-| `data/audio/hearing/` | the words of the questions on hearing tones, and the syllables said alone of the course, in several voices, with `index.json` listing them, each voice's speaker and licence, and how likely the judge found each tone in each clip; made by `tools/make_hearing_clips.py` |
+| `data/audio/hearing/` | the words of the questions on hearing tones, and the syllables said alone of the course, in several voices, with `index.json` listing them, each voice's speaker and licence, how likely the judge found each tone in each clip, and each clip's pitch as measured; made by `tools/make_hearing_clips.py` |
 | `$AI_MODELS_DIR/paddleocr/` | the model that reads a character drawn whole (PP-OCRv5, as ONNX) and its list of characters, made by `tools/make_reader.py` from the PaddleX download in `$AI_MODELS_DIR/paddlex/`; without it, characters drawn whole are judged by their strokes alone |
 | `data/glyphs.sqlite` | characters split into the hanzi font's strokes; deleting it only means splitting them again |
-| `data/hare-icons/` | everything icon-related: `implemented-hare-icons/` (the 28 icons in use), `chinese-daily.png` and `launcher-hare.txt` (written by the app at each start), `hare-candidates/` (the raw pictures, only ever read) and `hare-workspace/` (the cut-outs, plate, `compose.sh`, `psd/`, `psd-build/` and `brick-fur/`). How they are made is in [Icons](icons.md) |
+| `data/hare-icons/` | everything icon-related: `implemented-hare-icons/` (the 36 icons in use), `chinese-daily.png` and `launcher-hare.txt` (written by the app at each start), `hare-candidates/` (the raw pictures, only ever read) and `hare-workspace/` (the cut-outs, plate, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/` and `retired/`). How they are made is in [Icons](icons.md) |
 | `data/sources/` | downloaded word lists, dictionary and sentences; `lingua-libre/` holds the 420 recordings of native speakers the tone classifier was trained on, with their authors and licences in `index.json` |
 | `venv/` | Python 3.12 environment (`uv sync`) |
 

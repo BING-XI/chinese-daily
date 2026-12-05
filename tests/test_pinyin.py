@@ -54,6 +54,36 @@ def test_wrong_answers():
     assert not py.check("nǐ hǎo", "xyz").readable
 
 
+def test_a_misspelt_syllable_with_a_tone_is_checked_with_the_rest():
+    from chinese_daily.grading import pinyin_score
+
+    for typed in ("gon1zuo4", "gōnzuò", "gon1 zuo4"):  # gong misspelt: zuo is still right
+        r = py.check("gōngzuò", typed)
+        assert r.readable, typed
+        gon, zuo = r.syllables
+        assert (gon.typed.base, gon.typed.known, gon.sound_ok) == ("gon", False, False)
+        assert zuo.sound_ok and zuo.tone_ok
+        assert pinyin_score(r) == 0.6  # gon keeps its initial, zuo is whole
+    assert py.parse_typed("gonzuo4") is None  # gon has no tone: where its syllables split is unclear
+    assert [(x.base, x.known) for x in py.parse_typed("tsui4hao3")] == [("tsui", False), ("hao", True)]
+
+
+def test_a_syllable_typed_keeps_its_place_when_another_is_left_out_or_added():
+    from chinese_daily.grading import pinyin_score
+
+    r = py.check("zuìhǎo", "hao3")  # hǎo is right, zuì left out
+    assert [(sc.typed and sc.typed.base, sc.sound_ok) for sc in r.syllables] == [(None, False), ("hao", True)]
+    assert pinyin_score(r) == 0.5
+    r = py.check("xièxie", "xie4")  # one of two alike: the first
+    assert r.syllables[0].sound_ok and r.syllables[0].tone_ok and r.syllables[1].typed is None
+    r = py.check("zuìhǎo", "zui4ma5hao3")  # one too many, wherever it is, comes after the word's own
+    assert [sc.expected.base for sc in r.syllables] == ["zui", "hao", ""] and r.syllables[2].typed.base == "ma"
+    assert round(pinyin_score(r), 2) == 0.67
+    assert py.parse_typed("hello") is None  # two runs of vowels: no syllable
+    # but letters alone between spaces (a syllable's own box) are taken as one syllable, tone or not
+    assert [(x.base, x.tone, x.known) for x in py.parse_typed("gon zuo4")] == [("gon", None, False), ("zuo", 4, True)]
+
+
 def test_tone_sandhi_accepted():
     assert py.check("yīqǐ", "yi4 qi3").all_ok
     assert py.check("bù shì", "bu2 shi4").all_ok

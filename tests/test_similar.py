@@ -284,6 +284,9 @@ def test_the_page_teaches_each_word_then_the_test_fills_gaps(app, store):
     text = page_text(win)
     assert win.title.text() == "Similar words" and "comparison left" in win.count.text()
     assert group.uses[DAO][:20] in text and group.uses[LAI][:20] in text
+    from chinese_daily.theme import ACCENT
+
+    assert ACCENT not in text  # the word in its example in ink: red is the first tone's (until 5 December 2026)
     win._enter()  # Got it
     assert win.direction == "similar" and len(win.gaps) == SIMILAR_GAPS
     assert win.title.text() == "First comparison"
@@ -291,6 +294,7 @@ def test_the_page_teaches_each_word_then_the_test_fills_gaps(app, store):
     for gap in win.gaps:  # the number keys fill the first empty gap
         win._pick_key([w.id for w in win.choices].index(gap.fits[0]) + 1)
     assert all(g.picked for g in win.gaps)
+    assert ACCENT not in "".join(zh.text() for zh, _pin, _buttons in win.gap_views)  # the words picked, in ink
     win._enter()  # too soon after the test appeared
     assert not win.gaps_checked
     win.shown_at -= 1.0
@@ -356,6 +360,217 @@ def test_numbers_typed_in_a_box_stay_there(app, store):
     win.activateWindow()
     pinyin.setFocus()
     app.processEvents()
-    QTest.keyClicks(pinyin, "wo3")
-    QTest.keyClick(pinyin, Qt.Key_3)
-    assert pinyin.text() == "wo33"
+    for key in "wo3":  # typed where the focus is: into the syllable's box, then its tone box
+        QTest.keyClicks(win.focusWidget(), key)
+    QTest.keyClick(win.focusWidget(), Qt.Key_3)
+    assert pinyin.text() == "wo3" and pinyin.tones[0].text() == "3"  # a number again replaces the tone
+    assert not win.gaps or all(g.picked is None for g in win.gaps)
+
+
+# ---------------------------------------------------------------- look-alike characters
+DA, TAI, DAXUE, BUDA, ZUO, GONGZUO = "L1-0061", "L1-0358", "L1-0062", "L1-0030", "L1-0500", "L1-0124"
+# 大, 太, 大学, 不大, 做, 工作
+SHIJIAN, SHIHOU, XIAOSHI = "L1-0334", "L1-0333", "L1-0405"  # 时间, 时候, 小时
+
+
+def test_a_look_alike_group_begins_once_your_words_have_two_of_its_characters(store):
+    from chinese_daily.store import NEW_SHAPES
+
+    shape = "shape-大太犬"
+    learn(store, DAXUE)
+    assert shape not in store.due_similar(store.study_day())
+    learn(store, TAI)
+    assert store.similar_words(shape) == ["char:大", "char:太"]  # 犬 is in no word learned
+    assert shape in store.due_similar(store.study_day())
+    learn(store, ZUO, GONGZUO)  # 做 and 作: a second group, but one new a day
+    assert sum(g.startswith("shape-") for g in store.due_similar(store.study_day())) == NEW_SHAPES
+    da, tai = (store.word(w) for w in store.similar_words(shape))
+    assert (da.hanzi, da.pinyin, tai.hanzi, tai.pinyin) == ("大", "dà", "太", "tài")
+
+
+def test_a_look_alike_test_leaves_out_words_another_of_the_characters_also_makes(store):
+    learn(store, DA, TAI, BUDA, DAXUE)
+    examples = store.similar_group("shape-大太犬").examples
+    words = [e.zh for e in examples]
+    assert "[大]学" in words and "不[大]" not in words  # 不太 is a course word too
+    assert all(e.zh.count("[") == 1 and len(e.zh) > 3 for e in examples)  # no word of one character
+    first = next(e for e in examples if e.zh == "[大]学")
+    assert first.pinyin == "[dà]xué" and first.filled("大") == ("大学", "dàxué")
+
+
+ZUODAO, ZUOFA, DONGZUO = "L2-0770", "L2-0771", "L1-0088"  # 做到, 做法, 动作
+
+
+def test_a_look_alike_test_leaves_out_a_word_the_dictionary_has_with_the_other_character_too(store):
+    learn(store, ZUO, GONGZUO, ZUOFA)  # 作法 is a word too, read as 做法 is (tools/build_twins.py)
+    words = [e.zh for e in store.similar_group("shape-做作").examples]
+    assert "[做]法" not in words and "[做]客" not in words and "工[作]" in words
+
+
+def test_a_look_alike_test_asks_for_the_words_you_have_learned(store):
+    learn(store, ZUO, GONGZUO, ZUODAO)
+    s = session(store)
+    for _ in range(30):
+        asked = sorted(ex.filled(ex.parts()[1][0])[0] for ex, _fits in s.gaps("shape-做作"))
+        assert asked == ["做到", "工作"]  # and no course word not learned, as 做饭 and 作用 are
+    learn(store, DONGZUO)
+    assert {ex.zh for _ in range(30) for ex, _fits in s.gaps("shape-做作")} == {"[做]到", "工[作]", "动[作]"}
+
+
+def test_a_look_alike_character_learned_in_no_longer_word_is_asked_for_in_a_course_word(store):
+    learn(store, ZUO, GONGZUO)  # 做 alone
+    s = session(store)
+    for _ in range(20):
+        gaps = s.gaps("shape-做作")
+        assert sorted(fits[0] for _ex, fits in gaps) == ["char:作", "char:做"]
+        assert "工[作]" in [ex.zh for ex, _fits in gaps]
+
+
+def test_a_look_alike_test_says_its_words(app, store):
+    learn(store, DA, TAI, DAXUE)
+    speech = RecordingSpeech()
+    win = window(app, store, speech)
+    while win.session.current().kind != "similar" or not win.session.current().ref.startswith("shape-"):
+        win.session.queue.pop(0)
+    win.render()
+    assert ("word", DAXUE) in win.audio_refs  # the page's Listen button says 大学
+    win._enter()  # Got it
+    clips = [win._clip(gap, gap.fits[0]) for gap in win.gaps]
+    assert clips and all(kind == "word" and store.word(ref).hanzi == gap.example.filled(store.word(gap.fits[0]).hanzi)[0]
+                         for (kind, ref), gap in zip(clips, win.gaps))
+    assert set(clips) <= set(speech.prefetched)
+
+
+def test_the_look_alike_page_shows_the_characters_and_the_test_offers_them_by_shape(app, store):
+    learn(store, DA, TAI, DAXUE)
+    win = window(app, store)
+    while win.session.current().kind != "similar" or not win.session.current().ref.startswith("shape-"):
+        win.session.queue.pop(0)  # the meaning groups and tests due before it
+    win.render()
+    text = re.sub(r"<[^>]+>", "", page_text(win))
+    assert win.title.text() == "Look-alike characters" and "大学" in text and "university" in text
+    win._enter()  # Got it
+    assert win.direction == "similar" and win.title.text().endswith("look-alike characters")
+    from PySide6.QtWidgets import QPushButton
+    choices = {b.text() for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "choice"}
+    assert choices == {"1   大", "2   太"}  # no reading, which would give it away
+    for gap in win.gaps:
+        win._pick_key([w.id for w in win.choices].index(gap.fits[0]) + 1)
+    win.shown_at -= 1.0
+    win._enter()
+    assert win.gaps_checked and "100%" in page_text(win) and "LOOK-ALIKE CHARACTERS" in page_text(win)
+    win._enter()
+    assert store.attempts("shape-大太犬", store.study_day(), direction="similar") == [1.0]
+
+
+def test_a_new_words_page_shows_its_characters_in_your_other_words(app, store):
+    learn(store, SHIHOU, XIAOSHI, DA)
+    families = store.families(store.word(SHIJIAN))
+    assert [(ch, [w.hanzi for w in ws]) for ch, ws in families] == [("时", ["时候", "小时"])]
+    win = window(app, store)
+    win.render_word(SHIJIAN, back=win.render_home)
+    text = page_text(win)
+    assert "ITS CHARACTERS IN YOUR WORDS" in text and "hour" in text
+    win.render_word(DA, back=win.render_home)  # 大 is in no other word begun
+    assert "ITS CHARACTERS IN YOUR WORDS" not in page_text(win)
+
+
+XIA, XIA_M, XIACI, YIXIAR = "L1-0389", "L2-0589", "L1-0393", "L1-0434"  # 下 below; next, 下 a stroke, 下次, 一下儿
+DE_LY, DI, DIDIAN = "L1-0066", "L1-0069", "L1-0070"  # 地 de, 地 dì, 地点
+
+
+def test_a_word_is_listed_only_under_the_word_written_alike_that_it_is_built_on(app, store):
+    """Until 2026-12-05 the page of 下 the measure word listed 下次, which is 下 (next) and 次."""
+    learn(store, XIA, XIA_M, XIACI, YIXIAR, DE_LY, DI, DIDIAN)
+
+    def listed(wid, ch):
+        return [w.id for c, ws in store.families(store.word(wid)) if c == ch for w in ws]
+
+    assert listed(XIA_M, "下") == [YIXIAR]  # content/built_on.toml
+    assert listed(XIA, "下") == [XIACI]  # read the same: the word taught first
+    assert listed(XIACI, "下") == [XIA] and listed(YIXIAR, "下") == [XIA_M]
+    assert listed(DE_LY, "地") == [] and listed(DI, "地") == [DIDIAN]  # 地点 is read dìdiǎn
+    assert listed(DIDIAN, "地") == [DI]
+    win = window(app, store)
+    win.render_word(XIA_M, back=win.render_home)
+    text = page_text(win)
+    assert "WRITTEN THE SAME WAY" in text and "noun, verb · below; under; down" in text
+    assert "next time" not in text
+    win.render_word(XIACI, back=win.render_home)
+    assert "WRITTEN THE SAME WAY" not in page_text(win)
+
+
+def test_each_word_of_built_on_is_a_course_word_built_on_a_second_word_read_like_the_first(store):
+    from chinese_daily import pinyin as py
+    from chinese_daily.store import load_built_on
+
+    assert load_built_on()
+    for on, listed in load_built_on():
+        ch = store.hanzi(on)
+        alone = store.written_alone(ch)
+        mine = next(g for g in alone if on in g)
+        assert len(ch) == 1 and alone.index(mine) > 0, f"{on} is not a second word written {ch}"
+        said = py.to_numbered(store.word(on).pinyin)
+        assert any(py.to_numbered(store.word(g[0]).pinyin) == said for g in alone[:alone.index(mine)]), on
+        for hanzi in listed:
+            ids = [wid for (wid,) in store.db.execute("SELECT id FROM c.words WHERE hanzi=? AND source='hsk'", (hanzi,))]
+            assert ids and ch in hanzi, f"{hanzi} under {on}"
+            assert all(store.built_on(store.word(wid), ch) == mine[0] for wid in ids), hanzi
+
+
+def test_each_note_on_a_look_alike_is_for_a_character_of_its_group():
+    import tomllib
+
+    from chinese_daily.paths import CONTENT_DIR
+
+    data = tomllib.loads((CONTENT_DIR / "lookalikes.toml").read_text(encoding="utf-8"))
+    for chars, notes in data.get("notes", {}).items():
+        assert chars in data["groups"], chars
+        assert set(notes) <= set(chars), chars
+
+
+def test_a_comparisons_buttons_give_their_pinyin_in_the_sans(app, store):
+    """Until 5 December 2026 the whole of each button was in the characters' font, its pinyin serif."""
+    from PySide6.QtGui import QFont, QFontInfo
+
+    from chinese_daily import theme as t
+
+    learn(store, DAO, LAI)
+    win = window(app, store)
+    win._enter()  # Got it: the test
+    buttons = [b for _zh, _pin, row in win.gap_views for b in row]
+    assert buttons and all(b.font().families() == [QFontInfo(QFont()).family(), win.hanzi_font] for b in buttons)
+    card = t.ToneCard(1, "mā", "妈", "mother", "high, and level")
+    syllable = next(lab for lab in card.findChildren(t.Label) if "mā" in lab.text())
+    assert syllable.font().family() != t.SERIF_CJK and f'font-family:"{t.SERIF_CJK}"\'>妈' in syllable.text()
+
+
+def test_the_cards_of_a_page_stand_on_the_paper(app, store):
+    """Until 5 December 2026 a page of cards drew them inside a card of its own."""
+    from PySide6.QtWidgets import QFrame
+
+    from chinese_daily.session import Step
+
+    def frames(win):
+        page = win.scroll.widget()
+        outer = next(f for f in page.findChildren(QFrame) if f.parentWidget() is page)
+        return outer.objectName(), len(page.findChildren(QFrame, "card"))
+
+    learn(store, DAO, LAI, ZUO, GONGZUO)
+    win = window(app, store)
+    win.render_similar(Step("similar", "come-go-arrive"))
+    assert frames(win) == ("bare", 2)
+    win.render_lookalikes(store.similar_group("shape-做作"))
+    assert frames(win) == ("bare", 2)
+
+
+def test_the_look_alike_page_and_its_results_say_what_each_character_is_for(app, store):
+    learn(store, ZUO, GONGZUO)  # 做 and 作, which sound alike and mean nearly alike
+    win = window(app, store)
+    group = store.similar_group("shape-做作")
+    win.render_lookalikes(group)
+    text = re.sub(r"<[^>]+>", "", page_text(win))
+    assert "the everyday verb for making or doing" in text and "the older character" in text
+    box = win._shapes_box([store.word(w) for w in store.similar_words(group.id)], group.uses)  # after its test
+    text = re.sub(r"<[^>]+>", "", " ".join(w.text() for w in box.findChildren(type(win.title))))
+    assert "做饭 (to cook)" in text and "工作 (work)" in text

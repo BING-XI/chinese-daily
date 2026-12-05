@@ -18,8 +18,11 @@ from one of them, that one alone). Once a part of a character has been written i
 its meaning appear beside it, as they do in the window. The label goes on one line above the
 word's boxes, and the parts on one line under them. With two words, where that gives bigger boxes,
 each word gets a row of its own, with its label, parts and
-Skip button in a column to the left of its boxes. Text too long for its room is shrunk to fit, so
-that the boxes keep their size.
+Skip button in a column to the left of its boxes. A label too long for its room shows its first
+meaning alone, and is shrunk to fit only if that is still too long, so that the boxes keep their
+size; it also keeps clear of the Skip button of the word before it. Until 5 December a label was
+shrunk at once (to 60% at 135%, for three words of long meanings), and began 16 px after the word
+before's Skip, so that "Skip yòng" read as one.
 
 All the words and their characters may be written at once, in any order, since each stroke goes to
 the box it is written in. With more than one word on the pad, each word has a Skip button at the end
@@ -62,24 +65,37 @@ shape, stay two strokes.
 
 A stroke that fails a check of place, angle or length by less than a quarter of its limit again (or
 whose shape is a little further off), and that looks most like the stroke it is taken as, is nearly
-right. It turns into the printed one, the pad says in orange what was off (Nearly right: wrong
+right. It turns into the printed one, the pad says in ink what was off (Nearly right: wrong
 place), and it counts as written; the result says how many strokes were nearly right. A stroke
 written without the hook that flicks back up at the end of 亅, 乚 or 戈 is nearly right too (Nearly
 right: no hook). After two misses in a row the pad shows the next stroke.
 
-## Drawing a word whole
+## Drawing a character whole
 
-A word whose writing memory has reached 90% consolidation (four right days, the mark for a word
-written well) is drawn whole, since stroke-by-stroke feedback lets you try strokes until one is
-kept, which jogs the memory (their request, 2 December). Its strokes are not checked as the pen
+A character is drawn whole once it has been written in full, with no stroke shown, on two days
+(the same count that ends the strokes drawn for you; a character counts wherever it was written).
+The other characters of its word may still be written stroke by stroke: in 家人, 人 is drawn whole
+while 家 is checked as the pen lifts. Stroke-by-stroke feedback lets you try strokes until one is
+kept, which jogs the memory (their request, 2 December). Until 3 December the word's own writing
+had to have four right days, and no word was ever drawn whole: a word written that well is not due,
+or is the least urgent of those due, and a single character is kept up by the longer words it is
+written in. Until 4 December a word was drawn whole only once each of its characters could be, so
+人 in 家人 was written stroke by stroke while 家 was not yet written reliably.
+
+The strokes of a character drawn whole are not checked as the pen
 lifts: they stay as you drew them, in ink, nothing is said, no stroke is shown after misses, and
-no part is drawn for you. **Undo** on the pad, or Backspace, takes the last stroke back. **Done**,
-at the end of the word's label, judges the word; Enter in the lesson window judges every word
-still open and checks the page. The strokes are judged in the order drawn, with the same checks
+no part is drawn for you. **Undo** on the pad, or Ctrl+Z, takes the last of them back, as Backspace does when no
+box for typing has the focus; since 4 December Ctrl+Z does so even when a box has it, and Ctrl+Shift+Z puts
+back the stroke last taken back, until a stroke is drawn. **Done**,
+at the end of the word's label line, judges the word's characters drawn whole; Enter in the lesson
+window judges every one still open and checks the page. Undo stands at the start of the label line,
+over the left edge of the word's first box (since 5 December; until then it stood 8 px left of Done,
+which cannot be taken back). The strokes are judged in the order drawn, with the same checks
 and scoring as above: right ones turn into the printed strokes, wrong ones stay red, a stroke
 drawn after the character is complete is wrong, and strokes not drawn count nothing and show in
-pale red with the answer. A miss brings the word's consolidation down, and below 90% it is written
-stroke by stroke again.
+pale red with the answer. A character drawn whole that scores under 75% (or whose word is skipped) is written
+stroke by stroke again, in every word, until it has been written in full with no stroke shown on a
+later day (`whole_misses` in `data/progress.sqlite`, `Store.written_reliably`).
 
 Then each character is read as a reader would read it (`chinese_daily/recognise.py`), since the stroke
 checker allows each stroke a range of lengths and places, and so passes some characters that read as
@@ -98,6 +114,52 @@ themselves, and caught 35 of the 39 look-alikes (not 已 and 己 either way roun
 misread to a reader too: 不 with its vertical through the top line reads as 木, 人 with its strokes
 apart as 八, 们 with a straight 亻 as 门.
 
+## Autocorrect or freehand
+
+Each box has a switch above it, **Autocorrect | Freehand**, which puts that character into one way
+of writing for the test, whichever the lesson chose. The half for the way it is written is in pale
+red, and the switch goes once the character is finished or its word skipped. Until 5 December one
+switch at the top right of the pad switched every character at once (since 4 December, at their
+request), and each box said its way in its corner while some were written one way and some the other. Autocorrect checks each stroke as the pen lifts, as in [Stroke feedback and scoring](#stroke-feedback-and-scoring) above; freehand
+draws the character whole, as in [Drawing a character whole](#drawing-a-character-whole). The
+switches sit in a band above the boxes rather than in them, so that a stroke begun in a box's corner
+is never taken for a tap on its switch; the band makes the boxes 10–14% smaller on a page with two
+rows of them, and up to 4% smaller on a page with one. Strokes drawn freehand are checked in the order drawn when you switch to
+autocorrect: right ones are kept, and the rest count as wrong strokes. Strokes already checked stay
+when you switch to freehand, and a character not yet begun loses the strokes drawn for it, which
+come back if you switch it back before drawing a stroke. A
+character switched to freehand after a stroke was checked is not read as a reader would, since it
+was not drawn whole. The choice holds for that test only; the next test chooses as the lesson does.
+
+A switch, like **Skip**, **Undo** and **Done**, acts when the pen lifts from it without having moved
+off it: a stroke begun on one and drawn into a box is a stroke in that box. Until 5 December a switch
+acted as the pen touched it, so that a stroke begun a few pixels above a box turned its character to
+freehand and was lost, and with it the strokes drawn for you.
+
+## Copying a character not written right
+
+When a writing test leaves a character not written right (its own score under 75%, or its word
+skipped), a **Copy** page follows the result (since 4 December 2026). The pad shows the printed
+character in one box and an empty box beside it, and you write the character in the empty box while
+looking at the printed one; the window shows the word, its pinyin and its meaning. A character drawn
+whole (freehand) in the test is drawn whole in its copy too, with **Undo** at the start of its word's
+label line and **Done** at its end (since 5 December: copied stroke by stroke, a character known well enough to be
+drawn whole was too easy to copy); any other is written stroke by stroke. Only the characters not
+written right are copied: for 我们 with 们 missed, 们 alone. Two characters copied stand as two pairs
+of boxes, as far apart as two words (until 5 December the four boxes stood evenly spaced). Enter or
+**Next** leaves the page at any
+point, though not in its first second, so that a second press of Enter meant for the result cannot
+pass over it. With a copy drawn whole and not yet judged, the button reads **Done**, and Enter
+judges the copy first, as Done on the pad does; the button then reads **Next**, and the next press
+leaves (until 5 December it read Next throughout).
+
+Before this, a missed character was shown as the answer and next written from memory a few pages
+later, with no writing of it in between: on 4 December 爱 scored 54, 18, 43, 6, 48, 49, 72, 92 and 30%
+in nine tries. Copying moves no memory and counts as no try, and it is not a day on which the
+character was written with no stroke shown, so it brings neither the strokes drawn for you nor whole
+drawing any closer. The pad has no Autocorrect | Freehand switch while copying, and the strokes are
+logged to `data/strokes.jsonl` with `"copy": true`.
+
 ## Scoring
 
 A writing test scores the share of the word's strokes written from memory, as a percentage. Each stroke counts by how close it came to the printed one once the whole character is fitted; or in
@@ -114,9 +176,11 @@ Each word on the pad is scored on its own. A word of two or more characters also
 61%, 在 97%). Every writing try keeps them (`attempts.chars`, read by `Store.character_scores`), so
 that the character a word failed on is on record even where it is no word of the course itself.
 
-A new word's reading and writing tests take turns from the first test after its page: each try brings
+A new word is read until its reading is passed, and only then written. From then on each try brings
 the word back after the usual gap, the other way until you have passed it that way, and then the same
-way until you have passed both. Otherwise a lesson's pages take turns between writing, reading and speaking tests, writing first. A
+way until you have passed both. (Until 4 December the round queued a writing test after the first
+reading test, which the window gave as a reading test, the word being not yet passed by reading: of
+that word alone, and again after every miss, where a word missed comes back once.) Otherwise a lesson's pages take turns between writing, reading and speaking tests, writing first. A
 word due both ways is read only once you have written it, since a reading test shows the characters,
 and said only after both. Its reading test then comes on a page between two pages without reading
 tests, a few tests on. A word that comes back after a try waits for

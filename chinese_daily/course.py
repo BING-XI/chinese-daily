@@ -179,6 +179,22 @@ def is_open(store, unit: Unit) -> bool:
     return all(progress(store, Unit("tone", str(t))).passed for t in before)
 
 
+def current(store, can_say: bool = True) -> Unit | None:
+    """The course's current lesson: the first unit open and not passed, the tones before the
+    sounds added so far, if there is something in it to do: a question on hearing to ask, or, once
+    its hearing is passed, a word to say (with `can_say`: a microphone and the speech model)."""
+    for unit in tone_units() + [Unit.parse(u) for u in store.course_units()]:
+        if not is_open(store, unit):
+            continue
+        p = progress(store, unit)
+        if p.passed:
+            continue
+        if not p.hearing_passed:
+            return unit if question(store, unit, {}) is not None else None
+        return unit if can_say and say_next(store, unit) is not None else None
+    return None
+
+
 # ------------------------------------------------------------ hearing
 @dataclass(frozen=True)
 class Choice:

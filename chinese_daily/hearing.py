@@ -53,6 +53,9 @@ RUN = 10  # questions in a practice run (Tones page)
 CONTRASTS = ((1, 4), (2, 4), (1, 3), (3, 4), (1, 2), (2, 3))
 PASS_LAST = 20  # a contrast is passed once PASS_RIGHT of its last PASS_LAST syllables were heard right:
 PASS_RIGHT = 16  # 80%, which guessing between two reaches about one time in 170
+# the semitones about the middle of a voice that the five lines of a clip's pitch drawing run between
+PITCH_LOW, PITCH_HIGH = -8.0, 8.0
+FALL = 2.5  # the semitones a fourth tone falls, at least, in a clip that a question of the first stage plays
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,10 @@ class Clip:
     # how likely the judge found each of tones 1 to 5 in each syllable (course.neutral_second), if it
     # was kept
     tones: tuple[tuple[float, ...], ...] | None = None
+    # the pitch over each syllable's final as measured in the clip, in semitones above the middle of
+    # its voice, at evenly spread points; () for a syllable too little voiced to follow; None for a
+    # clip not measured (tools/make_hearing_clips.py --repitch)
+    pitch: tuple[tuple[float, ...], ...] | None = None
 
     @property
     def path(self) -> Path:
@@ -123,7 +130,8 @@ def clips() -> list[Clip]:
             return []
         _loaded.clear()
         _loaded[key] = [Clip(r["word_id"], r["hanzi"], r["pinyin"], r["voice"], r["file"],
-                             tuple(tuple(t) for t in r["tones"]) if r.get("tones") else None) for r in rows]
+                             tuple(tuple(t) for t in r["tones"]) if r.get("tones") else None,
+                             tuple(tuple(s) for s in r["pitch"]) if r.get("pitch") else None) for r in rows]
     return _loaded[key]
 
 
@@ -216,9 +224,28 @@ def fixed(pinyin: str) -> bool:
     return not any(py.tone_accepted(sylls, i, t) for i, s in enumerate(sylls) for t in range(1, 6) if t != s.tone)
 
 
+def falls(clip: Clip) -> bool:
+    """Whether each fourth tone in the clip falls FALL semitones or more, as measured (Clip.pitch):
+    from the highest point of the first half of its syllable to the lowest of the second. A clip
+    not measured counts as falling; a fourth tone too little voiced to follow does not."""
+    if not clip.pitch or not clip.pair:
+        return True
+    for tone, contour in zip(clip.pair, clip.pitch):
+        if tone != 4:
+            continue
+        half = len(contour) // 2
+        if len(contour) < 2 or max(contour[:half + 1]) - min(contour[half:]) < FALL:
+            return False
+    return True
+
+
 def fits(clip: Clip, contrast: tuple[int, int]) -> bool:
-    """Whether a question offering only the two tones of `contrast` can be asked on this clip."""
-    return bool(clip.pair) and set(clip.pair) <= set(contrast) and fixed(clip.pinyin)
+    """Whether a question offering only the two tones of `contrast` can be asked on this clip: its
+    syllables are all in those tones, none in a tone that speech changes, and each fourth tone in
+    it clearly falls (`falls`). Some fourth tones barely fall in the clip itself (a quarter of
+    those in the first-or-fourth clips fell under FALL semitones on 2026-12-04), and a question
+    between two tones on such a clip asks for a difference that cannot be heard in it."""
+    return bool(clip.pair) and set(clip.pair) <= set(contrast) and fixed(clip.pinyin) and falls(clip)
 
 
 def contrast_record(store) -> dict[tuple[int, int], list[bool]]:

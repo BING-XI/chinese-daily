@@ -5,7 +5,12 @@ for a word shown in pinyin, in meanings, or in both.
 Each syllable of the pinyin is worth 1: a wrong initial takes off INITIAL_COST, a wrong final
 FINAL_COST, and a wrong or missing tone TONE_COST. A tone counts as right only when the final is right
 too, since it sits on the final's vowel. A syllable left out is worth nothing, and each syllable too
-many counts as one worth nothing. The pinyin's score is the mean over the syllables.
+many counts as one worth nothing. The syllables typed are set against the word's by the alignment
+that matches them best (pinyin.align), not one by one in order, so that "hao3" for zuìhǎo is its hǎo
+with zuì left out (50%), not a wrong zuì with hǎo left out (0%). The pinyin's score is the mean over
+the syllables. A misspelt
+syllable typed with a tone of its own ("gon1" for gōng, pinyin.parse_typed) is scored the same way
+against the word's syllable: there, the initial g right and the final on wrong.
 
 The try's score is 1, less MEANING_COST for a wrong meaning and PINYIN_COST times the share of the
 pinyin that was wrong, and at least 0. With the meaning right, a word of one syllable scores 57.5% with
@@ -31,16 +36,8 @@ FINAL_COST = 0.3
 TONE_COST = 0.5
 MEANING_COST = 0.6
 PINYIN_COST = 0.85
-INITIALS = ("zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x",
-            "r", "z", "c", "s", "y", "w")
-
-
-def split(plain: str) -> tuple[str, str]:
-    """A toneless syllable as (initial, final): "zhong" -> ("zh", "ong"), "an" -> ("", "an")."""
-    for initial in INITIALS:
-        if plain.startswith(initial) and len(plain) > len(initial):
-            return initial, plain[len(initial):]
-    return "", plain
+INITIALS = py.INITIALS
+split = py.split_initial  # a toneless syllable as (initial, final)
 
 
 def syllable_score(sc: py.SyllableCheck) -> float:

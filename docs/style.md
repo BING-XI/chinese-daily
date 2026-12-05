@@ -83,6 +83,13 @@ above, and judge by ear.
 - **Always**: preserve every fact, number, path, rule and licence statement. A rewrite that changes
   what the app does is a bug, not a style.
 
+## Quotation marks
+
+Curly, in the British way: ‘…’ for a quotation, “…” for one inside it, and ’ for an apostrophe
+(it’s, o’clock). The explanations in `content/*.toml` had straight ones until 5 December 2026, beside
+the curly ones of the app's own pages; `tests/test_pages.py` checks them now. The English of example
+sentences, being data, is left as it comes.
+
 ## The last check
 
 1. Is any sentence over 35 words?

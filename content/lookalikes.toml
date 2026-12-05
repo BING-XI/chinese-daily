@@ -1,0 +1,37 @@
+# Groups of characters that look alike, for the look-alike pages and tests, which come as the
+# similar-words pages and tests do (chinese_daily/store.py, Store.similar_groups); written for this
+# project on 2026-12-03, at their request, for reading.
+#
+# They are the classic sets of characters that readers of Chinese take for one another, and the
+# pairs of course characters whose printed strokes the stroke checker passes as each other
+# (strokes.py, measured on 2026-12-02), each kept to the characters the course has. A group is
+# taught once your words have two of its characters, in the order of this file.
+
+groups = [
+    "己已", "未末", "人入八", "土士", "天夫", "千干于", "日曰", "目自白", "大太犬", "王玉主", "木本术",
+    "刀力", "午牛", "今令", "问间", "买卖", "休体", "住往", "免兔", "由田甲申", "鸟乌", "贝见", "做作",
+    "找我", "拔拨", "折拆", "待持特", "汗汁", "厉历", "晴睛", "很狠", "洋样", "坐座", "处外", "儿几",
+    "旦且", "斤斥", "采彩", "进近", "远运", "情请清", "编遍", "辩辨辫", "析折", "冶治", "杨扬", "枪抢",
+    "换挽", "苦若", "未朱", "爪瓜", "季李", "卷券", "伏优", "堆推", "沮泪", "叨叼", "烁炼", "堤提",
+    "乎平", "塔搭", "迪迫", "垮挎", "天无", "坑抗", "骇孩", "厅斤",
+]
+
+# What tells apart the characters of a group that sound or mean alike as well as look alike, where
+# their meanings alone don't: each character's use, shown under it on the group's page and after its
+# test. Written on 2026-12-04, at their request, after 做 was taken for 作 in 工作.
+[notes."做作"]
+"做" = "Both are zuò. 做 is the everyday verb for making or doing something: 做饭 (to cook), 做衣服 (to make clothes), 做作业 (to do homework), 做事 (to do things). It also means to be something, as a role: 做朋友 (to be friends)."
+"作" = "作 is the older character, and today it is mostly part of fixed words, many of them nouns: 工作 (work), 作业 (homework), 作文 (essay), 作家 (writer), 作用 (effect). In 做作业 both come: 做 is the doing, and 作业 the homework."
+
+[notes."坐座"]
+"坐" = "Both are zuò. 坐 is the verb, two people (从) on the ground (土): to sit, and to travel by something you sit in: 请坐 (please sit down), 坐车 (to go by bus or car), 坐飞机 (to fly)."
+"座" = "座 is 坐 under a roof (广): the place where you sit, a seat, as in 座位 (seat). It is also the measure word for large, fixed things: 一座山 (a mountain), 一座桥 (a bridge), 一座楼 (a building)."
+
+[notes."辩辨辫"]
+"辩" = "All three are biàn, 辛 twice with a part between that gives the meaning. 辩 has speech (讠) between: to argue or debate, as in 辩论 (debate)."
+"辨" = "辨 has a knife (刂) between, for cutting things apart: to tell apart, as in 辨别 (to distinguish) and 分辨 (to tell apart)."
+"辫" = "辫 has silk thread (纟) between: a plait, as in 辫子 (a plait)."
+
+[notes."采彩"]
+"采" = "Both are cǎi. 采 is a hand (爫) picking from a tree (木): to pick or gather, as in 采访 (to interview, to gather news), 采用 (to adopt) and 采取 (to take, of steps or measures)."
+"彩" = "彩 is 采 with brushstrokes (彡) beside it: colour, as in 彩色 (in colour), 彩虹 (rainbow) and 精彩 (brilliant)."

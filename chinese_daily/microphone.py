@@ -288,6 +288,7 @@ class Hearing(QObject):
         self._next = 0
         self.asked: dict[int, dict] = {}  # requests not yet answered
         self.files: dict[int, str] = {}  # the recording each answered request was saved to
+        self.unlogged: dict[int, tuple[dict, dict]] = {}  # answers asked to wait to be logged (`log_answer`)
         self.is_ready = False
         try:
             prune()
@@ -319,16 +320,25 @@ class Hearing(QObject):
         if self.available():
             self._ensure_proc().write(b'{"warm": true}\n')
 
-    def ask(self, samples: np.ndarray, pinyin: str, word_id: str = "") -> int:
+    def ask(self, samples: np.ndarray, pinyin: str, word_id: str = "", same_as: int | None = None,
+            log: bool = True) -> int:
         """Send an utterance to be judged as the word with this pinyin; returns the request's
-        number, which comes back with `heard` or `failed`."""
+        number, which comes back with `heard` or `failed`. `same_as`: an earlier request whose
+        utterance this is too, judged as another word (its recording is not saved again). `log`:
+        whether to log the answer as it comes, or keep it for `log_answer`, so that an utterance
+        judged as several words is logged only as the word it is taken as (speech.jsonl gives
+        what was meant to be said, for the sounds course and tools/train_tones.py)."""
         self._next += 1
         n = self._next
         now = datetime.now()
-        path = SPEECH_DIR / now.strftime("%Y-%m-%d") / f"{now.strftime('%H%M%S')}-{n:04d}-{word_id or 'word'}.wav"
-        save_wav(path, samples)
+        earlier = self.asked.get(same_as, {}).get("wav") or self.files.get(same_as)
+        if earlier:
+            path = Path(earlier)
+        else:
+            path = SPEECH_DIR / now.strftime("%Y-%m-%d") / f"{now.strftime('%H%M%S')}-{n:04d}-{word_id or 'word'}.wav"
+            save_wav(path, samples)
         self.asked[n] = {"at": now.isoformat(timespec="seconds"), "word": word_id, "pinyin": pinyin,
-                         "wav": str(path), "sent": time.monotonic()}
+                         "wav": str(path), "sent": time.monotonic(), "log": log}
         self._ensure_proc().write((json.dumps({"id": n, "wav": str(path), "pinyin": pinyin}) + "\n").encode())
         return n
 
@@ -351,11 +361,23 @@ class Hearing(QObject):
             self.files[n] = req["wav"]
             if "heard" in msg:
                 heard = speaking.Heard.from_json(msg["heard"])
-                self._log(req, msg["heard"])
+                if req.get("log", True):
+                    self._log(req, msg["heard"])
+                else:
+                    self.unlogged[n] = (req, msg["heard"])
                 self.heard.emit(n, heard)
             else:
                 log.warning("listening failed for %s: %s", req["pinyin"], msg.get("error"))
                 self.failed.emit(n, str(msg.get("error")))
+
+    def log_answer(self, n: int, others: list[int] = ()) -> None:
+        """Log the answer to request `n`, asked not to be logged yet, and forget the `others`' answers
+        (the same utterance judged as other words)."""
+        entry = self.unlogged.pop(n, None)
+        if entry is not None:
+            self._log(*entry)
+        for k in others:
+            self.unlogged.pop(k, None)
 
     def _log(self, req: dict, heard: dict) -> None:
         entry = {k: req[k] for k in ("at", "word", "pinyin", "wav")}

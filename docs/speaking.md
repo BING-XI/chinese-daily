@@ -18,6 +18,15 @@ the ones still to come are grey, and a word heard gets a tick. An utterance ends
 quiet (**Enter** ends it at once), and the last word heard checks the test. Enter with nothing said
 marks the test unfinished, and a second Enter checks it with the unsaid words scoring 0.
 
+A page that shows the characters alone also tests each other word you have begun, and can say, that
+is written the same way (倒 is dǎo, to fall, and dào, to pour), as on a [reading page](reading.md#the-test-page),
+since the characters don't say which is meant. While one of them is to be said, what you say is judged
+as each of those not yet heard, and is taken as the one it fits best, so they may be said in any
+order: say dào while the first 倒 is waiting, and the second 倒 gets the tick. Only that judgement is
+written to `data/speech.jsonl`, and the recording is saved once (since 4 December, at their request).
+On a repeat test of a word, one written the same way that has no speaking test of its own waiting is
+not said again: it stands after the words to say, in grey, with its pinyin.
+
 Other sound in the room is kept out in two ways (`chinese_daily/microphone.py`). The page listens to
 the room for its first quarter of a second and then keeps track of how loud it is, following music or
 a video up within a quarter of a second and down within two. Only sound three times as loud as the
@@ -57,8 +66,9 @@ scores as typed pinyin does, and never over 74%: each syllable loses 30% for a w
 a wrong final and 50% for a wrong tone (a tone counts only with the final right), and the try loses
 85% times the share lost, so that one tone wrong in a word of one syllable scores 57%.
 
-The result page shows what was heard, coloured as typed pinyin is: green right, orange the sound
-right and the tone wrong, red the sound wrong. It also shows the part the model was least sure of,
+The result page shows what was heard, marked as typed pinyin is: each syllable in the colour of the
+tone heard, with ≈ after one whose sound is right and tone wrong, and ✗ after one whose sound is
+wrong. It also shows the part the model was least sure of,
 if it gave it under 75% (Least sure: the tone of hǎo 21%), and each syllable's pitch as you said it,
 in the colour of the tone heard, drawn between the bottom and the top of your voice over the grey
 shape of the tone it should have had. **R** plays the word. Each word has its own My recording button, and a word of two
@@ -93,13 +103,16 @@ The lesson also teaches the tones words change. When a try gets the tone wrong o
 word says otherwise than its character alone, or in the neutral tone (是 in 还是, 不 in 不要, 们 in
 我们), an explainer page follows the result. It says how the word says that syllable, gives the rule
 behind it (the neutral tone, 不 before a fourth tone, the tones of 一, two third tones, or a character
-with more than one reading) and lists the learned words the rule applies to. A question on that
-syllable comes three pages later. Every six pages of word tests, a tone question comes in besides:
-the tones of a word of two syllables, played without being shown (see Hearing tones). A number key
-gives a tone, **Undo** or Backspace takes the last one back, and Enter checks. Tone questions move no
-memory scores.
+with more than one reading) and lists the learned words the rule applies to.
 
 ## Hearing tones
+
+The tones page asks questions on hearing tones, in runs of ten (**Practise**, below); until 4
+December 2026 one also came after every sixth page of a round's word tests, where the day's round now
+ends with the course's current lesson instead ([lesson](lesson.md#the-parts-of-a-lesson)). A number
+key gives a tone, **Undo**, Backspace or Ctrl+Z takes the last one back, Ctrl+Shift+Z puts back the tone
+last taken back, and Enter checks; the answers move no
+memory scores.
 
 A question on hearing tones plays a word you have not begun and that shares no character with a word
 you have begun, since you remember a learned word's tones as soon as you recognise it
@@ -107,7 +120,15 @@ you have begun, since you remember a learned word's tones as soon as you recogni
 Lingua Libre speakers by Qwen3-TTS (two high, two low), or a Lingua Libre speaker's own recording.
 Its tone pair (the tones its two syllables write, 20 pairs) is drawn by that pair's share of wrong
 answers over the last 14 days, so that the pairs you get wrong come more often. The result shows the
-word, its pinyin and meaning, and **Another voice** plays it in its next voice. Training on words of
+word, its pinyin and meaning, and **Another voice** plays it in its next voice. Under your tones it
+draws the pitch of each syllable as measured in the clip played, and in the other voice once that is
+played: a line in the colour of the syllable's tone, on five lines that run from 8 semitones below
+the middle of the voice to 8 above it, the two syllables on one scale. A tone in a word is not said
+as it is said alone, so the drawing shows what there was to hear. Measured on 3 December 2026 on the
+641 clips of words in the first and fourth tones, a first tone after a fourth lay level about four
+semitones below where the fourth began; you were then calling the lower of two syllables the fourth
+tone, whatever it did within itself, and gave a first tone in second place rightly 9 times in 28.
+The clips' pitch is listed in `data/audio/hearing/index.json` (`tools/make_hearing_clips.py`). Training on words of
 two syllables from several speakers follows the research on teaching tones to learners
 (high-variability training; disyllables helped more than single syllables in Li, Lee and Sereno's
 study at Kansas).
@@ -125,15 +146,25 @@ that the newest comes most. Once all six are passed, questions offer all five to
 Answers in the first stage count for the contrasts only, not for the pairs and tones, since choosing
 between two is easier than choosing between five.
 
+A question of the first stage plays only a clip whose fourth tones clearly fall: 2.5 semitones or
+more, from the highest point of the first half of the syllable to the lowest of the second, as
+measured in the clip (`hearing.falls`, since 4 December 2026). Some fourth tones barely fall in the
+clip itself, and a question between two tones on such a clip asks for a difference that is not in
+it. Of the 464 clips that fit first or fourth, 345 are left, of 126 of the 138 words.
+
 ## The tones page
 
-**T** on the home or done page opens the tones page. Under Tone contrasts it shows the first stage:
+**T** on the home or done page opens the tones page, one of the four pronunciation pages
+([interface](interface.md#pronunciation)). Under Tone contrasts it shows the first stage:
 each contrast with how many of its last 20 syllables were heard rightly, and a tick once passed, grey
 until it opens; clicking one asks ten questions on its two tones. For each tone it shows how often a
 syllable said in it was given its tone in these questions over the last 14 days, and what was given
 instead; a row opens the tone's page. For each tone pair it draws the pitch as the two syllables are said together: a third tone stays low
-before another tone and rises before a third, the first of two fourth tones falls halfway, and a
-neutral tone takes its height from the tone before it. Beside the drawing is how many questions on
+before another tone and rises before a third, the first of two fourth tones falls halfway, a
+neutral tone takes its height from the tone before it, and a first tone after a fourth is level at
+the middle of the voice, where the clips say it (0.3 semitones above the middle, the median of 131
+clips of the pair in 14 voices, against 2 to 3 above it for a first tone in the first syllable;
+drawn at the top until 4 December 2026). Beside the drawing is how many questions on
 the pair were answered rightly; clicking a pair plays a word of it and shows the word.
 **Practise** (H) asks ten questions in a row chosen as a lesson's are (two tones at a time in the
 first stage), and **Practise this pair** ten on the pair clicked, with all five tones; the answers
@@ -168,8 +199,10 @@ are in `content/sounds.toml`, and the records are counted from `data/speech.json
 
 ## The course in tones and sounds
 
-**C** on the home or done page opens the course (`chinese_daily/course.py`), added on 2 December
-2026 for learning to hear and say the tones one at a time, and the sounds you have failed. It is a
+**C** on the home or done page, or the **Pronunciation** link there, opens the course
+(`chinese_daily/course.py`), added on 2 December 2026 for learning to hear and say the tones one at
+a time, and the sounds you have failed. Its current lesson also ends the day's round
+([lesson](lesson.md#the-parts-of-a-lesson)). It is a
 list of lessons, each with its page, its questions on hearing and its words to say, and each with how
 its hearing and its saying stand. Enter opens the first lesson not yet passed.
 
@@ -183,8 +216,9 @@ and mà), says how to say it and what to listen for, and plays examples in sever
   not begun, and offers the tones learned so far and "Another tone" while any tones are left: the
   first lesson asks "first tone or another?", the second "first, fourth or another?", and the third
   tone's lesson offers all four. Half the syllables are in the lesson's own tone. A number key
-  answers (**0** for Another tone). The result shows the syllable and, after a wrong answer, plays an
-  example of the tone you chose. The neutral tone's lesson plays words of two syllables and asks
+  answers (**0** for Another tone). The result shows the syllable, with its pitch as measured in the
+  clip under it, as in the questions on hearing, and after a wrong answer plays an example of the tone
+  you chose. The neutral tone's lesson plays words of two syllables and asks
   whether the second is in the neutral tone or a full one. Hearing is passed at 16 of the last 20
   answers right.
 - **Saying** (Backspace) has you say six words of two syllables in the lesson's tone: 冰箱 bīngxiāng

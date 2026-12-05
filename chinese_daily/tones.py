@@ -18,6 +18,7 @@ out.
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass
 
@@ -57,7 +58,8 @@ SKIP_GLOSS = re.compile(
 )
 
 
-KINDS = ("measure word", "particle", "suffix")  # glosses that say what a word is, not what it means
+KINDS = ("measure word", "particle", "suffix")
+FRAGMENT = re.compile(r'["\[\]()]|[\u3400-\u9fff]')  # quotes, brackets or characters: not a gloss  # glosses that say what a word is, not what it means
 
 
 def short_gloss(d: str) -> str:
@@ -71,6 +73,8 @@ def short_gloss(d: str) -> str:
     if re.match(r"\(?(noun |verb |diminutive )?suffix", d):
         return "suffix"
     d = re.split(r"[;:]", re.sub(r"\s*\([^)]*\)\s*", " ", d))[0].strip(" ~")
+    if FRAGMENT.search(d):  # a piece of a longer note (的: '" or 新的[xin1 de5] "new one")')
+        return ""
     return d if 0 < len(d) <= 30 else ""
 
 
@@ -94,11 +98,14 @@ def _when(gloss: str) -> str:
 RULES = {
     "neutral": (
         "The neutral tone",
-        "The neutral tone is short and light, and is written without a mark. Its pitch is borrowed from "
-        "the syllable before: low after a fourth tone, a little higher after a first, higher again after a "
-        "second, and highest after a third. Particles and suffixes such as 们, 么 and 的 take it; so do "
-        "the second syllable of many common words of two syllables, the second of a doubled syllable, and "
-        "不 in a yes-or-no question (是不是)."),
+        "The neutral tone is short, light and written without a mark.\n"
+        "Its pitch depends on the previous syllable: low after fourth, high after third, "
+        "moderately high after second, and only slightly higher after first.\n"
+        "It's used for:\n"
+        "- particles and suffixes such as 们, 么 and 的\n"
+        "- the second syllable of many common two-syllable words, such as 时候 and 东西\n"
+        "- the second instance of a doubled syllable\n"
+        "- 不 in a yes-or-no question (是不是)"),
     "bu": (
         "不 before a fourth tone",
         "不 is bù, in the fourth tone. Before another fourth tone it is said bú, in the second tone, lest "
@@ -118,6 +125,33 @@ RULES = {
         "them. The etymology panel lists a character's readings; the word's pinyin shows which one it has "
         "taken."),
 }
+
+
+def rule_html(text: str) -> str:
+    """A rule's text as rich text, with lines beginning "- " shown as a list."""
+    out: list[str] = []
+    items: list[str] = []
+
+    def flush() -> None:
+        if items:
+            # the bullets in a column of their own: Qt's own list (<ul>) set each against its text, and
+            # a line that ran on began under the text, not under the bullet (until 5 December 2026)
+            rows = "".join(f"<tr><td width=22 valign=top>•</td><td style='padding-bottom:4px'>{html.escape(i)}</td></tr>"
+                           for i in items)
+            out.append(f"<table cellspacing=0 cellpadding=0 style='margin-left:6px; margin-top:4px'>{rows}</table>")
+            items.clear()
+
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("- "):
+            items.append(line[2:])
+            continue
+        flush()
+        if line:
+            out.append(f"<p>{html.escape(line)}</p>")
+    flush()
+    return "".join(out) or html.escape(text)
+
 
 
 @dataclass

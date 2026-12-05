@@ -13,8 +13,44 @@ pinyin and meaning boxes. (A word asked for several meanings gets a box for each
 [Meanings and uses](#meanings-and-uses).) Enter moves to the next empty box, and checks when there is
 none after it.
 
+Some characters are two or more course words, each with its own reading and meanings: 地 is de (the
+-ly particle) and dì (earth), 倒 is dǎo (to fall) and dào (to pour). The characters alone don't say
+which is meant, and the part of speech under them, spelt out since 4 December (adverb and verb
+under the two 还, where "Adv" and "V" stood), often doesn't either (both 倒 are verbs). So a page
+that reads one of them has each other one you have begun, as a separate entry. One with a reading
+test of its own waiting in the round is tested there. One with none is tested too, by a practice try
+that does not come back if missed, when the word beside it has its first reading test of the day. On
+a repeat test of that word (one that comes back after a miss, or is read again by the clock) it is
+shown with its pinyin and meaning filled in, in grey boxes that take no typing, and nothing is
+recorded for it (`Session.shown_with`; since the evening of 4 December, at their request, after
+地 dì came back alone).
+The answers typed beside them are matched to the words in whichever order scores best, so either
+entry may take either reading (since 4 December, at their request). One not yet begun, at an HSK
+level you have reached, is begun first: its new-word page comes before the page of reading tests,
+without being asked for and on top of the day's new words (`Session._bring_other_readings`), so that
+no test shows characters alone that may be a word you were not asked for. Until the evening of 4
+December such a word was only made the next new word, which **Learn 1 more word** had to bring, and
+地 de went on being tested alone, with "particle" under it, while 地 dì waited. A word the course
+lists twice with the same reading and meaning (一会儿 at HSK 1 and 2) counts as one. Speaking pages that show
+the characters alone do the same ([Speaking](speaking.md)).
+
+The pinyin has a box for each syllable, each joined to a box for its tone number (since 3 December
+2026, at their request; `chinese_daily/pinyin_boxes.py`), and is typed as into one box: `wo3men5`
+puts wo and 3 into the first syllable's boxes and men and 5 into the second's, each tone number moving
+on to the next syllable. A space or an apostrophe moves on without a tone, Backspace in an empty box
+goes back into the box before and takes its last character, and a number typed again replaces the
+tone. Letters of two syllables typed into one box (`women5`) are spread over the empty boxes after it
+when the tone is typed. A syllable typed in its own box counts as a syllable even when misspelt and
+without a tone. With **Tones** off there are no tone boxes, and a number moves on to the next
+syllable. The answer is checked as before, the syllables set against the word's by the best alignment.
+
+A character that two words on a page have in the same reading is typed once, in the first: the
+later word's boxes for it show what is typed there, greyed, and take no typing (since 4 December, at
+their request, after 最后 and 最 on one page each asked for zuì). Each word is still checked on its
+whole pinyin, so a wrong syllable counts against both.
+
 If a syllable of the pinyin has no tone number, the first press of Enter or Check does not check it.
-It outlines that pinyin box in orange, puts the cursor in it and turns the button into Check anyway.
+It outlines that syllable's tone box in ink, puts the cursor in it and turns the button into Check anyway.
 The next press checks the answer as typed, with that syllable in the neutral tone. A writing test
 does the same for any character on the pad not written in full, outlining its box. A stroke or an
 edit takes the warning back, so that the next press looks again. Typing 5 for a neutral tone saves
@@ -39,21 +75,60 @@ scores 57%, and on one syllable of two, 78%; perfect pinyin with the meaning wro
 nearly right meaning (shown ≈ on the result page) loses 30%, so with perfect pinyin it scores 70%. A
 meaning is nearly right when it has some of the words of one gloss and at most one word besides
 ("remain" for 还有, "there still remain(s)"), or when it gives a meaning of one of the word's
-characters other than a particle, suffix or measure word ("to exist" for 有的, from 有). The result
-page shows the pinyin's share, the meaning's mark and the try's score.
+characters other than a particle, suffix or measure word ("to exist" for 有的, from 有). Since 5
+December 2026 the numbers in a meaning must be the gloss's own, in words or figures, and a number
+alone is never part of a gloss with other words: "ten thousand" and "10,000" are right for 万, but
+"ten" and "thousand", which were each half of it and so right, are wrong, and so is "ten" for 毛
+(ten cents). A measure word's gloss on what it counts takes a meaning only if it names the measure
+word as well: "for counting vehicles" (as the page of 辆 says), "measure word for vehicles",
+"classifier for vehicles" and "for vehicles" are right for 辆, and "vehicles" is nearly right. Until the same day each thing in the dictionary's lists was a
+meaning of its own, so "cake" and "soap" were right for 块 (from "classifier for pieces of cloth,
+cake, soap etc"), "clothes" for 件 and "teeth" for 颗. English words for a measure word after a colon
+are meanings as they stand ("glass" for 杯, "handful" for 把), unless they are plurals, which name
+more things counted ("coins, badges" for 枚). The result page shows the pinyin's share, the meaning's
+mark and the try's score.
+
+A misspelt syllable that carries a tone of its own, a tone number after it or a tone mark in it, is
+checked as a syllable with the rest (their report of 3 December 2026, when "gon1zuo4" for 工作 was
+marked "not pinyin" and zuo4 got nothing): "gon1" keeps its initial and loses its final and tone, and
+zuo4 counts in full, so the pinyin scores 60%. Without a tone ("gonzuo4") the misspelt part can't be
+told apart from the next syllable, and the answer is still not pinyin.
+
+The syllables typed are set against the word's by the alignment that matches them best, as a spelling
+checker lines up two words, not one by one in order (their report of 3 December 2026, when "hao3" for
+最好 scored 0%: hǎo was taken for a wrong zuì). So hǎo counts for hǎo, zuì counts as left out, and the
+pinyin scores 50%. Of two syllables alike, a syllable typed once is the first ("xie4" for xièxie), and
+a syllable too many counts as a syllable worth nothing wherever it was typed.
 
 The pinyin check accepts the tone changes that speech makes to 一, 不 and third tones. The meaning
-check (`chinese_daily/meaning.py`) matches the answer against the dictionary glosses, and **A**
+check (`chinese_daily/meaning.py`) matches the answer against the dictionary glosses. Every
+meaning a word's pages show is taken when typed as shown, less its bracketed notes, and
+`tools/audit_meanings.py` checks this for every course word. (Until 4 December, an affix such as
+"-ing" for 在 or "-est" for 最, and a short word before a note, such as "my" in "my (sister, uncle
+etc)" for 家, were shown but never taken; an affix in a gloss of a bound form, such as "-ful" for
+有, still is not.) **A**
 accepts a meaning it rejected, or found only nearly right. In a group, each such word's card has a
 button of its own to accept its meaning, and the card's number key (**1** for the first card) presses
 it; **A** works there too when only one meaning can be accepted. Pinyin typed in the meaning box, or
 a meaning typed in the pinyin box, is read the right way round.
 
-A try under 50% is a miss, and 90% or more is right. A word stays in the round until the tries since
-its last miss add up to 2, a right one counting 1 and any other its score, and the last of them is a
-right one. A word learned before that is right on its first try is passed at once. A try that is not
-right brings the word back after two other pages, and a right one that is not yet enough after
-three. When fewer pages are left, the day's sentences and poems come first, so that a word is not
+**Add my meaning** (Shift+A), joined to the Accept button, also adds the meaning you typed to the word
+for good (their request of 3 December 2026, after "business" was rejected for 事 although the
+etymology panel lists it). The test takes it from then on, and the word's meanings list it after the
+dictionary's, numbered on, in violet, so that a meaning added by mistake can be found and revised.
+Added meanings are kept in `added_meanings` in `data/progress.sqlite`. The etymology panel shows the
+character's definition from Make Me a Hanzi, which lists senses from all its readings and from
+classical Chinese (it gives "our" for 我 and "she" for 他), so the test does not take its senses by
+themselves.
+
+A try under 50% is a miss, and 90% or more is right. A word is passed for the day when the tries
+since its last miss add up to 2, a right one counting 1 and any other its score, and the last of them
+is a right one. A word learned before that is right on its first try is passed at once. A try that
+is not right brings the word back after two other pages, and a right one that is not yet enough after
+three. But once a try at a word is not right, the word comes back only once more that way that day
+(since 3 December 2026, when lessons dragged on with words tried again and again): after that try it
+leaves the round whatever its score, not passed, and is tested again in a later round or the next
+day. A new word right twice is still learned in one round. When fewer pages are left, the day's sentences and poems come first, so that a word is not
 tested again straight after its last try. If that still leaves too few pages before a reading test (a word added with **Learn 1 more word**
 has the lesson to itself), reading tests of other words fill the gap. First come the words learned
 today that are due to be read again ([memory](memory.md#reading-a-word-again-the-day-it-is-learned)); then words drawn at random, as for the words that fill a round
@@ -64,7 +139,22 @@ today that are due to be read again ([memory](memory.md#reading-a-word-again-the
 A word with several uses asks for more of them as it is learned: one meaning at first, two once it
 has been read right on three days, and three on six (`Store.uses_required`). Its uses are its entries
 in `content/plain_meanings.toml` (看: to look at, to read, to visit), each with the synonyms it
-takes, and they are what its pages show as its meanings. The test has a meaning box for each meaning
+takes, and they are what its pages show as its meanings. The same file gives a word its meaning
+where the dictionary's first glosses are not the use taught at its level: 次 is "time; occasion"
+(the dictionary lists "next in sequence" first, and the test rejected "time"), 太 "too; very" (not
+"highest; greatest"), 里 "in; inside" (not "lining"), 后 "behind; after", 走 "to walk; to leave"
+(since 4 December 2026). Since 5 December 2026 it also gives the meanings of money and dates that
+the dictionary's first glosses leave out: 元 is "yuan (in writing)", 块 "piece; lump" and "yuan (in
+speech)", 毛 "ten cents (in speech)" (the dictionary's "hair" belongs to the HSK 3 毛), and 号 "date;
+day (of the month)" and "number". On the same day it gave the measure words to HSK 3 their meanings,
+since the dictionary's first glosses of most were the character's other senses: 本 showed "root;
+stem" and is "for counting books", 克 showed "to subdue" and is "gram", 台 showed "(classical) you
+(in letters)" and is "for counting machines" and "stage; platform". "For counting" stands where the
+dictionary says "classifier for", since a page shows no grammar terms. A word that is a measure word
+and something else has a use for each (门: "door; gate" and "for counting school subjects"; 分:
+"minute", "point; mark" and "cent"). The preposition 把, whose page showed the verb's glosses ("to
+hold; to grasp", "handlebar"), is "take … and (do something to it)": 请把门关上 is "take the door and
+close it", that is, "Please close the door"; its test also takes "object marker". These meanings are also what a writing test shows on the pad. The test has a meaning box for each meaning
 wanted (meaning, another meaning, a third meaning), one under another, and the meanings may go in
 any order. Each box is marked on its own (`meaning.grade_boxes`): ✓, ≈ for a nearly right meaning,
 or ✗; a box left empty is wrong. Each must name a different use. Of two boxes with words for one use
@@ -82,7 +172,9 @@ project: 51 groups from HSK 1 and 2, such as 到, 来 and 去 (to arrive, to com
 可以 (can), and 不 and 没 (not). Some pair a word with a longer word made from it, whose meaning
 tests take the same answers (真 and 真的: really). Once two words of a group have been passed by
 reading, the lesson shows a page with a card for each, saying what the word is for as against the
-others, and a sentence that uses it. A comparison test follows a step later: three sentences from
+others, and a sentence that uses it. Each card also gives the reading, meaning and parts of the
+word's characters, as on a word's page; a character every word has (时 in 时候 and 时间) is given once,
+above the cards (since 4 December, at their request). A comparison test follows a step later: three sentences from
 the group, each with its English, its pinyin and a gap for one of the words to fill, picked by
 clicking the word or typing its number (the number fills the first empty gap). Words that mean the
 same (看到 and 看见) both fill their sentences' gaps. The result shows each sentence filled in
@@ -96,3 +188,40 @@ comparison includes it. A group whose words fit the same sentences (没 and 没�
 sentences, so its page explains the difference and it is never tested. At most two groups are taught
 for the first time in a day, in the order of the file. A word's page and its test results list its
 similar words, with what each is for, once another of them is learned.
+
+## Look-alike characters
+
+Characters that look alike come in groups in `content/lookalikes.toml` (added on 3 December 2026, for
+reading): 67 groups, the classic sets that readers of Chinese take for one another, such as 己 and 已,
+未 and 末, 人, 入 and 八, 千, 干 and 于, and the pairs of course characters whose printed strokes the
+stroke checker passes as each other, such as 推 and 堆. They come as the similar words do, and count
+as comparisons: once the words you have learned have two characters of a group, the lesson shows a
+page with the characters side by side, each with its reading, its meaning and the words you have
+learned with it, the character bold and underlined, and a Listen button that says those words. A comparison test
+follows a step later: words, each with its meaning and its pinyin, and a gap where one of the
+characters goes, to fill by clicking the character or typing its number. The characters are offered
+without their readings, which would give them away, and the pinyin of the gap is hidden. Once
+checked, each word is said. At most one group is taught for the first time in a day.
+
+The test asks for words you have learned: one for each character of the group, and then others, up
+to three in all. A character you have learned only as a word by itself (做) gets a course word you
+have not learned, so that it is asked for at all. (Until 4 December 2026 the words were drawn at
+random from your words and the course's, and a test of 做 and 作 asked for 做法, 作用 and 动作 while
+做到 and 工作 were learned.) Two kinds of word are left out, because their gap would have two right
+answers: a word that another of the characters also makes in the course (不大 and 不太), and a word
+that the dictionary has with another of the characters and the same reading (做法 and 作法, 做客 and
+作客, 进来 and 近来). `tools/build_twins.py` finds the second kind in CC-CEDICT, 24 course words, and
+keeps them in the table `twins` of `data/content.sqlite`.
+
+A group whose characters sound or mean alike as well as look alike can have a note on what each is
+for, under `[notes]` in the same file, shown under the character on the group's page and in the
+test's results: 做 is the everyday verb for making or doing (做饭, 做作业), and 作 is mostly part of
+fixed words (工作, 作业, 作家). Four groups have notes so far (4 December): 做作, 坐座, 辩辨辫 and
+采彩, the ones that sound alike and overlap in use.
+
+## Characters in your other words
+
+A new word's page, and a word's page in the word list, show under the meanings the other words you
+have begun that share each of its characters (时 in 时候, 小时 and 有时候, on the page of 时间), up to
+six for each character, so that a character you have met is seen at work in the words it makes
+(`Store.families`).

@@ -2,6 +2,7 @@
 
     venv/bin/python -I tools/make_hearing_clips.py --qwen-python PATH [--words 40] [--voices A,B] [--single]
     venv/bin/python -I tools/make_hearing_clips.py --retone
+    venv/bin/python -I tools/make_hearing_clips.py --repitch
 
 For each of the 20 tone pairs, --words course words of two characters with one reading are
 picked at random, the same ones on every run, so that a run with more words adds to the clips
@@ -30,6 +31,16 @@ fourth tone, and keep a syllable as one of another tone in at most 4% of cases. 
 Each clip kept is listed with how likely the judge found each tone in each syllable ("tones"),
 which the course's neutral tone unit chooses its clips by (course.neutral_second). --retone adds
 those to the clips listed without them, and makes nothing.
+
+Each clip is also listed with its pitch as measured ("pitch"): over the final of each syllable, as
+the judge places the word's sounds in the clip, in semitones above the middle of its voice
+("middle_hz" in the index) at PITCH_POINTS evenly spread points. The result of a question on hearing
+draws it (LessonWindow._clip_pitch), since a tone in a word is not said as it is said alone: measured
+on 2026-12-03 on the 641 clips of words in the first and fourth tones, a first tone after a fourth
+lay level about four semitones below where the fourth began. A syllable too little voiced to follow
+(a creaking third tone, mostly: one syllable in eight) is listed with no pitch, and so is one whose
+pitch was followed an octave off (PITCH_BAND). A run adds the pitch of every clip listed without it,
+and --repitch does only that.
 
 Measured on 2026-12-01 on 160 words, eight of each pair: the judge heard the tones meant in 157,
 153 and 151 words said by voices cloned from Luilui6666, CanonNi and Jouketou, and in 132 said
@@ -72,6 +83,10 @@ QUIET = 0.04  # sound below this share of a clip's loudest stretch is silence at
 MARGIN_S = 0.05  # silence kept at each end
 QWEN = Path(__file__).resolve().parent / "qwen_say.py"
 SURE = 0.7  # a syllable said alone is kept only if the judge finds its own tone at least this likely
+PITCH_POINTS = 12  # the points a syllable's pitch is listed at
+# the semitones about the middle of a voice beyond which a pitch followed is an octave off, as in a
+# creaking third or fourth tone, and is left out (1% of the syllables followed, on 2026-12-03)
+PITCH_BAND = (-11.0, 9.0)
 
 
 def slug(name: str) -> str:
@@ -166,6 +181,57 @@ def retone() -> int:
     return 0
 
 
+def finals_pitch(listener, audio: np.ndarray, rate: int, pinyin: str) -> list[np.ndarray]:
+    """The voiced pitch (Hz) over the final of each syllable of a clip, as the judge places the
+    word's sounds in it; an empty array for a syllable with no final found or no voiced pitch."""
+    word = ph.word_sounds(pinyin) or []
+    a16 = resample(np.asarray(audio, dtype=np.float64), rate)
+    segments = ph.align(listener.frames(a16), word) if word else None
+    if not segments:
+        return [np.array([]) for _ in word]
+    f0 = pitch.follow(a16)
+    out = []
+    for k in range(len(word)):
+        finals = [g for g in segments if g.is_final and g.syllable == k]
+        part = f0[finals[0].start: finals[-1].end] if finals else np.array([])
+        out.append(pitch.clean(part[~np.isnan(part)]))
+    return out
+
+
+def listed(hz: np.ndarray, middle: float) -> list[float]:
+    """A syllable's pitch as the index lists it: in semitones above the middle of its voice at
+    PITCH_POINTS points; [] if too little of it was followed, or it was followed an octave off."""
+    above = pitch.semitones(hz, middle, PITCH_POINTS)
+    return above if above and PITCH_BAND[0] <= min(above) and max(above) <= PITCH_BAND[1] else []
+
+
+def add_pitch(listener, voices: dict, clips: list[dict]) -> int:
+    """List the pitch of every clip listed without it ("pitch"), in semitones above the middle of
+    its voice. A voice with no middle listed (one with no syllables said alone) gets the median of
+    the pitch measured here."""
+    found = [(clip, finals_pitch(listener, *read(hearing.FOLDER / clip["file"]), clip["pinyin"]))
+             for clip in clips if "pitch" not in clip]
+    for name in {clip["voice"] for clip, _ in found}:
+        if not voices.setdefault(name, {}).get("middle_hz"):
+            heights = np.concatenate([hz for clip, sylls in found if clip["voice"] == name for hz in sylls]
+                                     + [np.array([])])
+            voices[name]["middle_hz"] = round(float(np.median(heights)), 1) if len(heights) else 0.0
+    for clip, sylls in found:
+        clip["pitch"] = [listed(hz, voices[clip["voice"]]["middle_hz"]) for hz in sylls]
+    return len(found)
+
+
+def repitch() -> int:
+    """Add the pitch as measured to every clip listed without it."""
+    from chinese_daily.listen import Listener
+
+    index = json.loads(hearing.INDEX.read_text(encoding="utf-8"))
+    added = add_pitch(Listener(), index["voices"], index["clips"])
+    save_index(index["voices"], index["clips"])
+    print(f"added the pitch of {added} of {len(index['clips'])} clips")
+    return 0
+
+
 def shape(hz: np.ndarray, voiced: float, middle: float) -> dict | None:
     """The shape of a syllable's pitch, in semitones from the middle of the voice: the mean of its
     first and of its last fifth, where its lowest point falls (0 at the start, 1 at the end), its
@@ -220,9 +286,12 @@ def main() -> int:
     ap.add_argument("--voices", default=",".join(VOICES), help="Lingua Libre speakers to clone, by name")
     ap.add_argument("--single", action="store_true", help="words of one syllable, for the course")
     ap.add_argument("--retone", action="store_true", help="add the judge's tones to the clips listed without them")
+    ap.add_argument("--repitch", action="store_true", help="add the pitch as measured to the clips listed without it")
     args = ap.parse_args()
     if args.retone:
         return retone()
+    if args.repitch:
+        return repitch()
     if not args.qwen_python:
         ap.error("give --qwen-python or set QWEN_PYTHON")
     index = json.loads((RECORDINGS / "index.json").read_text(encoding="utf-8"))
@@ -297,6 +366,7 @@ def main() -> int:
             failed += 1
     shutil.rmtree(new, ignore_errors=True)
     clips = sorted(kept.values(), key=lambda c: c["file"])
+    add_pitch(listener, voices, clips)
     save_index(voices, clips)
     print(f"kept {passed}, left out {failed}; {len(clips)} clips of {len({c['word_id'] for c in clips})} words")
     return 0

@@ -33,3 +33,12 @@ def no_reader(monkeypatch):
     from chinese_daily import recognise
 
     monkeypatch.setattr(recognise, "_shared", recognise.Reader(Path("/nonexistent/reader.onnx")))
+
+
+@pytest.fixture(autouse=True)
+def no_family_tests(monkeypatch):
+    """Keep family tests (families.py) out of the lessons the tests build, whose queues they check;
+    tests/test_families.py lets them in."""
+    from chinese_daily import families
+
+    monkeypatch.setattr(families, "FAMILIES_A_DAY", 0)

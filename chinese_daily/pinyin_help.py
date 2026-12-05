@@ -98,7 +98,7 @@ IN_THE_APP = (
     "will not pass; but with Tones switched off the tones may be left out with impunity.</p>"
     "<p>A syllable written without a number is read as the neutral tone. The app, however, suspects "
     "a forgotten number rather than a neutral tone, and on the first Enter it outlines the box in "
-    "orange and turns Check into Check anyway; a second Enter obliges it to judge the answer as it "
+    "ink and turns Check into Check anyway; a second Enter obliges it to judge the answer as it "
     "stands. Type a <b>5</b> for the neutral tone, and the second Enter is saved. Characters left "
     "unwritten on the pad are treated with the same suspicion, and outlined in the same way.</p>"
     "<p>Speech does not always keep the tones that pinyin writes. Of two third tones in succession "
@@ -185,6 +185,8 @@ class PinyinHelp(QDialog):
         footer.addStretch(1)
         close = QPushButton("Close  ⏎")
         close.setObjectName("primary")
+        close.setMinimumSize(150, 42)  # as the lesson window's main buttons (smaller until 5 December 2026)
+        close.setFont(t.font(11, bold=True))
         close.setFocusPolicy(Qt.NoFocus)
         close.clicked.connect(self.accept)
         footer.addWidget(close)

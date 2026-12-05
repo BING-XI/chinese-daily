@@ -42,10 +42,12 @@ def store(tmp_path):
     return Store(progress_path=tmp_path / "p.sqlite", clock=Clock())
 
 
-def write_clips(words=WORDS, voices=("cloned-A", "cloned-B")):
-    """An index of clips of these words in these voices (the files need not exist)."""
+def write_clips(words=WORDS, voices=("cloned-A", "cloned-B"), pitch: dict | None = None):
+    """An index of clips of these words in these voices (the files need not exist); `pitch` gives
+    the pitch measured in each clip of a voice, as the tool lists it."""
     hearing.FOLDER.mkdir(parents=True, exist_ok=True)
-    clips = [{"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": v, "file": f"{v}/{wid}.ogg"}
+    clips = [{"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": v, "file": f"{v}/{wid}.ogg",
+              **({"pitch": pitch[v]} if pitch and v in pitch else {})}
              for wid, (hz, pin) in words.items() for v in voices]
     hearing.INDEX.write_text(json.dumps({"voices": {}, "clips": clips}, ensure_ascii=False), encoding="utf-8")
 
@@ -183,6 +185,8 @@ def test_pairs_are_drawn_as_they_are_said():
     assert pair_shapes(3, 3)[0] == TONE_SHAPES[2]
     assert pair_shapes(3, 4)[1] == TONE_SHAPES[4]
     assert pair_shapes(4, 4)[0][-1] == (1, 3)  # the first fourth falls halfway
+    assert pair_shapes(4, 1)[1] == [(0, 3), (1, 3)]  # a first tone after a fourth: level, at the middle
+    assert all(pair_shapes(a, 1)[1] == TONE_SHAPES[1] for a in (1, 2, 3))
     assert [pair_shapes(a, 5)[1][0][1] for a in (1, 2, 3, 4)] == [2, 3, 4, 1]  # the neutral tone's height
 
 
@@ -257,3 +261,58 @@ def test_the_tones_page_plays_pairs_and_runs_practice(store):
     win._enter()
     win._enter()
     assert store.db.execute("SELECT typed, choices FROM tone_tries ORDER BY id DESC LIMIT 1").fetchone() == ("11", "14")
+
+
+
+def test_a_result_draws_the_pitch_measured_in_the_clip_played_and_in_another_voice_once_played(store):
+    from PySide6.QtWidgets import QApplication
+
+    from chinese_daily import window as window_module
+
+    class SilentSpeech:
+        voice = "zf_001"
+
+        def __getattr__(self, name):
+            return lambda *a, **k: False
+
+    level, falls = [[1.0] * 5, [0.5] * 5], [[4.0, 2.0, 0.0, -2.0, -4.0], []]  # 箱 too little voiced to follow
+    write_clips({BINGXIANG: WORDS[BINGXIANG]}, pitch={"cloned-A": level, "cloned-B": falls})
+    assert {c.voice: c.pitch for c in hearing.clips()} == {
+        "cloned-A": ((1.0,) * 5, (0.5,) * 5), "cloned-B": ((4.0, 2.0, 0.0, -2.0, -4.0), ())}
+    app = QApplication.instance() or QApplication([])
+    store.learn(WO, store.study_day())
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=0, drawing=False),
+                                     SilentSpeech())
+    win.resize(1300, 900)
+    win.open()
+    win.render_home()
+    win.show_tones_page()
+    win.practise_hearing((1, 1))
+    assert win.tone_pitch is None  # the question shows nothing of the clip
+    win._pick_key(1)
+    win._pick_key(1)
+    win._enter()
+    app.processEvents()
+    drawn = win.tone_pitch.text()
+    assert drawn.startswith("<img ")
+    assert "Pitch" in [w.text() for w in win.scroll.widget().findChildren(type(win.title))]
+    win._another_voice()
+    assert win.tone_pitch.text().startswith("<img ") and win.tone_pitch.text() != drawn
+    assert win._clip_pitch(None) == ""
+    assert win._clip_pitch(hearing.Clip(BINGXIANG, "冰箱", "bīngxiāng", "cloned-C", "cloned-C/x.ogg")) == ""  # not measured
+    win._enter()
+    assert win.page == "hearing"  # the run had the one word
+
+
+def test_a_first_stage_question_plays_only_clips_whose_fourth_tones_clearly_fall():
+    def clip(pinyin, pitch):
+        return hearing.Clip("x", "字字", pinyin, "v", "v/x.ogg", pitch=pitch)
+
+    level = (1.0, 1.1, 1.0, 0.9, 1.0)
+    assert hearing.falls(clip("dàjiā", ((5.0, 4.2, 3.0, 2.1, 1.4), level)))  # falls 3.6 semitones
+    assert not hearing.falls(clip("dàjiā", ((2.0, 1.8, 1.5, 1.2, 0.6), level)))  # 1.4: barely falls
+    assert not hearing.falls(clip("dàjiā", ((), level)))  # too little voiced to follow
+    assert hearing.falls(clip("dàjiā", None))  # not measured
+    assert hearing.falls(clip("bīngxiāng", (level, level)))  # no fourth tone in it
+    flat = clip("dàjiā", ((2.0, 1.8, 1.5, 1.2, 0.6), level))
+    assert not hearing.fits(flat, (1, 4)) and hearing.fits(clip("dàjiā", ((5.0, 4.2, 3.0, 2.1, 1.4), level)), (1, 4))

@@ -854,3 +854,600 @@ text = "you're welcome"
 example = "——谢谢！——没什么。"
 english = "Thanks! — Don't mention it."
 accept = ["don't mention it", "my pleasure", "think nothing of it", "not at all"]
+
+# Words whose first dictionary glosses are not the use taught at their level (2026-12-04): the
+# dictionary lists 次 as "next in sequence" before the measure word, 太 as "highest", 里 as "lining".
+
+[[meaning]]
+id = "L1-0053"  # 次 (measure word; the adjective is L4-0124)
+text = "time; occasion"
+example = "我去过三次。"
+english = "I've been there three times."
+accept = ["times", "occurrence", "instance"]
+
+[[meaning]]
+id = "L1-0358"  # 太
+text = "too; very"
+example = "太贵了。"
+english = "It's too expensive."
+accept = ["so", "extremely", "excessively", "overly", "too much"]
+
+[[meaning]]
+id = "L1-0213"  # 里
+text = "in; inside"
+example = "家里"
+english = "at home"
+accept = ["within", "interior", "inner"]
+
+[[meaning]]
+id = "L1-0147"  # 后
+text = "behind; after"
+example = "三天后"
+english = "three days later"
+accept = ["back", "rear", "later", "afterwards", "afterward"]
+
+[[meaning]]
+id = "L1-0490"  # 走
+text = "to walk; to leave"
+example = "我走了。"
+english = "I'm leaving."
+accept = ["go", "go away", "depart", "set off"]
+
+[[meaning]]
+id = "L1-0334"  # 时间
+text = "time"
+example = "我没有时间。"
+english = "I have no time."
+
+[[meaning]]
+id = "L1-0171"  # 家人
+text = "family; family member"
+example = "我的家人"
+english = "my family"
+accept = ["relatives", "one's family"]
+
+# The other words written as a word of HSK 1, which come as new words before that word is read
+# alone (Session._bring_other_readings). The dictionary gave the first two the meanings of the
+# HSK 1 word (好 the adverb "good; appropriate", 下 the measure word "down; downwards"), and the
+# third a note in brackets that no one would type. Written on 2026-12-04.
+
+[[meaning]]
+id = "L2-0214"  # 好 (adverb; the adjective is L1-0138, which has this as its third use)
+text = "so; very"
+example = "好久不见。"
+english = "Long time no see."
+accept = ["really", "so very", "quite"]
+
+[[meaning]]
+id = "L2-0589"  # 下 (measure word; the noun and verb are L1-0389). "Stroke" first since 2026-12-05: 次 is "time" too
+text = "stroke; time"
+example = "他敲了三下门。"
+english = "He knocked on the door three times."
+accept = ["times", "strokes", "measure word"]
+
+[[meaning]]
+id = "L2-0210"  # 过 guo (the verb guò is L1-0131)
+text = "have done before; ever"
+example = "我去过北京。"
+english = "I have been to Beijing."
+accept = ["have been", "have done", "before", "experience", "experienced", "have ever"]
+
+# Money and dates, which the dictionary's first glosses leave out (added on 2026-12-05, at their
+# request): the tests took only "currency unit" for 元 and nothing of money for 块 and 毛, and
+# nothing of dates for 号. Their pages showed 元's senses inside words (first, basic, part), "cake,
+# soap etc" for 块, hair for 毛 (hair is the HSK 3 毛, L3-0475) and a bugle for 号. 元 and 角 are
+# the units written on prices and notes, and 块 and 毛 the words for them in speech.
+
+[[meaning]]
+id = "L1-0450"  # 元
+text = "yuan (in writing)"
+example = "这本书二十元。"
+english = "This book is twenty yuan."
+accept = ["currency unit"]
+
+[[meaning]]
+id = "L1-0203"  # 块
+text = "piece; lump"
+example = "一块蛋糕"
+english = "a piece of cake"
+accept = ["chunk"]
+
+[[meaning]]
+id = "L1-0203"  # 块
+text = "yuan (in speech)"
+example = "十块钱"
+english = "ten yuan"
+
+[[meaning]]
+id = "L1-0231"  # 毛
+text = "ten cents (in speech)"
+example = "五毛钱"
+english = "fifty cents"
+accept = ["dime"]
+
+[[meaning]]
+id = "L1-0143"  # 号: "of the month" in brackets, since in the meaning it would make "month" right (half of it)
+text = "date; day (of the month)"
+example = "今天几号？"
+english = "What's the date today?"
+
+[[meaning]]
+id = "L1-0143"  # 号
+text = "number"
+example = "三号楼"
+english = "Building 3"
+
+# Measure words to HSK 3 (reviewed on 2026-12-05, at their request). The dictionary's first glosses
+# of most are the character's other senses (本 "root; stem", 克 "to subdue", 台 "(classical) you
+# (in letters)"), and its gloss on the measure word, "classifier for books, periodicals, files etc",
+# was often not among the glosses kept at all. A measure word with no English word of its own is
+# "for counting …" (a page shows no grammar terms), which takes "for counting books", "measure word
+# for books", "classifier for books" and "for books"; "books" alone is nearly right
+# (meaning._classifier_senses). Words that are measure words and something else (门: door, and for
+# counting school subjects) have a use for each.
+
+[[meaning]]
+id = "L1-0169"  # 家
+text = "home; family"
+example = "我在家。"
+english = "I'm at home."
+
+[[meaning]]
+id = "L1-0169"  # 家
+text = "for counting shops and firms"
+example = "一家商店"
+english = "a shop"
+accept = ["for counting businesses", "for counting companies", "for counting families",
+          "for counting restaurants"]
+
+[[meaning]]
+id = "L1-0172"  # 间 ("between" and "among" are its senses inside words: 中间, 时间)
+text = "for counting rooms"
+example = "一间教室"
+english = "a classroom"
+
+[[meaning]]
+id = "L1-0022"  # 本
+text = "for counting books"
+example = "一本书"
+english = "a book"
+accept = ["copy", "volume", "for counting magazines", "for counting notebooks"]
+
+[[meaning]]
+id = "L1-0353"  # 岁: "years old" is "year" with one word more; as a meaning it would make "old" right
+text = "year (of age)"
+example = "他五岁了。"
+english = "He's five years old."
+
+[[meaning]]
+id = "L1-0109"  # 分 (the verb, to divide, is L2-0164)
+text = "minute"
+example = "三点十分"
+english = "ten past three"
+
+[[meaning]]
+id = "L1-0109"  # 分
+text = "point; mark"
+example = "我考了九十分。"
+english = "I scored ninety in the exam."
+accept = ["score", "points", "marks"]
+
+[[meaning]]
+id = "L1-0109"  # 分
+text = "cent (a hundredth of a yuan)"
+example = "五分钱"
+english = "five cents"
+accept = ["fen"]
+
+[[meaning]]
+id = "L1-0238"  # 门
+text = "door; gate"
+example = "请关门。"
+english = "Please close the door."
+
+[[meaning]]
+id = "L1-0238"  # 门
+text = "for counting school subjects"
+example = "这个学期我有五门课。"
+english = "I have five subjects this term."
+accept = ["for counting courses", "for counting languages"]
+
+[[meaning]]
+id = "L1-0202"  # 口
+text = "for counting people in a family"
+example = "我家有三口人。"
+english = "There are three people in my family."
+accept = ["for counting family members", "mouthful", "bite"]
+
+[[meaning]]
+id = "L1-0202"  # 口
+text = "mouth; opening"
+example = "门口"
+english = "doorway"
+
+[[meaning]]
+id = "L1-0017"  # 杯
+text = "cup; glass"
+example = "一杯水"
+english = "a glass of water"
+accept = ["cupful", "glassful"]
+
+[[meaning]]
+id = "L1-0015"  # 包
+text = "bag; packet"
+example = "我的包呢？"
+english = "Where's my bag?"
+accept = ["pack", "package"]
+
+[[meaning]]
+id = "L1-0015"  # 包
+text = "to wrap"
+example = "包礼物"
+english = "to wrap a present"
+accept = ["to wrap up"]
+
+[[meaning]]
+id = "L1-0154"  # 回, the verb (the measure word is L2-0243)
+text = "to go back; to return"
+example = "我要回家。"
+english = "I want to go home."
+accept = ["to come back"]
+
+[[meaning]]
+id = "L2-0572"  # 位
+text = "for counting people (polite)"
+example = "这位老师"
+english = "this teacher"
+accept = ["for counting guests"]
+
+[[meaning]]
+id = "L2-0534"  # 条
+text = "for counting long thin things"
+example = "一条路"
+english = "a road"
+accept = ["for counting roads", "for counting rivers", "for counting fish", "for counting trousers",
+          "for counting dogs"]
+
+[[meaning]]
+id = "L2-0058"  # 场
+text = "for counting games, films and shows"
+example = "一场足球比赛"
+english = "a football match"
+accept = ["for counting matches", "for counting performances", "for counting events"]
+
+[[meaning]]
+id = "L2-0265"  # 件
+text = "for counting clothes and matters"
+example = "一件衣服"
+english = "a piece of clothing"
+accept = ["piece", "for counting things", "for counting luggage", "for counting events"]
+
+[[meaning]]
+id = "L2-0112"  # 道 (road and way are its noun)
+text = "for counting questions and dishes"
+example = "这道题很难。"
+english = "This question is difficult."
+accept = ["for counting courses", "for counting doors"]
+
+[[meaning]]
+id = "L2-0307"  # 句 (the dictionary kept only "phrase")
+text = "sentence; line"
+example = "这句话是什么意思？"
+english = "What does this sentence mean?"
+accept = ["for counting sentences"]
+
+[[meaning]]
+id = "L2-0168"  # 份
+text = "portion; copy"
+example = "一份报纸"
+english = "a copy of a newspaper"
+accept = ["share", "part", "serving", "for counting newspapers", "for counting jobs", "for counting gifts"]
+
+[[meaning]]
+id = "L2-0376"  # 米
+text = "metre"
+example = "一百米"
+english = "a hundred metres"
+
+[[meaning]]
+id = "L2-0376"  # 米
+text = "rice (uncooked)"
+example = "一袋米"
+english = "a bag of rice"
+
+[[meaning]]
+id = "L2-0358"  # 辆
+text = "for counting vehicles"
+example = "一辆车"
+english = "a car"
+accept = ["for counting cars", "for counting bikes", "for counting bicycles", "for counting buses"]
+
+[[meaning]]
+id = "L2-0521"  # 套
+text = "set"
+example = "一套书"
+english = "a set of books"
+accept = ["suit", "for counting sets", "for counting flats"]
+
+[[meaning]]
+id = "L2-0323"  # 克
+text = "gram"
+example = "五百克"
+english = "five hundred grams"
+accept = ["gramme"]
+
+[[meaning]]
+id = "L2-0768"  # 座
+text = "for counting mountains, buildings and bridges"
+example = "一座山"
+english = "a mountain"
+accept = ["for counting cities"]
+
+[[meaning]]
+id = "L2-0139"  # 度
+text = "degree"
+example = "今天三十度。"
+english = "It's thirty degrees today."
+
+[[meaning]]
+id = "L2-0288"  # 节
+text = "festival; holiday"
+example = "春节"
+english = "the Spring Festival"
+
+[[meaning]]
+id = "L2-0288"  # 节
+text = "for counting lessons"
+example = "我今天有四节课。"
+english = "I have four lessons today."
+accept = ["for counting classes", "for counting carriages"]
+
+[[meaning]]
+id = "L2-0407"  # 排
+text = "row; line"
+example = "我坐在第一排。"
+english = "I sit in the first row."
+accept = ["for counting rows"]
+
+[[meaning]]
+id = "L2-0407"  # 排
+text = "to line up; to arrange"
+example = "请排队。"
+english = "Please queue."
+
+[[meaning]]
+id = "L2-0052"  # 层
+text = "floor; storey; layer"
+example = "这座楼有二十层。"
+english = "This building has twenty floors."
+accept = ["level"]
+
+[[meaning]]
+id = "L2-0020"  # 笔: the dictionary's "writing implement (pen, pencil etc)" took "pen" only as nearly right
+text = "pen"
+example = "我有一支笔。"
+english = "I have a pen."
+accept = ["pencil", "writing brush", "brush"]
+
+[[meaning]]
+id = "L2-0020"  # 笔
+text = "stroke (of a character)"
+example = "这个字有几笔？"
+english = "How many strokes does this character have?"
+accept = ["brushstroke"]
+
+[[meaning]]
+id = "L2-0027"  # 遍
+text = "time (from start to finish)"
+example = "请再说一遍。"
+english = "Please say it again."
+
+[[meaning]]
+id = "L2-0169"  # 封
+text = "for counting letters"
+example = "一封信"
+english = "a letter"
+accept = ["for counting emails"]
+
+[[meaning]]
+id = "L2-0273"  # 角: the written word for 毛
+text = "ten cents (in writing)"
+example = "三元五角"
+english = "three yuan fifty"
+accept = ["dime"]
+
+[[meaning]]
+id = "L2-0273"  # 角
+text = "corner; angle; horn"
+example = "墙角"
+english = "the corner of a wall"
+
+[[meaning]]
+id = "L2-0356"  # 两, the weight (the number two is L1-0215)
+text = "liang (50 grams)"
+example = "三两饺子"
+english = "150 grams of dumplings"
+accept = ["tael", "fifty grams", "50 g"]
+
+[[meaning]]
+id = "L2-0243"  # 回, the measure word (the verb is L1-0154)
+text = "time (occurrence)"
+example = "我去过两回。"
+english = "I've been there twice."
+accept = ["occasion", "chapter"]
+
+[[meaning]]
+id = "L2-0380"  # 名: the dictionary's name, place and famous are shown
+accept = ["for counting people"]
+
+[[meaning]]
+id = "L2-0549"  # 头: the dictionary's head, top and end are shown
+accept = ["for counting cattle", "for counting cows", "for counting pigs"]
+
+[[meaning]]
+id = "L2-0377"  # 面: the dictionary's face, side and surface are shown
+accept = ["for counting mirrors", "for counting flags"]
+
+[[meaning]]
+id = "L2-0142"  # 段: 一段时间 "a period of time", 一段路 "a stretch of road"
+accept = ["period", "stretch"]
+
+[[meaning]]
+id = "L2-0257"  # 家, the suffix (home and family are L1-0169)
+text = "-ist; -er (an expert)"
+example = "科学家"
+english = "scientist"
+accept = ["expert", "specialist"]
+
+[[meaning]]
+id = "L3-0691"  # 所
+text = "for counting schools and houses"
+example = "一所大学"
+english = "a university"
+accept = ["for counting universities", "for counting hospitals"]
+
+[[meaning]]
+id = "L3-0691"  # 所
+text = "place"
+example = "厕所"
+english = "toilet"
+
+[[meaning]]
+id = "L3-0931"  # 种
+text = "kind; type; sort"
+example = "这种水果"
+english = "this kind of fruit"
+
+[[meaning]]
+id = "L3-0883"  # 张
+text = "for counting flat things"
+example = "一张纸"
+english = "a sheet of paper"
+accept = ["sheet", "for counting paper", "for counting tables", "for counting tickets",
+          "for counting photos", "for counting beds"]
+
+[[meaning]]
+id = "L3-0883"  # 张
+text = "to open; to spread"
+example = "张嘴"
+english = "to open your mouth"
+
+[[meaning]]
+id = "L3-0067"  # 部
+text = "part; section"
+example = "中国北部"
+english = "the north of China"
+
+[[meaning]]
+id = "L3-0067"  # 部
+text = "for counting films and books"
+example = "一部电影"
+english = "a film"
+accept = ["for counting movies", "for counting novels", "for counting phones"]
+
+[[meaning]]
+id = "L3-0683"  # 束
+text = "bunch; bundle"
+example = "一束花"
+english = "a bunch of flowers"
+accept = ["beam"]
+
+[[meaning]]
+id = "L3-0902"  # 支
+text = "for counting pens, songs and teams"
+example = "一支笔"
+english = "a pen"
+accept = ["for counting cigarettes", "for counting flowers"]
+
+[[meaning]]
+id = "L3-0693"  # 台: the dictionary's first gloss was "(classical) you (in letters)"
+text = "for counting machines"
+example = "一台电脑"
+english = "a computer"
+accept = ["for counting computers", "for counting televisions", "for counting TVs"]
+
+[[meaning]]
+id = "L3-0693"  # 台
+text = "stage; platform"
+example = "他在台上唱歌。"
+english = "He's singing on stage."
+accept = ["stand"]
+
+[[meaning]]
+id = "L3-0337"  # 架
+text = "for counting planes and pianos"
+example = "一架飞机"
+english = "a plane"
+accept = ["for counting aeroplanes", "for counting airplanes", "for counting aircraft"]
+
+[[meaning]]
+id = "L3-0337"  # 架
+text = "frame; rack; shelf"
+example = "书架"
+english = "bookshelf"
+
+[[meaning]]
+id = "L3-0544"  # 期
+text = "issue (of a magazine); period"
+example = "最新一期"
+english = "the latest issue"
+accept = ["term"]
+
+[[meaning]]
+id = "L3-0731"  # 团
+text = "group"
+example = "旅行团"
+english = "tour group"
+accept = ["regiment", "troupe"]
+
+[[meaning]]
+id = "L3-0731"  # 团
+text = "ball; lump"
+example = "一团纸"
+english = "a ball of paper"
+
+[[meaning]]
+id = "L3-0170"  # 顿
+text = "for counting meals"
+example = "一天吃三顿饭"
+english = "to eat three meals a day"
+accept = ["meal", "bout", "for counting beatings", "for counting scoldings"]
+
+[[meaning]]
+id = "L3-0007"  # 把, the measure word (the preposition is L3-0006)
+text = "for counting things with handles"
+example = "一把椅子"
+english = "a chair"
+accept = ["handful", "for counting chairs", "for counting umbrellas", "for counting knives",
+          "for counting keys"]
+
+[[meaning]]
+id = "L3-0006"  # 把, the preposition: the dictionary's first glosses are the verb's ("to hold; to grasp").
+# 请把门关上 is "take the door and close it", 把书给我 "take the book and give it to me".
+text = "take … and (do something to it)"
+example = "请把门关上。"
+english = "Please close the door."
+accept = ["object marker", "marks the object"]
+
+[[meaning]]
+id = "L3-0905"  # 只 zhī
+text = "for counting animals"
+example = "一只猫"
+english = "a cat"
+accept = ["for counting birds", "for counting dogs", "one of a pair", "for counting hands"]
+
+[[meaning]]
+id = "L3-0869"  # 员
+text = "member; person (with a certain job)"
+example = "服务员"
+english = "waiter"
+
+[[meaning]]
+id = "L3-0141"  # 刀: its measure-word senses (cuts, a hundred sheets of paper) are not for HSK 3
+text = "knife"
+example = "一把刀"
+english = "a knife"
+
+[[meaning]]
+id = "L4-0593"  # 圈: 跑了三圈 "ran three laps"; its "classifier for loops, orbits, laps" names things counted
+accept = ["lap", "orbit"]

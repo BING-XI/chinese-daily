@@ -144,3 +144,35 @@ def test_the_etymology_panel_shows_the_notes(store):
     app.processEvents()
     text = " ".join(w.text() for w in win.scroll.widget().findChildren(type(win.title)))
     assert "so it is said bu, in the neutral tone instead of bù" in text
+
+
+def test_the_etymology_panel_gives_each_reading_its_own_meanings_the_words_first(store):
+    """Until 2026-12-04 the panel put Make Me a Hanzi's reading of 地, de, beside its definition,
+    "earth, ground, soil", which are meanings of dì."""
+    import re
+
+    from PySide6.QtWidgets import QApplication
+
+    from chinese_daily import window as window_module
+
+    class SilentSpeech:
+        voice = "zf_001"
+
+        def __getattr__(self, name):
+            return lambda *a, **k: False
+
+    app = QApplication.instance() or QApplication([])
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=0, drawing=False),
+                                     SilentSpeech())
+    win.resize(1100, 860)
+    win.open()
+
+    def readings(wid):
+        win.render_word(wid)
+        app.processEvents()
+        text = " ".join(re.sub(r"<[^>]+>", "", w.text()).replace("&nbsp;", " ")
+                        for w in win.scroll.widget().findChildren(type(win.title)))
+        return [m.group(1) for m in re.finditer(r"(de  -ly|dì  earth; ground; field)", text)]
+
+    assert readings("L1-0066") == ["de  -ly", "dì  earth; ground; field"]  # 地 de, the particle
+    assert readings("L1-0069") == ["dì  earth; ground; field", "de  -ly"]  # 地 dì, earth

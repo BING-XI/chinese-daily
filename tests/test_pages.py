@@ -1,0 +1,466 @@
+"""The guide, a first run's setup, the pronunciation tabs, the word list (search, order, and from a
+round), and marks in ink (LessonWindow, guide.py)."""
+
+import os
+import re
+from datetime import timedelta
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+
+from chinese_daily import guide  # noqa: E402
+from chinese_daily.paths import CONTENT_DB  # noqa: E402
+from chinese_daily.session import Attempt, Step  # noqa: E402
+from chinese_daily.settings import Settings  # noqa: E402
+from chinese_daily.store import Store  # noqa: E402
+from chinese_daily.theme import TONE_COLOURS, rich  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
+
+WO, NI, TA, HAO = "L1-0380", "L1-0271", "L1-0354", "L1-0138"  # 我, 你, 他, 好
+
+
+class Speech:
+    def __getattr__(self, name):
+        return lambda *a, **k: False
+
+
+@pytest.fixture
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(progress_path=tmp_path / "p.sqlite")
+
+
+def window(app, store, settings=None):
+    from chinese_daily import window as window_module
+
+    win = window_module.LessonWindow(
+        store, settings or Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False), Speech())
+    win.resize(1200, 900)
+    win.open()
+    return win
+
+
+def texts(win) -> str:
+    return re.sub(r"<[^>]+>", "", " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel)))
+
+
+def links(win) -> list[str]:
+    return [b.text() for b in win.scroll.widget().findChildren(QPushButton)]
+
+
+def footer(win) -> list[str]:
+    QApplication.processEvents()
+    return [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
+
+
+# ---------------------------------------------------------------- the guide
+def test_the_guide_gives_the_figures_the_app_goes_by(app):
+    s = Settings(words_per_day=15, sentences_per_day=3, day_starts_hour=4)
+    day = re.sub(r"<[^>]+>", "", guide.day_text(s))
+    assert "from 04:00 to 04:00" in day and "up to 15 words" in day and "3 sentences" in day
+    assert "New words come only when you ask for them." in day and "Learn 1 more word brings the next word of the course" in day
+    assert "brings 2 new words" in guide.day_text(Settings(new_per_day=2))
+    assert "90% is right" in guide.TESTS and "75% of the strokes" in guide.TESTS and "once more" in guide.TESTS
+    assert "under 80%" in guide.SCORES and "75% after one such day" in guide.SCORES
+    dialog = guide.Guide(s)  # builds
+    assert dialog.windowTitle() == "Guide"
+    assert {key for key, _what in guide.KEYS} >= {"W", "G", "K", "S", "F1", "A"}
+
+
+def test_the_home_page_links_to_the_guide_and_to_pronunciation(app, store):
+    store.learn(WO, store.study_day() - timedelta(days=3))
+    win = window(app, store)
+    assert win.page == "home"
+    found = links(win)
+    assert "Guide  ·  G" in found and "Pronunciation  ·  C" in found and "Word list  ·  W" in found
+    assert not any(name.startswith(("Sounds", "Tone mistakes", "Course")) for name in found)
+    assert "Today's round" in texts(win) and "Today's lesson" not in texts(win)
+
+
+# ---------------------------------------------------------------- a first run
+def test_a_first_run_opens_on_the_setup_page_and_keeps_its_answers(app, store, tmp_path, monkeypatch):
+    from chinese_daily import settings as settings_module
+    from chinese_daily import window as window_module
+
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(settings_module, "SETTINGS_FILE", path)
+    monkeypatch.setattr(Settings.save, "__defaults__", (path,))
+    settings = Settings.load(path)
+    assert not settings.set_up  # no settings file yet
+    opened = []
+    monkeypatch.setattr(window_module.LessonWindow, "show_guide", lambda self: opened.append(self.page))
+    win = window(app, store, settings)
+    assert win.page == "setup" and win.title.text() == "Setup" and footer(win) == ["Start  ⏎"]
+    toggles = {b.text(): b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "toggle"}
+    assert set(toggles) == {"A pen display", "A microphone"}
+    assert not toggles["A pen display"].isChecked()  # none is found off-screen
+    toggles["A microphone"].setChecked(True)
+    win._enter()
+    assert opened == ["setup"]  # the guide, once
+    assert win.page == "home" and settings.set_up and not settings.drawing and settings.speech
+    assert Settings.load(path).set_up and not Settings.load(path).drawing
+    assert "No pen display found" not in texts(win)  # none was said to be there
+
+
+def test_no_setup_page_once_words_are_begun_or_settings_are_kept(app, store, tmp_path):
+    assert Settings().set_up  # a settings file from before the setup page has no word for it
+    store.learn(WO, store.study_day() - timedelta(days=3))
+    settings = Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False, set_up=False)
+    win = window(app, store, settings)
+    assert win.page == "home"  # words begun: no first run
+
+
+def test_the_pen_display_warning_stands_only_where_one_is_wanted(app, store):
+    store.learn(WO, store.study_day() - timedelta(days=3))
+    win = window(app, store, Settings(new_per_day=0, sentences_per_day=0, drawing=True, speech=False))
+    assert "No pen display found" in texts(win)
+    win = window(app, store, Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False))
+    assert "No pen display found" not in texts(win)
+
+
+# ---------------------------------------------------------------- pronunciation
+def test_the_four_pronunciation_pages_share_a_row_of_tabs(app, store):
+    store.learn(WO, store.study_day() - timedelta(days=3))
+    win = window(app, store)
+    win.show_course()
+    assert win.page == "course" and win.title.text() == "Pronunciation  ·  Course"
+    tabs = {b.text(): b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "toggle"}
+    assert list(tabs) == ["Course  ·  C", "Tones  ·  T", "Sounds  ·  V", "Tone mistakes  ·  M"]
+    assert [b.isChecked() for b in tabs.values()] == [True, False, False, False]
+    tabs["Tones  ·  T"].click()
+    assert win.page == "hearing" and win.hearing_back == "home"
+    win.show_tone_mistakes()  # the M key, from one of the four
+    assert win.page == "tones" and win.tones_back == "home"
+    win.show_sounds()
+    assert win.page == "sounds"
+    win._enter()  # Back
+    assert win.page == "home"
+
+
+# ---------------------------------------------------------------- the word list
+def test_the_word_list_is_searched_and_put_in_order_of_score(app, store):
+    day = store.study_day()
+    store.learn(WO, day - timedelta(days=9), half_life=2)  # long ago: the lowest score
+    store.learn(NI, day - timedelta(days=1), half_life=30, days=5)
+    store.learn(HAO, day - timedelta(days=2), half_life=30, days=5)
+    win = window(app, store)
+    win.show_word_list()
+    assert win.page == "words" and win.count.text() == "3 words"
+    assert win.list_found == [NI, HAO, WO]  # the most recently begun first
+    orders = {b.text(): b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "toggle"}
+    assert list(orders) == ["Newest", "Lowest score"] and orders["Newest"].isChecked()
+    orders["Lowest score"].click()
+    assert win.list_found[0] == WO and win.list_order == "score" and not orders["Newest"].isChecked()
+    for typed, found in (("你", [NI]), ("hao", [HAO]), ("hao3", [HAO]), ("wǒ", [WO]), ("good", [HAO]), ("zzz", [])):
+        win.list_search = typed
+        win._fill_word_list()
+        assert win.list_found == found, typed
+    assert win.count.text() == "0 of 3 words"
+    QApplication.processEvents()  # the page is laid out, so that its box can take the cursor
+    win.list_search_box.setText("ni")
+    win.list_search_box.setFocus()
+    win._enter()  # Enter in the search box opens the first word found
+    assert win.page != "words" and "你" in texts(win)
+
+
+def test_the_word_list_opens_from_a_round_between_tests_and_comes_back(app, store):
+    day = store.study_day()
+    store.learn(WO, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    assert win.direction == "read" and win.results is None
+    assert win._round_redraw() is None and not win.list_link.isVisibleTo(win)  # a test not yet answered
+    QApplication.processEvents()
+    top = win.scroll.geometry().top()
+    win.show_word_list()
+    assert win.page == "lesson"
+    pinyin, (meaning,) = win.inputs[0]
+    pinyin.setText("wo3")
+    meaning.setText("I")
+    win._check()
+    assert win.results is not None and win.list_link.isVisibleTo(win)
+    QApplication.processEvents()
+    assert win.scroll.geometry().top() == top  # the page doesn't move with the link (it moved 8 px until 5 December 2026)
+    title = win.title.text()
+    win.show_word_list()
+    assert win.page == "words" and win.list_back == "round"
+    win._enter()  # Back
+    assert win.page == "lesson" and win.results is not None and win.title.text() == title
+    assert "Your pinyin" in texts(win)  # the result as it was
+    win._enter()  # Next: the try is on record once
+    assert store.attempts(WO, day) == [1.0]
+
+
+# ---------------------------------------------------------------- marks in ink
+def test_right_and_wrong_are_marks_in_ink_and_colours_are_the_tones(app, store):
+    from chinese_daily import window as window_module
+
+    assert not hasattr(window_module, "GREEN") and not hasattr(window_module, "RED")
+    assert window_module.score_mark(1.0) == "✓" and window_module.score_mark(0.7) == "≈"
+    assert window_module.score_mark(0.2) == "✗" and window_module.score_mark(0.8, True) == "✓"
+    assert window_module.LessonWindow._meaning_mark(1.0) == "<b>✓</b>"
+    assert window_module.LessonWindow._mark_html("Score", 0.0, "") == "<b>✗&nbsp;0%</b>"
+    day = store.study_day()
+    store.learn(WO, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    pinyin, (meaning,) = win.inputs[0]
+    pinyin.setText("wo4")  # the fourth tone for the third
+    meaning.setText("I")
+    win._check()
+    raw = " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
+    shown = re.escape(rich("'><b>wò</b></span>&nbsp;<b>≈</b>"))
+    typed = next(m.group(0) for m in re.finditer(r"<span style='color:(#[0-9a-f]+)" + shown, raw))
+    assert TONE_COLOURS[4] in typed  # the syllable typed, in the colour of the tone typed, marked nearly right
+
+
+def test_the_tones_tab_fits_a_narrow_window(app, store):
+    """Until 5 December 2026 its tone contrasts and its grid of tone pairs ran off the page below about
+    1000 px wide."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    win = window(app, store)
+    win.showNormal()
+    win.resize(820, 860)
+    win.render_tones_page(back="home")
+    for _ in range(6):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.processEvents()
+    assert win.width() == 820 and win.scroll.horizontalScrollBar().maximum() == 0
+
+
+def test_a_page_of_reading_stays_narrow_in_a_wide_window(app, store):
+    """Until 5 December 2026 a course lesson, a sound's page and a tone change took the whole width
+    of a maximised window, about 200 characters to a line."""
+    from PySide6.QtWidgets import QFrame
+
+    from chinese_daily import course as crs
+    from chinese_daily.window import NARROW
+
+    win = window(app, store)
+    win.resize(1975, 1235)
+    for render in (lambda: win.render_unit(crs.tone_units()[0]), lambda: win.render_sound("initial", "zh"),
+                   lambda: win.render_tone_rule("neutral")):
+        render()
+        page = win.scroll.widget()
+        card = next(f for f in page.findChildren(QFrame) if f.parentWidget() is page)
+        assert card.maximumWidth() == NARROW
+
+
+def test_the_home_page_keeps_its_tests_under_its_tiles_in_a_tall_window(app, store):
+    """Until 5 December 2026 the tests and links stood at the foot of the card, 360 px under the
+    tiles in a maximised window."""
+    from PySide6.QtCore import QCoreApplication, QEvent, QPoint
+    from PySide6.QtWidgets import QFrame
+
+    store.learn(WO, store.study_day() - timedelta(days=3))
+    win = window(app, store)
+    win.resize(1975, 1235)
+    win.render_home()
+    for _ in range(6):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.processEvents()
+    page = win.scroll.widget()
+    tile = page.findChildren(QFrame, "tile")[0]
+    toggle = next(b for b in page.findChildren(QPushButton) if b.objectName() == "toggle")
+    gap = toggle.mapTo(page, QPoint(0, 0)).y() - tile.mapTo(page, QPoint(0, tile.height())).y()
+    assert 40 <= gap <= 80  # 40 and the spacing on either side of it
+
+
+def test_a_row_of_words_stands_on_one_baseline(app, store):
+    """Until 5 December 2026 a row's characters sat 8 to 15 px below its pinyin and meaning."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QGridLayout
+
+    from chinese_daily import theme as t
+
+    big, small = t.label("你们", 20, family=t.SERIF_CJK), t.label("nǐmen", 12)
+    t.on_baseline([big, small])
+    assert big.contentsMargins().top() == 0 and small.contentsMargins().top() > 5
+    win = window(app, store)
+    win.render_sound("initial", "zh")  # its words with zh: 这 zhè, 中 zhōng, ...
+    for _ in range(6):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.processEvents()
+    grid = next(g for g in win.scroll.widget().findChildren(QGridLayout) if g.rowCount() >= 3)
+    rows = {}
+    for i in range(grid.count()):
+        cell = grid.itemAt(i).widget()
+        if isinstance(cell, QLabel):
+            rows.setdefault(grid.getItemPosition(i)[0], []).append(cell)
+    assert len(rows) >= 3
+    for cells in rows.values():
+        lines = {round(c.y() + c.contentsMargins().top() + t.first_line(c)[0]) for c in cells}
+        assert max(lines) - min(lines) <= 1
+
+
+def test_a_rules_list_sets_its_bullets_apart_from_their_text():
+    """Until 5 December 2026 Qt's own list set each bullet against its text."""
+    from chinese_daily import tones
+
+    out = tones.rule_html("It's used for:\n- particles\n- the second syllable")
+    assert "<ul>" not in out and out.count("<td width=22 valign=top>•</td>") == 2
+    assert out.index("particles") < out.index("the second syllable")
+
+
+def test_the_guides_lines_are_closer_than_their_paragraphs(app):
+    """Until 5 December 2026 the guides' lines were 135% apart, close to double spacing, and their
+    paragraphs only 10 px further."""
+    from chinese_daily import theme as t
+
+    prose = t.Prose("<p>One.</p><p>Two.</p>", 12.5)
+    fmt = prose.document().firstBlock().blockFormat()
+    assert fmt.lineHeight() == 115 and fmt.bottomMargin() == 16
+
+
+def test_the_headers_title_is_on_the_line_of_the_text_across_from_it(app, store):
+    """Until 5 December 2026 the title stood 4 px above the count across from it."""
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+
+    win = window(app, store)
+    win.render_home()
+    for _ in range(6):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.processEvents()
+    for lab in (win.title, win.count):
+        assert lab.alignment() & Qt.AlignVCenter
+    assert abs(win.title.geometry().center().y() - win.count.geometry().center().y()) <= 1
+
+
+def test_a_flows_items_are_centred_on_their_line(app):
+    """Until 5 December 2026 each stood at the top of its line: a result card's chips stood 5 px above
+    the middle of the Listen button beside them."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QWidget
+
+    from chinese_daily import theme as t
+
+    holder = QWidget()
+    flow = t.Flow(8)
+    tall, short = QWidget(), QWidget()
+    tall.setFixedSize(80, 30)
+    short.setFixedSize(60, 20)
+    flow.addWidget(tall)
+    flow.addWidget(short)
+    holder.setLayout(flow)
+    flow.setGeometry(QRect(0, 0, 400, 30))
+    assert tall.geometry().top() == 0 and short.geometry().top() == 5
+    assert flow.heightForWidth(400) == 30 and flow.heightForWidth(100) == 30 + 8 + 20
+
+
+def test_pages_outside_a_round_leave_its_bar_empty(app, store, monkeypatch):
+    """Until 5 December 2026 they showed the round's bar, full and red after a round."""
+    from chinese_daily import course as crs
+
+    win = window(app, store)
+    monkeypatch.setattr(type(win.session), "progress", property(lambda self: 1.0))  # a round done
+    for render in (lambda: win.render_word_list(back="home"), lambda: win.render_sounds_list(),
+                   lambda: win.render_sound("initial", "zh"), lambda: win.render_tone_rule("neutral"),
+                   lambda: win.render_unit(crs.tone_units()[0]), lambda: win.render_tone_mistakes()):
+        render()
+        assert win.progress.value() == 0
+
+
+def test_the_fields_of_settings_end_at_one_edge(app, store):
+    """Until 5 December 2026 the five fields came in four widths, their right edges ragged."""
+    from PySide6.QtCore import QCoreApplication, QEvent, QPoint
+    from PySide6.QtWidgets import QComboBox, QLineEdit, QWidget
+
+    win = window(app, store)
+    win.render_settings()
+    for _ in range(6):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.processEvents()
+    page = win.scroll.widget()
+    fields = [w for w in page.findChildren(QWidget) if isinstance(w, (QComboBox, QLineEdit)) and w.objectName() == "field"]
+    assert len(fields) == 5
+    assert len({w.mapTo(page, QPoint(w.width(), 0)).x() for w in fields}) == 1
+
+
+def test_a_last_row_of_fewer_tiles_stands_centred(app, store):
+    """Until 5 December 2026 the done page's seven tiles left a hole at the end of the second row."""
+    win = window(app, store)
+    seven = win._tile_grid([(str(n), "tile") for n in range(7)])
+    places = [seven.getItemPosition(i) for i in range(seven.count())]
+    assert [p[:2] for p in places] == [(0, 0), (0, 2), (0, 4), (0, 6), (1, 1), (1, 3), (1, 5)]
+    assert all(p[3] == 2 for p in places)
+    six = win._tile_grid([(str(n), "tile") for n in range(6)])
+    assert [six.getItemPosition(i)[:2] for i in range(6)] == [(0, 0), (0, 2), (0, 4), (1, 0), (1, 2), (1, 4)]
+
+
+def test_the_done_page_with_seven_tiles_fits_a_window_of_820_by_860(app, store, monkeypatch):
+    """With a 40 px spacer under its tiles it scrolled by 3 px on 5 December 2026, and the scroll bar
+    took 10 px from the card and its tiles."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    win = window(app, store, Settings(new_per_day=2, sentences_per_day=0, drawing=False, speech=False))
+    win.showNormal()
+    win.resize(820, 860)
+    monkeypatch.setattr(store, "follow_ups", lambda day: [("a", store.now()), ("b", store.now())])
+    win.render_done()  # seven tiles: two words to read again
+    for _ in range(8):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QApplication.processEvents()
+    assert win.width() == 820 and win.scroll.verticalScrollBar().maximum() == 0
+
+
+def test_the_names_of_sounds_taken_for_another_take_the_room_they_need(app, store):
+    """Until 5 December 2026 their column was 190 px wide: about 200 px between j and how it differs."""
+    from chinese_daily import sounds as snd
+
+    names = {o.name for o, _ in snd.notes().taken_for("initial", "zh")}
+    win = window(app, store)
+    win.render_sound("initial", "zh")
+    cells = [lab for lab in win.scroll.widget().findChildren(QLabel) if re.sub(r"<[^>]+>", "", lab.text()) in names]
+    assert cells and all(lab.maximumWidth() < 60 for lab in cells)
+
+
+def test_the_explanations_of_the_content_have_curly_quotes():
+    """Until 5 December 2026 they had straight ones ("mother", 'there is'), beside the app's ‘…’."""
+    import tomllib
+
+    from chinese_daily.paths import CONTENT_DIR
+
+    def strings(x, path=()):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                yield from strings(v, path + (k,))
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                yield from strings(v, path + (i,))
+        elif isinstance(x, str):
+            yield path, x
+
+    explained = {"course.toml": lambda p: True,
+                 "similar.toml": lambda p: p[-1] == "shared" or (len(p) >= 3 and p[-3] == "words" and p[-1] == 2),
+                 "sounds.toml": lambda p: p[-1] in ("made", "differ"),
+                 "parts.toml": lambda p: p[-1] == "origin"}
+    for name, prose in explained.items():
+        data = tomllib.loads((CONTENT_DIR / name).read_text(encoding="utf-8"))
+        straight = [s for p, s in strings(data) if prose(p) and ("'" in s or '"' in s)]
+        assert not straight, f"{name}: {straight[:3]}"
+
+
+def test_the_small_things_of_the_review_of_5_december(app, store):
+    """Pinyin lines with Latin punctuation ("shénme ？" until then), the guides' Close buttons the
+    size of other main buttons, and Settings with Font under a heading of its own and Reminder times
+    under Start-up (both were under Rounds)."""
+    from chinese_daily.window import pinyin_html
+
+    assert re.sub(r"<[^>]+>", "", pinyin_html("nǐmen zuò shénme？")) == "nǐmen zuò shénme?"
+    assert re.sub(r"<[^>]+>", "", pinyin_html("bù， wǒ bù shì！")) == "bù, wǒ bù shì!"
+    win = window(app, store)
+    for dialog in (win.guide_dialog(), win.pinyin_help_dialog()):
+        [close] = [b for b in dialog.findChildren(QPushButton) if b.text() == "Close  ⏎"]
+        assert close.minimumWidth() >= 150 and close.minimumHeight() >= 42 and close.font().bold()
+    win.render_settings()
+    shown = texts(win)
+    assert shown.index("Sentences to read per day") < shown.index("Font") < shown.index("Voice")
+    assert shown.index("Reminder times") > shown.index("Microphone")

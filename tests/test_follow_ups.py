@@ -314,3 +314,16 @@ def test_the_window_opened_after_a_gap_starts_with_the_word_to_read_again(app, e
     win._next()
     assert win.page == "done" and "word to read again from" in page_text(win)
     win.close()
+
+
+def test_a_word_added_with_learn_more_is_shown_next(env):
+    store, clock = env
+    day = store.study_day()
+    for wid in (DE, LE, WO, SHI):
+        store.learn(wid, day - timedelta(days=3))  # due, and not yet tested today
+    store.complete_day(day)
+    s = Session(store, settings(0))
+    s.learn_more(1)
+    assert s.current().kind == "intro" and s.new_left == 1
+    assert {st.ref for st in s.queue[1:] if st.kind == "test"} == {DE, LE, WO, SHI}  # the due words after it
+

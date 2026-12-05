@@ -57,6 +57,7 @@ NEUTRAL = 5
 class Syllable:
     base: str  # toneless, lower case, "ü" spelt out, may end in erhua "r"
     tone: int | None  # 1-4, 5 = neutral, None = not given
+    known: bool = True  # False for a misspelt syllable typed (parse_typed): no syllable of Mandarin
 
     def marked(self) -> str:
         return mark(self.base, self.tone)
@@ -114,6 +115,49 @@ def segment(base: str) -> tuple[str, ...] | None:
     return best[n]
 
 
+# A misspelt syllable: up to six letters, one run of vowels among them ("gon", "tsui", "zwei")
+SHAPE = re.compile(r"(?=[a-zü]{1,6}$)[^aeiouü]{0,3}[aeiouü]{1,3}[^aeiouü]{0,3}")
+INITIALS = ("zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x",
+            "r", "z", "c", "s", "y", "w")
+
+
+def split_initial(plain: str) -> tuple[str, str]:
+    """A toneless syllable as (initial, final): "zhong" -> ("zh", "ong"), "an" -> ("", "an")."""
+    for initial in INITIALS:
+        if plain.startswith(initial) and len(plain) > len(initial):
+            return initial, plain[len(initial):]
+    return "", plain
+
+
+def _segment_misspelt(base: str, marked: list[bool], numbered: bool, alone: bool = False) -> list[tuple[str, bool]] | None:
+    """Letters that `segment` can't split, split into syllables some of which are misspelt, each
+    with whether it is a syllable of Mandarin. A misspelt one has up to six letters with one run of
+    vowels among them (SHAPE) and a tone of its own, a tone mark in it or, at the end of the letters, the
+    tone number after them, so that it can only be meant as a syllable ("gon1" for gong1); or,
+    `alone`, the letters are all there is between spaces (a syllable's own box, pinyin_boxes.py),
+    and they are taken as one syllable with or without a tone. The fewest misspelt syllables
+    first, then the fewest syllables; None if there is no such split."""
+    n = len(base)
+    best: list[tuple[int, int, tuple[tuple[str, bool], ...]] | None] = [None] * (n + 1)
+    best[0] = (0, 0, ())
+    for i in range(n):
+        if best[i] is None:
+            continue
+        for j in range(i + 1, min(n, i + 7) + 1):
+            s = base[i:j]
+            if s in SYLLABLES and not (i > 0 and s[0] in "aeo"):
+                misspelt = 0
+            elif SHAPE.fullmatch(s) and (any(marked[i:j]) or (j == n and numbered) or (alone and i == 0 and j == n)):
+                misspelt = 1
+            else:
+                continue
+            m, k, split = best[i]
+            cand = (m + misspelt, k + 1, split + ((s, not misspelt),))
+            if best[j] is None or cand[:2] < best[j][:2]:
+                best[j] = cand
+    return list(best[n][2]) if best[n] else None
+
+
 def _letters_and_tones(chunk: str) -> tuple[str, list[int]]:
     base_chars: list[str] = []
     tones: list[int] = []
@@ -157,8 +201,9 @@ def split_marked(pinyin: str) -> list[Syllable]:
 def parse_typed(text: str) -> list[Syllable] | None:
     """Parse what the learner typed: "ni3 hao3", "ni3hao3", "nǐhǎo", "nihao" or "nü3er2".
 
-    Returns None if it can't be read as pinyin. Tones the learner didn't give are None;
-    a typed 0 or 5 means neutral tone.
+    A misspelt syllable that has a tone of its own ("gon1zuo4") is read as a syllable all the same,
+    not `known` (_segment_misspelt), so that the rest is checked. Returns None if it can't be read
+    as pinyin. Tones the learner didn't give are None; a typed 0 or 5 means neutral tone.
     """
     text = _normalise(text).lower()
     if not text:
@@ -177,15 +222,17 @@ def parse_typed(text: str) -> list[Syllable] | None:
                 out[-1] = Syllable(prev.base + "r", prev.tone)
                 continue
             seg = segment(base)
-            if seg is None:
+            pieces = ([(s, True) for s in seg] if seg is not None
+                      else _segment_misspelt(base, [t > 0 for t in tones], bool(digit), alone=len(runs) == 1))
+            if pieces is None:
                 return None
             pos = 0
-            for k, s in enumerate(seg):
+            for k, (s, known) in enumerate(pieces):
                 t: int | None = max(tones[pos : pos + len(s)]) or None
-                if k == len(seg) - 1 and digit:
+                if k == len(pieces) - 1 and digit:
                     d = int(digit)
                     t = NEUTRAL if d in (0, 5) else d
-                out.append(Syllable(s, t))
+                out.append(Syllable(s, t, known))
                 pos += len(s)
     return out
 
@@ -229,9 +276,51 @@ def tone_accepted(expected: list[Syllable], i: int, typed_tone: int) -> bool:
     return False
 
 
+def _cost(e: Syllable, t: Syllable) -> float:
+    """What taking a typed syllable for an expected one costs an alignment: nothing for the same
+    sounds, half for the same initial or the same final, else as much as a syllable left out or
+    one too many."""
+    if t.plain == e.plain:
+        return 0.0
+    (ei, ef), (ti, tf) = split_initial(e.plain), split_initial(t.plain)
+    return 0.5 if ei == ti or ef == tf else 1.0
+
+
+def align(expected: list[Syllable], typed: list[Syllable]) -> list[tuple[int | None, int | None]]:
+    """The syllables typed set against the word's: (expected, typed) index pairs in order, None
+    for a syllable left out or one too many, by the alignment of least cost (_cost; a syllable
+    left out or too many costs 1), so that a right syllable keeps its place when another is left
+    out ("hao3" for zuìhǎo is its hǎo, with zuì left out)."""
+    n, m = len(expected), len(typed)
+    cost = [[0.0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i == 0 or j == 0:
+                cost[i][j] = float(i + j)
+                continue
+            cost[i][j] = min(cost[i - 1][j - 1] + _cost(expected[i - 1], typed[j - 1]),
+                             cost[i - 1][j] + 1, cost[i][j - 1] + 1)
+    pairs: list[tuple[int | None, int | None]] = []
+    i, j = n, m
+    while i or j:  # back from the end, a later syllable left out first where it costs the same,
+        # so that a syllable typed once of two alike is the first ("xie4" for xièxie is its xiè)
+        if i and cost[i][j] == cost[i - 1][j] + 1:
+            pairs.append((i - 1, None))
+            i -= 1
+        elif i and j and cost[i][j] == cost[i - 1][j - 1] + _cost(expected[i - 1], typed[j - 1]):
+            pairs.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        else:
+            pairs.append((None, j - 1))
+            j -= 1
+    return pairs[::-1]
+
+
 def check(expected_pinyin: str, typed_text: str, tones: bool = True) -> CheckResult:
-    """The pinyin typed checked against the word's, syllable by syllable. With `tones` False
-    (tones not tested), every tone counts as right, given or not."""
+    """The pinyin typed checked against the word's, syllable by syllable, each syllable typed set
+    against the word's by `align`. The result has one check for each of the word's syllables, in
+    its order, then one for each syllable too many. With `tones` False (tones not tested), every
+    tone counts as right, given or not."""
     try:
         expected = split_marked(expected_pinyin)
     except ValueError:
@@ -241,8 +330,10 @@ def check(expected_pinyin: str, typed_text: str, tones: bool = True) -> CheckRes
         return CheckResult(readable=False)
     tones_given = any(t.tone is not None for t in typed) or not tones
     result = CheckResult(readable=True, tones_given=tones_given)
+    pairs = align(expected, typed)
+    matched = {ei: ti for ei, ti in pairs if ei is not None}
     for i, e in enumerate(expected):
-        t = typed[i] if i < len(typed) else None
+        t = typed[matched[i]] if matched[i] is not None else None
         sound_ok = t is not None and t.plain == e.plain
         tone_ok: bool | None = None
         if t is not None and not tones:
@@ -251,10 +342,9 @@ def check(expected_pinyin: str, typed_text: str, tones: bool = True) -> CheckRes
             typed_tone = t.tone if t.tone is not None else NEUTRAL
             tone_ok = tone_accepted(expected, i, typed_tone)
         result.syllables.append(SyllableCheck(e, t, sound_ok, tone_ok))
-    if len(typed) > len(expected):
-        result.syllables.append(
-            SyllableCheck(Syllable("", None), None, sound_ok=False, tone_ok=False)
-        )
+    for ei, ti in pairs:
+        if ei is None:  # a syllable too many
+            result.syllables.append(SyllableCheck(Syllable("", None), typed[ti], sound_ok=False, tone_ok=False))
     return result
 
 

@@ -253,3 +253,13 @@ def resample(values: np.ndarray, n: int) -> np.ndarray:
     if not len(values):
         return np.zeros(n)
     return np.interp(np.linspace(0, len(values) - 1, n), np.arange(len(values)), values)
+
+
+def semitones(hz: np.ndarray, middle: float, n: int) -> list[float]:
+    """A voiced contour in semitones above `middle` (Hz), at `n` points evenly spread over it, to
+    one decimal place; [] for a contour of fewer than five values, too short to show a shape, or
+    with no middle to measure from."""
+    hz = np.asarray(hz, dtype=float)
+    if len(hz) < 5 or middle <= 0:
+        return []
+    return [round(float(v), 1) for v in resample(12 * np.log2(hz / middle), n)]

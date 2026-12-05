@@ -9,7 +9,7 @@ How the Hare icons in `data/hare-icons/implemented-hare-icons/` are made from th
 ## What the app does with them
 
 - Every `*.png` in `data/hare-icons/implemented-hare-icons/` is an icon: a square, opaque 512 px
-  picture of a Hare on the flag plate, named `hare-NN-name.png`. There are 28.
+  picture of a Hare on the flag plate, named `hare-NN-name.png`. There are 36.
 - The app scales one to the size it needs: the tray from 16 px, the window icon up to 256 px, and the
   seal on the home and done pages 150 px times the screen's scale. Each picture is clipped to a
   rounded tile with a margin of 4% and a corner radius of 20%, and the red "lesson waiting" dot is
@@ -32,10 +32,10 @@ How the Hare icons in `data/hare-icons/implemented-hare-icons/` are made from th
 
 | Where | What |
 |---|---|
-| `data/hare-icons/implemented-hare-icons/` | the 28 icons in use |
+| `data/hare-icons/implemented-hare-icons/` | the 36 icons in use |
 | `data/hare-icons/chinese-daily.png`, `data/hare-icons/launcher-hare.txt` | written by the app at each start |
 | `data/hare-icons/hare-candidates/` | the raw pictures, as found: image search results and downloads. Only ever read. Files from Baidu keep their names (`u=…`, or a hash) |
-| `data/hare-icons/hare-workspace/` | everything the icons are built from: `cutouts/`, `plate.py`, the plate pictures, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/` |
+| `data/hare-icons/hare-workspace/` | everything the icons are built from: `cutouts/`, `plate.py`, the plate pictures, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/`, and `retired/` (removed icons, old scripts and old cut-outs) |
 
 Below, `hare-workspace/` means `data/hare-icons/hare-workspace/`.
 
@@ -56,8 +56,8 @@ is saved as a PNG of the same size in `hare-workspace/cutouts/`. The work is don
 - **Grow the selection by 1 px** before clearing (except tracker), so that the pale fringe of the old
   background goes too.
 - **Exceptions.** `stand-c` came with a transparent background and needed nothing. The phone Hare
-  gets its Minimum *after* the cut (thickening first confused Select Subject). The brick and angry
-  Hares have their own steps, below.
+  gets its Minimum *after* the cut (thickening first confused Select Subject). The brick Hare has its
+  own steps below, and the angry picture is already transparent and is cleaned in step 2.
 
 The Minimum grows every dark line, not only the silhouette. Where the cut leaves part of the
 silhouette itself without a line, `silhouette.py` (step 2) draws one there, and the interior line art
@@ -78,7 +78,8 @@ They are kept in `hare-workspace/psd-build/` and `hare-workspace/brick-fur/`.
 | `darkengrey.py` | phone | deepens the grey outline to near-black; only neutral greys, so the pink shading stays |
 | `blackoutline.py` | sunglasses | the half-transparent fringe along the outline, grey-teal from the old sky, becomes black |
 | `silhouette.py` | wander | draws a line along the silhouette where the cut left none (the right foot's edge), and nowhere else; the width is in cut-out pixels, usually 2 |
-| `angry.py` | angry | enlarges 4x, drops the pale fringe, gives the outermost ring the line's colour, and carries the body below the picture with a closed, rounded outline |
+| `trim_fringe.py` | glance, bashful, wave, greet | trims the white matte just outside a transparent picture's line (`8.png`, `2.png`, `hare-standing-cap.png`, `16.png`); there is no Select Subject and no added body |
+| `angry_clean.py` | angry, wish | the picture is already transparent: its cream sticker border and warm shading become white, and the white fringe is trimmed back to the line. It is mirrored for angry so the cropped ear meets the tile's edge; run it with `--no-flip` for wish. No Select Subject, no added body |
 | `furmask.py`, `recolour_fur.py` | brick | the cream fur becomes white and the peach shading light grey, inside a mask of the fur only. Run on `cutouts/brick.before-colour.png` (the cut-out as Photoshop made it) to remake `cutouts/brick.png` |
 
 ### 3. Choose the crop
@@ -126,7 +127,7 @@ folder given as an argument. A fresh run reproduces the installed icons byte for
 Flattened, they differ from the installed icons only by thin lines along edges (Photoshop's
 resampling against Lanczos).
 
-## The 28 icons
+## The 36 icons
 
 Sources are in `data/hare-icons/hare-candidates/`; Baidu files are given by the first number in their
 name. "Cut" is step 1 above, with Minimum 1 px; the three newest show the whole figure rather than
@@ -143,7 +144,7 @@ head and shoulders.
 | 07 smug | `15191201.jpg` | cut |
 | 08 shout | `u=523176092,…` | cut; the right part of a landscape picture |
 | 09 annoyed | `u=4239727056,…` | cut |
-| 10 glance | `u=390284281,…` | cut; small source (281 px wide) |
+| 10 glance | `8.png` | more of the body (head and chest); `trim_fringe.py` trims its white matte; crop `-40:40:200`; small source (114 px of art) |
 | 11 brick | `3a6959ae…` | Select Subject; a black band 12 px wide just outside it, on a layer below (the sticker outline); fur whitened (`brick-fur/`). `cutouts/brick-rabbit.png` and `brick-band.png` are the two layers, `brick.png` is them merged |
 | 12 giggle | `630d9efb…` | cut; the crop stays above the speech bubble |
 | 13 phone | `u=409885501,…` | Select Subject, then Minimum 1 px; `pockets.py`, `darkengrey.py` |
@@ -152,15 +153,27 @@ head and shoulders.
 | 16 sulk | `15155041.jpg` | cut |
 | 17 rifle | `a83b86c2…` | cut |
 | 18 sunglasses | `05201321825018.jpg` | cut; `blackoutline.py`. Small source (200 px) |
-| 19 angry | `u=600697239,…gif` | Select Subject plus a polygon of the body added to the selection (its body runs off the picture, and the selection lost it); `angry.py`, so its cut-out is 912 x 976 and its box 976 |
+| 19 angry | `hare-angry.gif` | already transparent; `angry_clean.py` (mirrors it so the cropped ear meets the tile's right edge); the crop lets the tile cut the body, box `-22:-22:250` |
 | 20 stand-c | `FullbodySheetHARE.webp` | already transparent; the crop starts outside the picture |
-| 21 whistle | `u=839982237,…` | cut; the crop leaves out a watermark |
 | 22 tears, 23 headphones | `new.jpg` | one cut of both; split at x = 283 into `tears.png` and `headphones.png` |
 | 24 astonished | `63f7-hwzkfpv4767181.jpg` | cut, the box it leans on included; the box runs off the bottom of the tile |
 | 25 tracker | `tracker_hare.jpg` | cut without Minimum or grow; small source (288 px wide) |
 | 26 wander | `newset/1.jpg` | cut; `silhouette.py` gives the missing foot outline; the whole figure, crop `-30:147:517` |
 | 27 smirk | `newset/10.jpg` | cut; the whole figure, crop `-46:145:531` |
 | 28 sentry | `newset/11.jpg` | cut; the whole figure, crop `-149:329:1234` |
+| 29 bashful | `2.png` | already transparent; `trim_fringe.py`; box `8:-12:280` |
+| 30 window | `5.jpg` | masked manually in its PSD (the room is dim); whole figure, exported at 512 |
+| 31 cheeky | `3.jpg` | cut; box `0:11:430` |
+| 32 note | `4.jpg` | cut; small source (180 px); box `-44:-10:270` |
+| 33 sit | `27.jpg` | cut; the whole figure; box `-28:229:600` |
+| 34 paw | `23.jpg` | cut; box `-42:177:600` |
+| 36 wish | `21.png` | hand-corrected PSD (`Lines` + `Wish`); exported at 512 |
+| 37 wave | `hare-standing-cap.png` | already transparent; `trim_fringe.py`; whole figure, box `-290:-22:1300` |
+| 38 greet | `16.png` | already transparent; `trim_fringe.py`; whole figure, box `-35:-23:560` |
+
+21 whistle is not in the set: it did not match the design of the others. Its icon and PSD are kept in
+`hare-workspace/retired/`, its cut-out in `cutouts/`, and its crop box was `75:395:380`, so it can be
+restored.
 
 ## Photoshop by script
 
@@ -225,18 +238,26 @@ What does not work, however it is called:
 - **In Photoshop:** edit `hare-workspace/psd/<name>.psd`, hide the guide, and save as a 512 px PNG
   over `data/hare-icons/implemented-hare-icons/hare-NN-name.png`. The compose script will overwrite
   that, so change the cut-out or the crop box too if the change should survive a rebuild.
+- **Hand-corrected PSDs:** `01-stand`, `11-brick`, `19-angry`, `30-window`, `31-cheeky`, `32-note` and `36-wish` currently
+  come from hand edits exported at 512 px (the guide was hidden). `compose.sh` still reproduces the
+  pre-correction versions, so it will not match those five until the edits are folded back into the
+  cut-outs.
 - **The cut-out or the crop:** put the new cut-out in `cutouts/` or change the line in `compose.sh`,
   run `./compose.sh`, rebuild the PSD, and check that only that icon changed.
 
 ## Rebuilding everything
 
-- Cut-outs: `hare-workspace/psd-build/run-cutouts.sh` runs `cutout.jsx` over the 20 lines of
+- Cut-outs: `hare-workspace/psd-build/run-cutouts.sh` runs `cutout.jsx` over the 24 lines of
   `cut-job.tsv` and writes PNGs to `/tmp/hare-psd/out/` (copy the ones you want into
   `hare-workspace/cutouts/`). From there, split `new.png` at x = 283 into `tears.png` and
   `headphones.png`, and run `blackoutline.py`
-  on `sunglasses.png`. The other four are not in `cut-job.tsv`: `stand-c` is already transparent,
+  on `sunglasses.png`. The others are not in `cut-job.tsv`: `stand-c` is already transparent,
   `brick` uses `brick-split.jsx` and `brick-fur/`, `phone` takes Minimum after the cut plus
-  `pockets.py` and `darkengrey.py`, and `angry` adds the body polygon before `angry.py`.
+  `pockets.py` and `darkengrey.py`, `angry` is already transparent (run `angry_clean.py` on
+  `hare-angry.gif`), `glance` comes from `8.png` with `trim_fringe.py`, `bashful` is already
+  transparent (`2.png`, `trim_fringe.py`), `wave` comes from the fixed transparent
+  `hare-standing-cap.png` (`trim_fringe.py`), `greet` comes from the fixed transparent `16.png`
+  (`trim_fringe.py`), and `wish` is already transparent (`21.png`, `angry_clean.py --no-flip`).
 - Icons: `hare-workspace/compose.sh`, which puts the cut-outs on the plate.
 - Plate: `python3 -I plate.py <new2.jpg> <plate-580.png>` writes the plate and its two layers
   (`-facets`, `-stars`). Facets and stars scaled to 512 are kept in `psd-build/layers/`.
@@ -255,9 +276,11 @@ What does not work, however it is called:
 ## Known limits
 
 - The facets of the plate are imitations of the artwork's; the stars are real.
-- Four sources are small: 18 sunglasses (200 px), 19 angry (228 px), 10 glance (281 px wide) and 25
-  tracker (288 px wide). They are soft at large sizes, such as the 150 px seal on a HiDPI screen.
-- Icons 26–28 show the whole figure, so the Hare is smaller than in the head-and-shoulders icons: at
+- Several sources are small: 18 sunglasses (200 px), 19 angry (228 px), 10 glance (`8.png`, 240 px
+  but only 114 px of art), 25 tracker (288 px wide), 29 bashful (183 px of art), 30 window
+  (168 px of art), 32 note (158 px of art) and 36 wish (167 px of art). They are soft at large
+  sizes, such as the 150 px seal on a HiDPI screen.
+- Icons 26–28, 30 and 33–34, 37–38 show the whole figure, so the Hare is smaller than in the head-and-shoulders icons: at
   22 px it is a small white figure with a cap, and its face is less clear.
 - A few Hares carry their picture's own shadows (a dark patch under the feet).
 - `hare-workspace/cutouts/before-fixes/` holds the cut-outs as they were before the last fixes to

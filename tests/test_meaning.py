@@ -82,6 +82,59 @@ def test_plain_meanings_drop_grammar_jargon():
     assert m.plain(["plural marker for pronouns, and nouns referring to individuals"]) == []
 
 
+JIU = ["old", "opposite: new 新", "former", "worn (with age)"]  # 旧
+
+
+def test_a_note_naming_the_opposite_is_neither_shown_nor_taken():
+    assert m.plain(JIU) == ["old", "former", "worn (with age)"]
+    assert m.grade(JIU, "old") == 1 and m.grade(JIU, "new") == 0
+
+
+WAN, YI, MAO, JIN = ["ten thousand", "a great number"], ["100 million"], ["hair", "ten cents"], \
+    ["weight equal to 500 g", "catty"]  # 万, 亿, 毛 (with the answer content/plain_meanings.toml adds), 斤
+
+
+def test_a_number_is_the_numbers_typed_and_never_half_of_a_meaning():
+    for wrong in ("ten", "thousand", "10", "1000"):
+        assert m.grade(WAN, wrong) == 0, wrong  # until 2026-12-05 "ten" and "thousand" were right
+    for right in ("ten thousand", "10 thousand", "10000", "10,000"):
+        assert m.grade(WAN, right) == 1, right
+    assert m.grade(YI, "million") == 0 and m.grade(YI, "100") == 0
+    assert m.grade(YI, "hundred million") == 1 and m.grade(YI, "a hundred million") == 1
+    assert m.grade(MAO, "ten") == 0 and m.grade(MAO, "cents") == m.NEARLY
+    assert m.grade(MAO, "ten cents") == 1 and m.grade(MAO, "10 cents") == 1
+    assert m.grade(JIN, "500 g") == 1 and m.grade(JIN, "500 grams") == m.NEARLY and m.grade(JIN, "500") == 0
+    assert m.grade(["two", "both"], "2") == 1 and m.grade(["as one wishes"], "wishes") == 1  # "one" is a word
+
+
+KUAI = ["lump; chunk; piece", "classifier for pieces of cloth, cake, soap etc",
+        "(coll.) classifier for money and currency units"]  # 块
+LIANG = ["classifier for vehicles"]  # 辆
+BEI = ["cup", "trophy cup", "classifier for certain containers of liquids: glass, cup"]  # 杯
+BA = ["to hold; to grasp", "classifier: handful, bundle, bunch"]  # 把
+MEI = ["classifier for small objects: coins, badges, rings"]  # 枚
+KOU = ["mouth", "classifier for things with mouths (people, domestic animals, cannons, wells etc)"]  # 口
+
+
+def test_what_a_measure_word_counts_is_a_meaning_only_with_the_measure_word_named():
+    for right in ("for counting cake", "measure word for cake", "classifier for cake", "for cake", "MW for cake", "piece"):
+        assert m.grade(KUAI, right) == 1, right
+    for nearly in ("cake", "soap", "money"):  # until 2026-12-05 "cake" and "soap" were right
+        assert m.grade(KUAI, nearly) == m.NEARLY, nearly
+    assert m.grade(LIANG, "measure word for vehicles") == 1 and m.grade(LIANG, "polite measure word for vehicles") == 1
+    assert m.grade(LIANG, "vehicles") == m.NEARLY and m.grade(LIANG, "measure words") == 0
+    assert m.grade(["book"], "measure word for books") < 1  # 书 is no measure word
+    assert m.grade(BEI, "glass") == 1 and m.grade(BA, "handful") == 1  # English words for it, after a colon
+    assert m.grade(MEI, "coins") == m.NEARLY and m.grade(MEI, "for coins") == 1  # plurals: things counted
+
+
+def test_a_measure_words_gloss_is_shown_as_what_it_counts():
+    assert m.plain(KUAI) == ["lump; chunk; piece", "for counting pieces of cloth, cake, soap etc",
+                             "for counting money and currency units"]  # until 2026-12-05: "cake, soap etc"
+    assert m.plain(KOU)[1] == "for counting things with mouths (people, domestic animals, cannons, wells etc)"
+    assert m.plain(BEI)[-1] == "glass, cup" and m.plain(BA)[-1] == "handful, bundle, bunch"
+
+
 HAIYOU = ["there still remain(s); there is (or are) still", "in addition"]
 YOUDE = ["(there are) some (who are...)", "some (exist)"]
 
@@ -162,3 +215,36 @@ def test_more_uses_are_asked_for_as_a_word_is_learned(tmp_path):
     wo = store.word("L1-0380")  # 我 has one use
     store.learn(wo.id, store.study_day(), days=10)
     assert store.uses_required(wo) == 1
+
+
+def test_an_affix_or_a_short_word_before_a_note_is_a_meaning():
+    """Both were dropped until 2026-12-04, though the meanings list showed them."""
+    ok(["at; in; on", "-ing, right now"], "-ing", "ing", "right now")  # 在
+    ok(["most; -est"], "-est")  # 最
+    ok(["home; family", "my (sister, uncle etc)"], "my")  # 家
+    ok(["I or me", "we (including both the speaker and the person spoken to)"], "we")  # 咱
+    ok(["as (in the capacity of)"], "as")  # 为 wéi
+    ok(["(completed action marker)"], "completed action")  # the meaning in the brackets still counts
+
+
+def test_a_sentences_english_is_marked_by_its_content_words():
+    from chinese_daily.meaning import sentence_grade, sentence_share
+
+    ref = "I fell in love with her."
+    assert sentence_grade(ref, "I fell in love with her") == 1.0
+    assert sentence_grade(ref, "i love her") == 1.0  # three of its four content words
+    assert sentence_grade(ref, "I like her") == 0.5  # two of four: nearly right
+    assert sentence_grade(ref, "the weather is good") == 0.0 and sentence_grade(ref, "") == 0.0
+    assert sentence_share("He's eating apples.", "he is eating an apple") == 1.0  # forms, and 's written out
+    assert sentence_grade("I have no time.", "I don't have time") == 1.0  # no and not are one answer
+    assert sentence_grade("I have time.", "I don't have time") == 0.5  # but a no that isn't there is not right
+    assert sentence_grade("I have three books.", "I have 3 books") == 1.0
+
+
+def test_a_word_is_shown_by_a_sentences_english_that_has_one_of_its_meanings():
+    from chinese_daily.meaning import shows
+
+    assert shows(["time"], "I have no time") and not shows(["time"], "I am busy")
+    assert shows(["to walk; to leave"], "he left yesterday") is False  # left is no form the checker knows
+    assert shows(["to walk; to leave"], "he is leaving") and shows(["family member"], "my family members came")
+    assert not shows(["family member"], "my family came")  # every content word of a sense
