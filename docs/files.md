@@ -27,17 +27,18 @@ files have a page of their own: [Icons](icons.md).
 | `data/audio/hearing/` | the words of the questions on hearing tones, and the syllables said alone of the course, in several voices, with `index.json` listing them, each voice's speaker and licence, how likely the judge found each tone in each clip, and each clip's pitch as measured; made by `tools/make_hearing_clips.py` |
 | `$AI_MODELS_DIR/paddleocr/` | the model that reads a character drawn whole (PP-OCRv5, as ONNX) and its list of characters, made by `tools/make_reader.py` from the PaddleX download in `$AI_MODELS_DIR/paddlex/`; without it, characters drawn whole are judged by their strokes alone |
 | `data/glyphs.sqlite` | characters split into the hanzi font's strokes; deleting it only means splitting them again |
-| `data/hare-icons/` | everything icon-related: `implemented-hare-icons/` (the 36 icons in use), `chinese-daily.png` and `launcher-hare.txt` (written by the app at each start), `hare-candidates/` (the raw pictures, only ever read) and `hare-workspace/` (the cut-outs, plate, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/` and `retired/`). How they are made is in [Icons](icons.md) |
+| `data/hare-icons/` | everything icon-related, in a private git repository of its own since 6 December 2026: `implemented-hare-icons/` (the 36 icons in use), `chinese-daily.png` and `launcher-hare.txt` (written by the app at each start), `hare-candidates/` (the raw pictures, only ever read) and `hare-workspace/` (the cut-outs, plate, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/` and `retired/`). How they are made, and how to get them, is in [Icons](icons.md) |
 | `data/sources/` | downloaded word lists, dictionary and sentences; `lingua-libre/` holds the 420 recordings of native speakers the tone classifier was trained on, with their authors and licences in `index.json` |
 | `licences/` | the licences of the two HSK word lists (MIT), which `data/content.sqlite` holds ([Sources and licences](licences.md)) |
 | `venv/` | Python 3.12 environment (`uv sync`) |
 
-The git repository keeps three things from `data/`: the icon build scripts, and since 5 December 2026
-the hearing clips in `data/audio/hearing/`, which can be made again only with Qwen3-TTS, and
-`data/content.sqlite`, without which a clone does not start and which it cannot build, having no
-sources. Commit `content.sqlite` again after rebuilding it: each version adds about 10 MB to the
-repository. The rest of `data/` is yours, downloaded, or built from what is downloaded, and
-`.gitignore` leaves it out.
+The project's git repository, public since 6 December 2026, keeps two things from `data/`, both
+since 5 December 2026: the hearing clips in `data/audio/hearing/`, which can be made again only with
+Qwen3-TTS, and `data/content.sqlite`, without which a clone does not start and which it cannot
+build, having no sources. Commit `content.sqlite` again after rebuilding it: each version adds about
+10 MB to the repository. Until 6 December 2026 it kept the icon build scripts too, which are now in
+the icons' own repository. The rest of `data/` is yours, downloaded, or built from what is
+downloaded, and `.gitignore` leaves it out.
 
 ## Installed outside the project
 

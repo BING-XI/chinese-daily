@@ -19,8 +19,9 @@ UV_PROJECT_ENVIRONMENT=venv uv sync --all-extras
 venv/bin/chinese-daily
 ```
 
-Python 3.12 is required. The speech models load from the shared Hugging Face cache. The other
-commands are in [Building, testing and tools](docs/development.md).
+Python 3.12 is required. The speech models load from the shared Hugging Face cache. The Hare
+pictures are not in this repository, so a clone shows a 学 tile in their place. The other commands
+are in [Building, testing and tools](docs/development.md).
 
 ## Documentation
 

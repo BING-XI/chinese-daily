@@ -37,6 +37,16 @@ How the Hare icons in `data/hare-icons/implemented-hare-icons/` are made from th
 | `data/hare-icons/hare-candidates/` | the raw pictures, as found: image search results and downloads. Only ever read. Files from Baidu keep their names (`u=…`, or a hash) |
 | `data/hare-icons/hare-workspace/` | everything the icons are built from: `cutouts/`, `plate.py`, the plate pictures, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/`, and `retired/` (removed icons, old scripts and old cut-outs) |
 
+`data/hare-icons/` is a git repository of its own, kept private on GitHub as
+`BING-XI/chinese-daily-hare-icons` since 6 December 2026, and the project's repository, which is
+public, leaves the folder out. It holds everything in the table but the two files the app writes,
+and changes to the icons are committed there, not in the project. A clone of the project shows the
+学 tile until that repository is cloned into the folder:
+
+```bash
+git clone https://github.com/BING-XI/chinese-daily-hare-icons.git data/hare-icons
+```
+
 Below, `hare-workspace/` means `data/hare-icons/hare-workspace/`.
 
 ## The process

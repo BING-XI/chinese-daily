@@ -17,4 +17,4 @@ detail, by topic. Begin with the question that brought you here.
 | check a source or licence | [Sources and licences](licences.md) |
 
 The icons' page is here with the rest of the documentation; the pictures and the build scripts stay
-in `data/hare-icons/`.
+in `data/hare-icons/`, which is a private repository of its own.
