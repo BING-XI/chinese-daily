@@ -406,6 +406,32 @@ def teaching_order(words: list[dict]) -> None:
         place(w)
 
 
+def fold_listed_twice(words: list[dict]) -> int:
+    """Make each entry of content/listed_twice.toml's `twice` no word of its own: an entry the HSK
+    list gives again for an earlier one, with the same characters and pinyin and a meaning the
+    earlier one's page already shows (好 the adverb, so; very, beside 好 good). It gets the source
+    "twice", so that it never comes as a new word, and its part of speech joins the earlier entry's
+    where that has one (好: adjective, adverb). Words written alike (same_hanzi) are then counted
+    among the course's own words alone, since the page of each shows its part of speech to tell
+    them apart. Their request of 2026-12-06. Returns the number of entries folded."""
+    data = tomllib.loads((CONTENT_DIR / "listed_twice.toml").read_text(encoding="utf-8"))
+    by_id = {w["id"]: w for w in words}
+    for entry in data.get("twice", []):
+        w, into = by_id[entry["id"]], by_id[entry["into"]]
+        if w["hanzi"] != into["hanzi"] or py.to_numbered(w["pinyin"]) != py.to_numbered(into["pinyin"]):
+            raise ValueError(f"{w['id']} {w['hanzi']} {w['pinyin']} is not {into['id']} {into['hanzi']} listed again")
+        w["source"] = "twice"
+        if into["pos"] and w["pos"]:
+            parts = into["pos"].split("/")
+            into["pos"] = "/".join(parts + [p for p in w["pos"].split("/") if p not in parts])
+    count: dict[str, int] = defaultdict(int)
+    for w in words:
+        count[w["hanzi"]] += w["source"] == "hsk"
+    for w in words:
+        w["same_hanzi"] = int(count[w["hanzi"]] + (w["source"] != "hsk") > 1)
+    return len(data.get("twice", []))
+
+
 # ---------------------------------------------------------------- characters
 def load_chars() -> list[dict]:
     levels: dict[str, int] = {}
@@ -871,6 +897,7 @@ def main() -> None:
     for w in hsk:
         w["source"] = "hsk"
     log.info("HSK 3.0: %d words", len(hsk))
+    log.info("Entries listed again for an earlier one, folded into it: %d", fold_listed_twice(hsk))
 
     chars = load_chars()
     for c in chars:

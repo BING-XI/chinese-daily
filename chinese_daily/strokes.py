@@ -27,13 +27,18 @@ piece is right as a stroke by itself, the printed strokes meet where the pen wen
 character together. 人's two strokes meet and 八's do not; 王's upright meets the middle of its bar, which
 is no corner.
 
-The other way round stays wrong. A stroke that fails, and is part of a turning stroke not yet written, up
-to or from one of its corners (the horizontal of 又's ㇇, written in one go), gets the verdict TURNS (the
-pen was lifted at the corner) if it has that part's shape, angle and length, lies within CORNER_PLACE
-times PLACE of it, and no other stroke not yet written that it looks like lies nearer. From 03:08 to
-04:08 on 2026-12-06 such a stroke was kept on the pad instead, neither right nor wrong, until a
-later stroke made the whole stroke with it; they had not asked for that, and a wrong stroke that only
-looked like such a part stayed on the pad in ink (two in 道 that night).
+A turning stroke may be written in parts as well, the pen lifted at its corners (their request,
+2026-12-06: 又's ㇇ in 对 as a horizontal and then the rest). Each run of segments of a turning stroke,
+short of the whole (segments: the stroke cut at its corners), is something a stroke may be taken as, just
+as a printed stroke is: by shape and place, in the fit, and open to being taken otherwise as later
+strokes come (又's horizontal, written first, may look like 寸's until that is written). Each part counts
+by itself, at once: nothing waits for the rest, and the stroke is written when every segment of it is.
+A part and its whole stroke, or two parts that share a segment, cannot both be written. Until then a
+part alone got "This stroke turns a corner, so the pen must stay down as you round it". (From 03:08 to
+04:08 on 2026-12-06 a part was kept on the pad, neither right nor wrong, until a later stroke made the
+whole stroke with it, and within 2.5 times PLACE; a wrong stroke that only looked like such a part
+stayed on the pad in ink, two in 道 that night, and it was taken out.) Strokes written in one (above)
+are whole strokes only, not parts.
 
 A stroke that fails is checked again with the limits of place, angle and length widened by NEARLY and of
 shape to SHAPE_NEARLY, and against each printed stroke that ends in a hook (亅, 乚, 戈) also without its
@@ -77,9 +82,9 @@ SHAPE_NEARLY = 0.585  # the shape distance a nearly right stroke may have (0.62 
 HOOK = 0.3  # a hook is at most this share of its stroke
 HOOK_TURN = 60  # degrees by which a stroke turns into its hook
 CORNER = 60  # degrees by which a turning stroke (𠃍, ㇇, く) turns at a corner
-CORNER_PLACE = 2.5  # times PLACE that a stroke stopped at a corner may lie from that part of it
 CORNER_LEG = 80  # the shortest part of a stroke on either side of a corner (a kink in a dot is none)
-TURNS = "This stroke turns a corner, so the pen must stay down as you round it"
+PART_LENGTH = (0.6, 1.6)  # drawn ÷ printed length of a part of a turning stroke written by itself
+PART_PLACE = 80  # how far such a part may lie from where it belongs (less than PLACE, and with no SETTLE)
 JOIN = 100  # how far the end of one printed stroke may lie from another for the two to meet there (_meet)
 REACH = (0.3, 180)  # how far from its end a printed stroke may be met by another: this share of its length, and no further than this
 MOST_CORNERS = 3  # the corners, the sharpest, at which a stroke as drawn may be cut into strokes written in one
@@ -127,10 +132,11 @@ IDENTITY: Frame = (1.0, 1.0, 0.0, 0.0)
 @dataclass
 class Verdict:
     ok: bool
-    stroke: int | None = None  # the printed stroke it was taken to be (the last of them, of several written in one)
-    reason: str = ""  # why it failed: Wrong shape, Wrong place, Wrong angle, Too short, Too long, Already written, TURNS
+    stroke: int | None = None  # the printed stroke it was taken to be, or to be part of (the last of them, of several written in one)
+    reason: str = ""  # why it failed: Wrong shape, Wrong place, Wrong angle, Too short, Too long, Already written
     nearly: str = ""  # for a stroke taken as nearly right, what was out: Wrong place, Wrong shape …
     tap: bool = False  # too short to count at all
+    part: bool = False  # taken as part of a turning stroke, the rest of which is still to write
 
 
 # ---------------------------------------------------------------- geometry
@@ -307,6 +313,14 @@ def legs(median: list[Point]) -> list[list[Point]]:
     return [pts[: i + 1] for i in corners] + [pts[i:] for i in corners]
 
 
+def segments(median: list[Point]) -> list[list[Point]]:
+    """A printed turning stroke cut at each of its corners (as in _turns: without the hook at its
+    end, if it has one); nothing for a stroke that turns no corner."""
+    pts, corners = _turns(median)
+    cuts = [0, *corners, len(pts) - 1]
+    return [pts[a: b + 1] for a, b in zip(cuts, cuts[1:])] if corners else []
+
+
 def drawn_corners(points: list[Point]) -> list[float]:
     """Where a stroke as drawn turns a corner, as shares of its length: a turn of more than CORNER
     degrees, measured over a fifteenth of the stroke either way, and the sharpest within that
@@ -400,23 +414,37 @@ class Writing:
 
     char: Character
     strokes: list[_Stroke] = field(default_factory=list)  # accepted, in the order written
-    labels: list[int] = field(default_factory=list)  # the printed stroke each one is taken to be
+    # what each one is taken to be: a printed stroke, or (a number from the count of printed strokes
+    # on) a part of a turning one (_parts)
+    labels: list[int] = field(default_factory=list)
     frame: Frame = IDENTITY  # where the printed character sits in your writing
     given: frozenset[int] = frozenset()  # printed strokes drawn for you, which count as written
     near: list[bool] = field(default_factory=list)  # whether each stroke was taken as only nearly right
     placed: list[bool] = field(default_factory=list)  # whether each was taken for lying where the box has it (_in_place)
 
     def __post_init__(self):
-        self._printed = np.array([_resample(m, POINTS) for m in self.char.medians], dtype=float)
-        self._box = self._printed.reshape(-1, 2)  # the character as if it filled the box
-        self._lengths = [_length(m) for m in self.char.medians]
+        # what a stroke may be taken as: each printed stroke, then each run of segments of a turning
+        # stroke, short of the whole (its printed stroke, first and last segment, and share of the stroke)
+        self._medians: list[list[Point]] = list(self.char.medians)
+        self._parts: dict[int, tuple[int, int, int, float]] = {}
+        self._segments: dict[int, int] = {}
+        for k, m in enumerate(self.char.medians):
+            found = segments(m)
+            if found:
+                self._segments[k] = len(found)
+            for i in range(len(found)):
+                for j in range(i, len(found)):
+                    if j - i + 1 < len(found):
+                        self._parts[len(self._medians)] = (k, i, j, (j - i + 1) / len(found))
+                        self._medians.append(found[i] + [q for seg in found[i + 1: j + 1] for q in seg[1:]])
+        self._printed = np.array([_resample(m, POINTS) for m in self._medians], dtype=float)
+        self._box = self._printed[: len(self.char.medians)].reshape(-1, 2)  # the character as if it filled the box
+        self._lengths = [_length(m) for m in self._medians]
         self._hookless = {k: h for k, m in enumerate(self.char.medians) if (h := without_hook(m))}
         self._hookless_printed = {k: (np.array(_resample(h, POINTS), dtype=float), _length(h))
                                   for k, h in self._hookless.items()}
         corners = np.array([p for m in self.char.medians for p in m], dtype=float)
         self._extent = (corners.min(0), corners.max(0))
-        self._legs = {k: [np.array(_resample(leg, POINTS), dtype=float) for leg in found]
-                      for k, m in enumerate(self.char.medians) if (found := legs(m))}
         self._seen: dict = {}  # the strokes and pieces compared during one add(), and their shape distances
         for k in sorted(self.given):  # written exactly as printed, and never taken as another stroke
             self.strokes.append(_Stroke(self._printed[k], {k: (self._printed[k], self._lengths[k], 0.0)}))
@@ -426,11 +454,58 @@ class Writing:
 
     @property
     def done(self) -> set[int]:
-        return set(self.labels)
+        """The printed strokes written: whole, or in parts that make up every segment."""
+        return self._whole(self.labels)
+
+    def _whole(self, labels: list[int]) -> set[int]:
+        covered: dict[int, int] = {}
+        for label in labels:
+            if label in self._parts:
+                k, i, j, _share = self._parts[label]
+                covered[k] = covered.get(k, 0) + j - i + 1
+        return ({k for k in labels if k not in self._parts}
+                | {k for k, n in covered.items() if n == self._segments[k]})
+
+    def _free(self, label: int, labels: list[int]) -> bool:
+        """Whether a stroke may still be taken as this, with these taken: not taken itself, and no
+        part of a stroke taken whole, the whole of a stroke taken in part, or a part sharing a
+        segment with one taken."""
+        if label in labels:
+            return False
+        if label not in self._parts:
+            return not any(other in self._parts and self._parts[other][0] == label for other in labels)
+        k, i, j, _share = self._parts[label]
+        return k not in labels and not any(
+            other in self._parts and self._parts[other][0] == k and self._parts[other][1] <= j and i <= self._parts[other][2]
+            for other in labels)
+
+    def _open(self, labels, avoid: frozenset[int] | set[int] = frozenset()) -> set[int]:
+        """Those of `labels` a new stroke may be taken as."""
+        return {k for k in labels if k not in avoid and self._free(k, self.labels)}
+
+    def owners(self) -> list[int]:
+        """The printed stroke each stroke written is, or is part of, in the order written."""
+        return [self._parts[k][0] if k in self._parts else k for k in self.labels]
+
+    def shares(self) -> list[float]:
+        """How much of its printed stroke each stroke written is: 1, or a part's share of the segments."""
+        return [self._parts[k][3] if k in self._parts else 1.0 for k in self.labels]
+
+    def part_lines(self) -> list[tuple[int, list[Point], list[list[Point]]]]:
+        """The parts written of turning strokes not yet whole: the printed stroke, the printed line
+        of the part, and the lines of the rest of the stroke (before the part, and after it)."""
+        done, out = self.done, []
+        for label in self.labels:
+            if label in self._parts and self._parts[label][0] not in done:
+                k, i, j, _share = self._parts[label]
+                found = segments(self.char.medians[k])
+                rest = [[q for n, seg in enumerate(side) for q in seg[bool(n):]] for side in (found[:i], found[j + 1:])]
+                out.append((k, self._medians[label], [line for line in rest if line]))
+        return out
 
     @property
     def complete(self) -> bool:
-        return len(self.labels) == len(self.char.medians)
+        return len(self.done) == len(self.char.medians)
 
     @property
     def nearly_right(self) -> int:
@@ -485,7 +560,7 @@ class Writing:
         a stroke written there is right even when the strokes before it have made the fit of your
         writing go wrong (着 begun with its third horizontal, taken for one inside 目). Tried only
         for a stroke that is not even nearly right against the fit."""
-        fits = {k: used for k in stroke.fits.keys() - self.done - avoid if (used := self._used_in_box(stroke, k)) <= 1}
+        fits = {k: used for k in self._open(stroke.fits, avoid) if (used := self._used_in_box(stroke, k)) <= 1}
         if not fits:
             return None
         strokes, labels = self.strokes + [stroke], self.labels + [min(fits, key=fits.get)]
@@ -498,33 +573,58 @@ class Writing:
         if len(pts) < 2 or _length(pts) < TAP:
             return Verdict(False, tap=True)
         self._seen = {}
-        return self._take(pts) or self._several(pts) or Verdict(False, reason=self._why(self._stroke(smooth(pts))))
+        # a part of a turning stroke only for a stroke that is no whole stroke, or strokes, any way
+        return (self._take(pts) or self._several(pts) or self._take(pts, parts=True)
+                or Verdict(False, reason=self._why(self._stroke(smooth(pts)))))
 
-    def _take(self, pts: list[Point], relabel: bool = True, avoid: frozenset[int] | set[int] = frozenset()) -> Verdict | None:
+    def _take(self, pts: list[Point], relabel: bool = True, avoid: frozenset[int] | set[int] = frozenset(),
+              parts: bool = False) -> Verdict | None:
         """The stroke taken as a printed stroke not yet written, if it is right, nearly right, or
         lies where the box has one (see the top of this file); without `relabel`, only with every
-        earlier stroke taken as it was; never as one of the printed strokes to `avoid`."""
+        earlier stroke taken as it was; never as one of the printed strokes to `avoid`. With
+        `parts`, taken as a part of a turning stroke instead, or as a whole stroke with an earlier
+        stroke now taken as a part: only if it is right (a part is never nearly right, or taken
+        for its place in the box alone)."""
         pts = smooth(pts)
         stroke = self._stroke(pts)
-        found, nearly, placed = self._assign(stroke, relabel=relabel, avoid=avoid), "", False
-        if not found:  # nearly right: the printed stroke it looks most like, within NEARLY times the limits
+        found, nearly, placed = self._assign(stroke, relabel=relabel, avoid=avoid, parts=parts), "", False
+        if not found and not parts:  # nearly right: the printed stroke it looks most like, within NEARLY times the limits
             loose = self._stroke(pts, SHAPE_NEARLY)
-            candidates = loose.fits.keys() - self.done - avoid
+            candidates = self._open(loose.fits, avoid | self._parts.keys())  # a part is right or wrong, never nearly
             if candidates:
                 k = min(candidates, key=lambda k: loose.fits[k][2])
                 checked = self._check(self.strokes + [loose], self.labels + [k], loose=NEARLY)
                 if checked:
                     found = checked[1], checked[2]
                     stroke, nearly = loose, self._what_was_out(loose, found[0])
-        if not found:
-            found = self._in_place(stroke, avoid)
+        if not found and not parts:
+            found = self._in_place(stroke, avoid | self._parts.keys())
             placed = bool(found)
+        if not found and relabel and not parts:
+            found = self._over_parts(stroke)
         if found:
             self.labels, self.frame = found
             self.strokes.append(stroke)
             self.near.append(bool(nearly))
             self.placed.append(placed)
-            return Verdict(True, self.labels[-1], nearly=nearly)
+            k = self.owners()[-1]
+            return Verdict(True, k, nearly=nearly, part=k not in self.done)
+        return None
+
+    def _over_parts(self, stroke: _Stroke) -> tuple[list[int], Frame] | None:
+        """The labels and frame with the stroke taken as a turning stroke written in part before,
+        whole: the parts written of it are dropped, uncounted, if the stroke is right without them."""
+        for k in stroke.fits:
+            mine = [n for n, label in enumerate(self.labels) if label in self._parts and self._parts[label][0] == k]
+            if k in self._parts or k in self.labels or not mine:
+                continue
+            keep = [n for n in range(len(self.labels)) if n not in mine]
+            strokes, labels = [self.strokes[n] for n in keep], [self.labels[n] for n in keep]
+            # judged as _check judges a new stroke, the kept strokes as they were taken
+            fault, _cost, frame = self._fault(strokes + [stroke], labels + [k], given=labels)
+            if not fault:
+                self.strokes, self.near, self.placed = strokes, [self.near[n] for n in keep], [self.placed[n] for n in keep]
+                return labels + [k], frame
         return None
 
     def _several(self, pts: list[Point]) -> Verdict | None:
@@ -537,7 +637,7 @@ class Writing:
                 pieces = _pieces(pts, cuts)
                 if any(len(p) < 2 or _length(p) < TAP for p in pieces):
                     continue
-                if any(not (self._stroke(smooth(p), SHAPE_NEARLY).fits.keys() - self.done) for p in pieces):
+                if any(not self._open(self._stroke(smooth(p), SHAPE_NEARLY).fits, self._parts) for p in pieces):
                     continue  # a piece like no stroke not yet written
                 for order in (range(len(pieces)), range(len(pieces) - 1, -1, -1)):
                     before = self._state()
@@ -578,7 +678,7 @@ class Writing:
         def place(n: int) -> bool:
             if n == len(order):
                 return together()
-            i, avoid, before = order[n], set(), self._state()
+            i, avoid, before = order[n], set(self._parts), self._state()  # whole strokes only
             while True:
                 verdict = self._take(pieces[i], relabel=False, avoid=avoid)
                 if verdict is None:
@@ -625,26 +725,29 @@ class Writing:
     # The new stroke keeps every earlier label if it can; otherwise earlier strokes are
     # relabelled (a beam search over assignments in the order written).
     def _assign(self, new: _Stroke, loose: float = 1.0, relabel: bool = True,
-                avoid: frozenset[int] | set[int] = frozenset()) -> tuple[list[int], Frame] | None:
+                avoid: frozenset[int] | set[int] = frozenset(), parts: bool = False) -> tuple[list[int], Frame] | None:
         best = None
-        for k in new.fits.keys() - self.done - avoid:
+        for k in self._open(new.fits, avoid if parts else avoid | self._parts.keys()):
             found = self._check(self.strokes + [new], self.labels + [k], loose=loose)
             if found and (best is None or found[0] < best[0]):
                 best = found
-        if best is None and self.strokes and relabel and not avoid:
-            best = self._relabel(self.strokes + [new], loose)
+        if best is None and self.strokes and relabel and not avoid - self._parts.keys():
+            best = self._relabel(self.strokes + [new], loose, parts)
         if best is None:
             return None
         _, labels, frame = best
         return labels, frame
 
-    def _relabel(self, strokes: list[_Stroke], loose: float = 1.0):
+    def _relabel(self, strokes: list[_Stroke], loose: float = 1.0, parts: bool = False):
+        """Without `parts`, no stroke is newly taken as a part (one taken as a part stays so, or
+        becomes a whole stroke)."""
         beam: list[tuple[float, list[int]]] = [(0.0, [])]
         for i, s in enumerate(strokes):
             grown = []
             for _, labels in beam:
                 for k in s.fits:
-                    if k in labels:
+                    if not self._free(k, labels) or (
+                            k in self._parts and not parts and not (i < len(self.labels) and self.labels[i] == k)):
                         continue
                     found = self._check(strokes[: i + 1], labels + [k], final=i == len(strokes) - 1, loose=loose)
                     if found:
@@ -690,7 +793,8 @@ class Writing:
             box_weight = PRIOR * min(1.0, (PLACE / max(box_gap, 1e-9)) ** 2)
         return frame, misplaced
 
-    def _fault(self, strokes: list[_Stroke], labels: list[int], final: bool = True, loose: float = 1.0):
+    def _fault(self, strokes: list[_Stroke], labels: list[int], final: bool = True, loose: float = 1.0,
+               given: list[int] | None = None):
         """What is wrong with taking the strokes as these printed strokes: "spill", "short",
         "long", "angle", "place" or "". Judged are the new stroke (the last, when `final`),
         held to PLACE, and any earlier stroke given a different label, held to PLACE × SETTLE;
@@ -702,7 +806,8 @@ class Writing:
         low, high = self._extent
         if min(sx * low[0] + dx, sy * low[1] + dy) < -SPILL or max(sx * high[0] + dx, sy * high[1] + dy) > 1024 + SPILL:
             return "spill", 0.0, frame
-        judged = {i: PLACE * SETTLE * loose for i, k in enumerate(labels[: len(self.labels)]) if k != self.labels[i]}
+        was = self.labels if given is None else given  # what the earlier strokes were taken as
+        judged = {i: PLACE * SETTLE * loose for i, k in enumerate(labels[: len(was)]) if k != was[i]}
         if final:
             judged[len(labels) - 1] = PLACE * loose
         scale = math.sqrt(sx * sy)
@@ -710,14 +815,16 @@ class Writing:
             s, k = strokes[i], labels[i]
             m, length = targets[i]
             ratio = (s.fits[k][1] / scale + 40) / (length + 40)
-            if ratio < LENGTH[0] / loose:
+            part = k in self._parts  # held to closer limits: a short straight line is easily like one
+            short, long = PART_LENGTH if part else LENGTH
+            if ratio < short / loose:
                 return "short", 0.0, frame
-            if ratio > LENGTH[1] * loose:
+            if ratio > long * loose:
                 return "long", 0.0, frame
             u = undo_frame(drawn[i], frame)
-            if _angle(u[-1] - u[0], m[-1] - m[0]) > (ANGLE if math.dist(m[0], m[-1]) > 150 else 45) * loose:
+            if _angle(u[-1] - u[0], m[-1] - m[0]) > (ANGLE if part or math.dist(m[0], m[-1]) > 150 else 45) * loose:
                 return "angle", 0.0, frame
-            if misplaced[i] > limit:
+            if misplaced[i] > (min(limit, PART_PLACE) if part else limit):
                 return "place", 0.0, frame
         return "", float(np.minimum(misplaced, 2 * PLACE).mean()), frame
 
@@ -735,7 +842,7 @@ class Writing:
         if key not in self._seen:
             variants = without_flicks(pts)
             variants += [v[::-1] for v in variants]  # either way round
-            self._seen[key] = variants, [closest(median) for median in self.char.medians]
+            self._seen[key] = variants, [closest(median) for median in self._medians]
         variants, shapes = self._seen[key][0], list(self._seen[key][1])
         hookless = set()
         if shape > SHAPE:
@@ -743,41 +850,22 @@ class Writing:
                 if shapes[k][0] > shape and (without := closest(h)) < shapes[k]:
                     shapes[k] = without
                     hookless.add(k)
-        limit = min(shape, min(shapes)[0] + RESEMBLANCE)
+        # a printed stroke is judged among the printed strokes, as before there were parts; a part among all
+        whole = len(self.char.medians)
+        limits = [min(shape, min(shapes[:whole])[0] + RESEMBLANCE), min(shape, min(shapes)[0] + RESEMBLANCE)]
         fits = {
             k: (np.array(_resample(variants[v], POINTS), dtype=float), _length(variants[v]), d)
             for k, (d, v) in enumerate(shapes)
-            if d <= limit
+            if d <= limits[k >= whole]
         }
         self._seen[shape, key] = _Stroke(np.array(_resample(pts, POINTS), dtype=float), fits, hookless & fits.keys())
         return self._seen[shape, key]
-
-    def _stopped_at_corner(self, stroke: _Stroke) -> bool:
-        """Whether the stroke is a turning stroke not yet written, up to or from one of its corners,
-        near where that part of it goes, and nearer to it than to any other stroke not yet written
-        that it looks like."""
-        undone = undo_frame(stroke.points, self.frame)
-
-        def gap(printed: np.ndarray) -> float:
-            return float(min(np.linalg.norm(u - printed, axis=1).mean() for u in (undone, undone[::-1])))
-
-        def like(leg: np.ndarray) -> bool:
-            u = min((undone, undone[::-1]), key=lambda u: np.linalg.norm(u - leg, axis=1).mean())
-            ratio = (_length(u) + 40) / (_length(leg) + 40)
-            return (LENGTH[0] <= ratio <= LENGTH[1]
-                    and _angle(u[-1] - u[0], leg[-1] - leg[0]) <= (ANGLE if math.dist(leg[0], leg[-1]) > 150 else 45)
-                    and shape_distance([tuple(p) for p in u], [tuple(p) for p in leg], SHAPE) <= SHAPE)
-
-        legs_gap = min((gap(leg) for k, found in self._legs.items() if k not in self.done for leg in found
-                        if like(leg)), default=math.inf)
-        others = min((gap(self._printed[k]) for k in stroke.fits.keys() - self.done), default=math.inf)
-        return legs_gap <= PLACE * CORNER_PLACE and legs_gap < others
 
     def _already(self, stroke: _Stroke) -> bool:
         """Whether the stroke is the same as a stroke already written, in the same place."""
         if self.strokes:
             undone = undo_frame(stroke.points, self.frame)
-            for k in self.done:
+            for k in self.labels:
                 gap = min(np.linalg.norm(u - self._printed[k], axis=1).mean() for u in (undone, undone[::-1]))
                 if gap <= PLACE:
                     return True
@@ -786,9 +874,7 @@ class Writing:
     def _why(self, stroke: _Stroke) -> str:
         if self._already(stroke):
             return "Already written"
-        if self._stopped_at_corner(stroke):
-            return TURNS
-        candidates = stroke.fits.keys() - self.done
+        candidates = self._open(stroke.fits)
         if not candidates:
             return "Wrong shape"
         # The fault with the printed stroke it looks most like.

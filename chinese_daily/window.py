@@ -30,6 +30,9 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QVBoxLayout,
     QWidget,
 )
@@ -47,10 +50,11 @@ from . import speaking
 from . import theme as t
 from . import tones
 from .audio import Speech
-from .drawing import LABEL_PT as PAD_LABEL_PT, PART_PT as PAD_PART_PT, PIECE_GAP, DrawingPad, DrawingResult, pen_display
+from .drawing import LABEL_PT as PAD_LABEL_PT, PART_PT as PAD_PART_PT, PIECE_GAP, READING_PT as PAD_READING_PT
+from .drawing import DrawingPad, DrawingResult, pen_display
 from .grading import pinyin_score, reading_score, writing_score
 from .paths import APP_NAME
-from .pinyin_boxes import PinyinBoxes
+from .pinyin_boxes import GAP as PINYIN_GAP, PinyinBoxes
 from .guide import Guide
 from .pinyin_help import PinyinHelp
 from .memory import THRESHOLD, Memory, lower_mark, missed, percent, right
@@ -71,6 +75,7 @@ log = logging.getLogger(__name__)
 # were WIDE, and a line of the course ran to about 200 characters in a maximised window
 NARROW = 760
 READING_GROUP = 880  # the width of a reading test of a group: each word with two boxes beside it
+SYLLABLE_ROOM = 125  # the room a syllable and its tone box have in a group's pinyin boxes, as in a word of two
 WIDE = 1680  # the width of a page with a lot on it, which falls into columns where they fit
 CARD_WIDTH = 360  # the narrowest card of a group's results: four fit side by side on a wide page
 RESULTS_WIDE = 2000  # the width of a group's result page
@@ -437,6 +442,43 @@ class ClickRow(QFrame):
 
 
 # ---------------------------------------------------------------- window
+class FittedButton(QPushButton):
+    """A button that draws its words smaller where they would not fit its width (their request,
+    2026-12-06: the two buttons of a group's result card were cut off at both ends). Only the
+    drawing changes: the button's own font and size hint stay those of the full-sized words, since
+    changing the font on a resize made the layout and the font chase each other (it flickered)."""
+
+    FULL, LEAST, PADDING = 11.0, 8.0, 8  # sizes in points; the room each side of the words, in place of the usual 20
+
+    def _sized(self, size: float) -> QFont:
+        f = QFont(self.font())
+        f.setPointSizeF(size)
+        return f
+
+    def _fits(self) -> float:
+        """The largest size at which this button's words fit its width."""
+        size = self.FULL
+        while (size > self.LEAST and QFontMetrics(self._sized(size)).horizontalAdvance(self.text())
+               > self.width() - 2 * self.PADDING - 2):
+            size -= 0.5
+        return size
+
+    def shown_size(self) -> float:
+        """The size its words are drawn at: buttons joined as one share the smallest that fits."""
+        row = [b for b in self.parent().children() if isinstance(b, FittedButton)] if self.parent() else [self]
+        return min(b._fits() for b in row)
+
+    def paintEvent(self, event) -> None:
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.CE_PushButton, option)
+        painter.setFont(self._sized(self.shown_size()))
+        painter.setPen(QColor(t.INK))
+        painter.drawText(self.rect(), Qt.AlignCenter, self.text())
+
+
 class LessonWindow(QMainWindow):
     status_changed = Signal()
 
@@ -687,26 +729,35 @@ class LessonWindow(QMainWindow):
         """A word's label on the pad (HTML, one line): its pinyin and first two meanings, or for a
         word written from one of them (Session._prompt), that one alone (up to three meanings). With
         `short`, its pinyin and first meaning, which the pad shows where the label is too long for its
-        word's boxes, before shrinking it (drawing.py); none for a word written from one of them."""
+        word's boxes, before shrinking it (drawing.py); none for a word written from one of them.
+        The meanings are in PAD_LABEL_PT and in ink, and the pinyin beside them in PAD_READING_PT,
+        larger still, as a copy's label has them (_copy_label; their request of 2026-12-06); pinyin
+        alone is in PAD_LABEL_PT. Until then the pinyin was in PAD_LABEL_PT and the meanings in
+        15 pt, grey beside the pinyin."""
         if short and self.prompt != "both":
             return ""
         pieces = []
         if self.prompt != "meaning":
-            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{pinyin_html(w.pinyin)}</span>")
+            size = PAD_READING_PT if self.prompt == "both" else PAD_LABEL_PT
+            pieces.append(f"<span style='font-size:{size}pt'>{pinyin_html(w.pinyin)}</span>")
         if self.prompt == "meaning":  # the meanings are what the word is written from
-            pieces.append(f"<span style='font-size:15pt'>{html.escape('; '.join(w.meanings[:3]))}</span>")
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape('; '.join(w.meanings[:3]))}</span>")
         elif self.prompt == "both":
             shown = w.meanings[:1 if short else 2]
-            pieces.append(f"<span style='font-size:15pt; color:{MUTED}'>{html.escape('; '.join(shown))}</span>")
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape('; '.join(shown))}</span>")
         return PIECE_GAP.join(pieces)
 
     @staticmethod
     def _copy_label(reading: str, meanings: list[str], short: bool = False) -> str:
         """A copied character's label on the pad (HTML, one line): its reading in its word and that
-        reading's first two meanings (Store.reading_in); with `short`, its first meaning."""
-        pieces = [f"<span style='font-size:{PAD_LABEL_PT}pt'>{pinyin_html(reading)}</span>"]
+        reading's first two meanings (Store.reading_in); with `short`, its first meaning. The reading
+        is in PAD_READING_PT, larger than the meanings, which are in PAD_LABEL_PT and in ink, since
+        they are what tells apart two characters read alike (在 and 再, both zài). Until 2026-12-06
+        the reading was in PAD_LABEL_PT and the meanings in 15 pt grey, as a writing test's label had
+        them, which they did not read on the tablet at its angle, and 在 was drawn for 再."""
+        pieces = [f"<span style='font-size:{PAD_READING_PT}pt'>{pinyin_html(reading)}</span>"]
         if shown := meanings[:1 if short else 2]:
-            pieces.append(f"<span style='font-size:15pt; color:{MUTED}'>{html.escape('; '.join(shown))}</span>")
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape('; '.join(shown))}</span>")
         return PIECE_GAP.join(pieces)
 
     def _helped(self, ch: str) -> bool:
@@ -1178,8 +1229,8 @@ class LessonWindow(QMainWindow):
         else:
             page.widget.deleteLater()
 
-    def _button(self, text: str, fn, primary: bool = False) -> QPushButton:
-        b = QPushButton(text)
+    def _button(self, text: str, fn, primary: bool = False, kind: type[QPushButton] = QPushButton) -> QPushButton:
+        b = kind(text)
         b.setMinimumHeight(42)
         b.setMinimumWidth(150 if primary else 120)
         b.setFocusPolicy(Qt.NoFocus)
@@ -1188,6 +1239,12 @@ class LessonWindow(QMainWindow):
         if primary:
             b.setObjectName("primary")
         b.clicked.connect(fn)
+        return b
+
+    def _fitted(self, text: str, fn) -> QPushButton:
+        """A button whose words shrink to fit it where its card is narrow."""
+        b = self._button(text, fn, kind=FittedButton)
+        b.setStyleSheet(f"padding: 8px {FittedButton.PADDING}px;")
         return b
 
     def _link(self, text: str, fn) -> QPushButton:
@@ -1931,7 +1988,12 @@ class LessonWindow(QMainWindow):
         self._hide_pad()
         self._card_top(what)
         alone = len(words) + len(shown) == 1
-        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if alone else READING_GROUP)
+        # the pinyin boxes of the page are all as wide as its longest word needs: 没什么 has room
+        # for three syllables as 中间 has for two
+        longest = max(self._syllables(w) for w in words + shown)
+        pinyin_width = max(260, longest * SYLLABLE_ROOM + (longest - 1) * PINYIN_GAP)
+        lay = self._page(margins=(44, 36, 44, 36),
+                         max_width=NARROW if alone else READING_GROUP + pinyin_width - 260)
         lay.addStretch(2)
         if alone:
             w = words[0]
@@ -1958,7 +2020,7 @@ class LessonWindow(QMainWindow):
                 cell.addStretch(1)
                 grid.addLayout(cell, i, 0)
                 boxes = self._answer_boxes if i < len(words) else self._filled_boxes
-                pinyin, meanings = boxes(w, 260, least=160)
+                pinyin, meanings = boxes(w, 260, least=160, pinyin_width=pinyin_width)
                 if pinyin is not None:  # level with the first meaning box
                     grid.addWidget(pinyin, i, 1, Qt.AlignTop if len(meanings) > 1 else Qt.Alignment())
                 if len(meanings) == 1:
@@ -2598,20 +2660,31 @@ class LessonWindow(QMainWindow):
         p.end()
         return self._image_html(img, width, height)
 
-    def _answer_boxes(self, w: Word, width: int, least: int | None = None) -> tuple[QLineEdit | None, list[QLineEdit]]:
+    @staticmethod
+    def _syllables(w: Word) -> int:
+        """How many syllables a word's pinyin boxes have."""
+        try:
+            return len(py.split_marked(w.pinyin)) or len(w.hanzi)
+        except ValueError:
+            return len(w.hanzi)
+
+    def _answer_boxes(self, w: Word, width: int, least: int | None = None,
+                      pinyin_width: int | None = None) -> tuple[QLineEdit | None, list[QLineEdit]]:
         """A pinyin box if pinyin is tested, and the word's meaning boxes if meanings are tested and
         the word has an English gloss to check against (a pinyin box if that leaves neither), each
-        `width` wide, or down to `least` where there isn't room."""
+        `width` wide, or down to `least` where there isn't room; the pinyin `pinyin_width` wide
+        if that is given."""
         meanings = []
         if self.settings.test_meaning and mn.senses(w.answers()):
             meanings = self._meaning_boxes(w, width, least)
         pinyin = None
         if self.settings.test_pinyin or not meanings:
-            pinyin = self._pinyin_boxes(w, width)
+            pinyin = self._pinyin_boxes(w, pinyin_width or width)
         self.inputs.append((pinyin, meanings))
         return pinyin, meanings
 
-    def _filled_boxes(self, w: Word, width: int, least: int | None = None) -> tuple[QLineEdit | None, list[QLineEdit]]:
+    def _filled_boxes(self, w: Word, width: int, least: int | None = None,
+                      pinyin_width: int | None = None) -> tuple[QLineEdit | None, list[QLineEdit]]:
         """The boxes of a word that a page of reading tests shows and does not test
         (Session.shown_with: 地 de beside a repeat test of 地 dì), as _answer_boxes gives a tested
         word's, with the word's pinyin and meanings in them. They take no typing or focus and are
@@ -2630,11 +2703,7 @@ class LessonWindow(QMainWindow):
                 meanings.append(box)
         pinyin = None
         if self.settings.test_pinyin or not meanings:
-            try:
-                syllables = len(py.split_marked(w.pinyin))
-            except ValueError:
-                syllables = len(w.hanzi)
-            pinyin = PinyinBoxes(syllables, self.settings.test_tones, width)
+            pinyin = PinyinBoxes(self._syllables(w), self.settings.test_tones, pinyin_width or width)
             pinyin.fill(py.to_numbered(w.pinyin))
         return pinyin, meanings
 
@@ -2998,8 +3067,8 @@ class LessonWindow(QMainWindow):
         lay.addSpacing(4)
         actions = []  # in a group's card: accept this word's meaning or pronunciation, say this word again
         if not single and self._can_accept(r):
-            accept = self._button(f"{self._accept_label(r)}  ·  {number}", lambda: self.accept_meaning(r))
-            actions.append(self._joined(accept, self._button("Add my meaning", lambda: self.add_meaning(r)))
+            accept = self._fitted(f"{self._accept_label(r)}  ·  {number}", lambda: self.accept_meaning(r))
+            actions.append(self._joined(accept, self._fitted("Add my meaning", lambda: self.add_meaning(r)))
                            if self._can_add(r) else accept)
         if not single and r.direction == "speak":
             actions.append(self._button("Say again", lambda: self._say_word_again(number - 1)))
@@ -3365,7 +3434,8 @@ class LessonWindow(QMainWindow):
         A test alone showed the answer and moved on, and the character was next written from
         memory a few pages later: 爱 scored 54, 18, 43, 6, 48, 49, 72, 92 and 30% in nine tries on
         2026-12-04. Copying moves no memory, counts as no try and not as a day on which the
-        character was written with no stroke shown, and Enter leaves it at any point. Under each
+        character was written with no stroke shown, and Enter leaves it at any point. Each
+        character that the course has as a word is read out as the page opens. Under each
         character are its parts and its origin (_parts_html), since 2026-12-06 at their request."""
         self.results = None
         self.page = "lesson"
@@ -3404,6 +3474,10 @@ class LessonWindow(QMainWindow):
         # R says each character, where the course has it as a word read so
         self.audio_refs = [("word", wid) for ch, (reading, _m) in zip(chars, named)
                            if (wid := self.store.word_of(ch, reading))]
+        # and they are read out as the page opens, where writing tests are (their request, 2026-12-06:
+        # the last thing heard before the copy of 家 was the result's 家人, and 人 was drawn)
+        if not self.quiet and self.settings.play_writing_tests:
+            self.speech.play_all(self.audio_refs)
         copied = [self.store.strokes(ch) for ch in chars]
         boxes = [c for c in copied for _ in range(2)]  # the printed character, and the box to copy it in
         given = [set(range(len(c.medians))) if k % 2 == 0 else set() for k, c in enumerate(boxes)]

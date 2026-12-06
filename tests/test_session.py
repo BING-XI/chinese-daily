@@ -79,18 +79,16 @@ def test_first_day(env):
         assert abs(m.score(s.day + timedelta(days=1)) - 0.5) < 1e-9
 
 
-def test_a_missed_word_comes_back_once_and_passes_in_a_later_round(env):
+def test_missed_word_comes_back_until_right_twice_in_a_row(env):
+    """As before 3 December 2026, again since 6 December at their request: in between, a missed word
+    came back once more and then left the round, to pass in a later one."""
     store, clock, settings = env
     settings.new_per_day = 1
-    s = Session(store, settings)
-    seen = run_day(s, clock, right=lambda ref, n: n > 1)
-    assert seen["test"] == 2  # missed, right once more, and out of the round, short of a pass
-    assert store.passed_on(store.study_day()) == []
-    (wid,) = [m.word_id for m in store.all_memory()]
-    assert store.attempts(wid, store.study_day()) == [0, 1]
-    assert s.next_round() >= 1  # it comes again in another round
-    run_day(s, clock)
-    assert store.passed_on(store.study_day()) == [wid]  # 0, 1, then 1: right twice since the miss
+    pattern = [False, True, False, True, True]
+    seen = run_day(Session(store, settings), clock, right=lambda ref, n: pattern[n - 1])
+    assert seen["test"] == 5
+    (wid,) = store.passed_on(store.study_day())
+    assert store.attempts(wid, store.study_day()) == pattern
 
 
 def test_next_day_brings_yesterdays_words_and_one_new(env):
@@ -113,10 +111,7 @@ def test_misses_while_learning_shorten_the_first_half_life(env):
     store, clock, settings = env
     settings.new_per_day = 1
     pattern = [0, 1, 1]
-    s = Session(store, settings)
-    run_day(s, clock, right=lambda ref, n: pattern[n - 1])  # 0, 1: out of the round
-    s.next_round()
-    run_day(s, clock)  # then 1 in another
+    run_day(Session(store, settings), clock, right=lambda ref, n: pattern[n - 1])
     (wid,) = store.passed_on(store.study_day())
     assert store.memory(wid).half_life == pytest.approx(FIRST_HALF_LIFE * 2 ** (2 / 3 - 1))
 
@@ -147,25 +142,25 @@ def test_a_miss_cuts_the_half_life(env):
     s = Session(store, settings)
     assert [st.ref for st in s.queue] == [wid]
     seen = run_day(s, clock, right=lambda ref, n: n > 1)
-    assert seen["test"] == 2  # missed, then right: it leaves the round, short of a pass (RETRIES)
+    assert seen["test"] == 3  # missed, then right twice in a row
     m = store.memory(wid)
-    assert 4 < m.half_life < 6 and 2 < m.days < 2.6 and m.last_day != day  # nearly as for a miss alone
-    assert m.due(day)  # still due: a later round or tomorrow tests it again
+    assert 4 < m.half_life < 6 and 2 < m.days < 2.6 and m.last_day == day  # nearly as for a miss alone
+    assert m.next_test() == day + timedelta(days=1)
 
 
-@pytest.mark.parametrize("pattern, tries", [
-    ([1, 1], 2),  # a new word right twice is passed
-    ([0.5, 1, 1], 2),  # half right, then one more try: it leaves the round, not passed
-    ([1, 0, 0.5, 1, 1], 3),  # right, missed, then one more try
+@pytest.mark.parametrize("pattern", [
+    [0.5, 1, 1],  # 1.5 after two tries isn't enough
+    [0.5, 0.5, 0.5, 0.5, 1],  # halves count, but the last try must be fully right
+    [1, 0, 0.5, 1, 1],  # a miss starts the count again
 ])
-def test_a_word_comes_back_once_after_a_try_that_isnt_right(env, pattern, tries):
+def test_a_word_comes_back_until_it_passes_half_right_tries_counting_half(env, pattern):
+    """As before 3 December 2026, again since 6 December at their request: in between, a word came
+    back only once more after a try that wasn't right (RETRIES 1), and then left the round."""
     store, clock, settings = env
     settings.new_per_day = 1
-    s = Session(store, settings)
-    seen = run_day(s, clock, right=lambda ref, n: pattern[n - 1])
-    assert seen["test"] == tries
-    new = store.all_memory()[0]
-    assert new.learned == (tries == len(pattern))
+    seen = run_day(Session(store, settings), clock, right=lambda ref, n: pattern[n - 1])
+    assert seen["test"] == len(pattern)
+    assert store.all_memory()[0].learned
 
 
 def test_a_first_try_at_half_needs_two_more_and_barely_moves_the_half_life(env):
@@ -175,7 +170,7 @@ def test_a_first_try_at_half_needs_two_more_and_barely_moves_the_half_life(env):
     wid = store.db.execute("SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 1").fetchone()[0]
     store.learn(wid, day - timedelta(days=6), half_life=16)
     seen = run_day(Session(store, settings), clock, right=lambda ref, n: 0.5 if n == 1 else 1)
-    assert seen["test"] == 2  # half, then right once: it leaves the round (RETRIES)
+    assert seen["test"] == 3  # half, then right twice: one more than after a fully right first try
     assert 16 < store.memory(wid).half_life < 18
 
 
@@ -189,19 +184,19 @@ def test_another_round_on_the_day_words_are_learned_counts_in_their_mean(env):
     assert not any(st.practice for st in s.queue)
     missed = s.queue[0].ref
     seen = run_day(s, clock, right=lambda ref, n: not (ref == missed and n == 1))
-    assert seen["test"] == 3 + 1  # the missed word once more
+    assert seen["test"] == 3 + 2  # the missed word again, then right twice
     for wid, old in before.items():
         new = store.memory(wid)
         if wid == missed:  # 1, 1 in the lesson, then 0, 1, 1, and a 1 for each time it filled a gap
             scores = [score for score, _ in store.tries(wid, s.day)]
             mean = (len(scores) - 1) / len(scores)
-            assert scores.count(0) == 1 and len(scores) >= 4
+            assert scores.count(0) == 1 and len(scores) >= 5
             assert new.days == pytest.approx(mean) and new.half_life == pytest.approx(FIRST_HALF_LIFE * 2 ** (mean - 1))
             assert new.last_day == s.day
         else:  # every try right
             assert new == old
     tries = store.attempts(missed, s.day)
-    assert tries[tries.index(0):] == [0, 1]  # after the miss, one more try, whatever came before
+    assert tries[tries.index(0):] == [0, 1, 1]  # after the miss, right twice, whatever came before
     assert store.first_tries(s.day) == (3, 3)  # the first round's tries were the day's first
     assert s.current().kind == "done" and store.is_done(s.day)
 
@@ -391,7 +386,7 @@ def test_words_missed_in_a_group_come_back_after_it(env, monkeypatch):
     assert [store.attempts(w, s.day) for w in (a, b, c)] == [[0.0], [1.0], [0.5]]
 
 
-def test_a_day_of_groups_ends_with_every_word_passed_but_one_missed(env, monkeypatch):
+def test_a_day_of_groups_ends_with_every_word_passed(env, monkeypatch):
     from chinese_daily.session import Attempt
 
     s = learned_session(env, NINE, monkeypatch, size=3)
@@ -408,8 +403,8 @@ def test_a_day_of_groups_ends_with_every_word_passed_but_one_missed(env, monkeyp
             attempts.append(Attempt(1 if n > 1 or st.ref != NINE[0] else 0))
         s.answer_group(attempts)
     assert s.current().kind == "done"
-    assert all(not s.store.memory(w).due(s.day) for w in NINE[1:])
-    assert s.store.memory(NINE[0]).due(s.day) and tries[NINE[0]] == 2  # missed, right once, and left
+    assert all(not s.store.memory(w).due(s.day) for w in NINE)
+    assert tries[NINE[0]] == 3  # missed, then right twice
 
 
 # ---------------------------------------------------------------- reading and writing
@@ -465,7 +460,8 @@ def test_a_word_due_both_ways_is_written_first_and_read_once_written(env):
     assert s.words_left == 1
     s.answer(0)  # not written
     assert s.current().direction == "write" and WO in s.held
-    s.answer(1)  # written once more after the miss: its writing leaves the round, and its reading follows
+    s.answer(1)
+    s.answer(1)  # two right writes pass a word not yet learned in writing
     assert s.current().direction == "read" and not s.held
     s.answer(1)
     assert s.current().kind != "test"

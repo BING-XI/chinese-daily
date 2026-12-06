@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from chinese_daily.drawing import DrawingPad, svg_path  # noqa: E402
 from chinese_daily.paths import CONTENT_DB  # noqa: E402
 from chinese_daily.store import Store  # noqa: E402
-from chinese_daily.strokes import TURNS, _resample, legs  # noqa: E402
+from chinese_daily.strokes import _resample, legs, segments  # noqa: E402
 from chinese_daily.theme import rich  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
@@ -184,25 +184,33 @@ def test_two_strokes_written_in_one_round_their_corner_are_both_right(pad, store
     assert r.complete and r.mistakes == 0 and r.score > 0.9
 
 
-def test_part_of_a_turning_stroke_written_alone_is_wrong_and_the_pad_says_why(pad, store, stroke_log):
-    """又's ㇇ in 对 with the pen lifted at its corner: the horizontal shows red and fades, and the
-    pad says that the stroke turns. (For an hour on 6 December 2026 it was kept on the pad instead,
-    as were wrong strokes that only looked like such a part.)"""
+def test_part_of_a_turning_stroke_written_alone_is_right_and_shows_as_that_part(pad, store, stroke_log):
+    """又's ㇇ in 对 with the pen lifted at its corner (their request, 6 December 2026): the
+    horizontal is right, and shows as that share of the printed stroke; the rest finishes it."""
+    from chinese_daily.drawing import part_outline
+
     char = store.strokes("对")
     pad.start([char])
     for n in (3, 2, 4, 1):
         draw(pad, 0, char.medians[n])
-    draw(pad, 0, legs(char.medians[0])[0])
+    across, rest = segments(pad.boxes[0].char.medians[0])
+    draw(pad, 0, across)
     box = pad.boxes[0]
-    assert pad.message == TURNS and 0 not in box.drawn and box.wrong == 1 and box.misses == 1 and pad.failed
-    assert '"held"' not in stroke_log.read_text()
-    draw(pad, 0, char.medians[0])
+    assert not pad.message and 0 not in box.drawn and box.wrong == 0 and box.misses == 0 and not pad.failed
+    assert '"part": true' in stroke_log.read_text()
+    [(k, line, others)] = box.writing.part_lines()
+    shown = part_outline(box.outlines[k], line, others).boundingRect()
+    whole = box.outlines[k].boundingRect()
+    assert k == 0 and 0 < shown.height() < whole.height() * 0.6 and shown.width() > whole.width() * 0.5
+    pad.grab()  # and it paints
+    draw(pad, 0, rest)
     r = pad.result()
-    assert r.complete and r.mistakes == 1
+    assert r.complete and r.mistakes == 0
 
 
-def test_part_of_a_turning_stroke_drawn_whole_is_a_wrong_stroke(pad, store):
-    """Drawn whole: 对 without the falling part of its ㇇. The horizontal stays, in red."""
+def test_part_of_a_turning_stroke_drawn_whole_is_no_wrong_stroke(pad, store):
+    """Drawn whole: 对 without the falling part of its ㇇. The horizontal is right as far as it
+    goes, and the stroke is not written."""
     char = store.strokes("对")
     pad.start([char], whole=[True])
     for n in (3, 2, 4, 1):
@@ -210,7 +218,7 @@ def test_part_of_a_turning_stroke_drawn_whole_is_a_wrong_stroke(pad, store):
     draw(pad, 0, legs(char.medians[0])[0])
     pad.judge()
     box, r = pad.boxes[0], pad.result()
-    assert box.judged and r.mistakes == 1 and len(box.wrong_ink) == 1 and r.drawn == 4
+    assert box.judged and r.mistakes == 0 and not box.wrong_ink and r.drawn == 4 and not r.complete
 
 
 def test_two_strokes_written_in_one_count_in_a_character_drawn_whole(pad, store):
@@ -982,6 +990,8 @@ def test_each_word_of_a_group_has_its_own_button_to_accept_its_meaning(app, tmp_
 def test_the_boxes_of_a_group_fit_beside_each_other_on_a_narrow_page(app, tmp_path, monkeypatch):
     from chinese_daily.session import Step
 
+    from chinese_daily.pinyin_boxes import PinyinBoxes
+
     ids = ["L1-0272", "L1-0338"]  # 你们, 是不是
     store, win = lesson(app, tmp_path, monkeypatch, ids, write=False)
     for width in (800, 1400):
@@ -991,7 +1001,12 @@ def test_the_boxes_of_a_group_fit_beside_each_other_on_a_narrow_page(app, tmp_pa
         boxes = win._fields()
         rects = [b.geometry().translated(b.parentWidget().mapTo(win, b.pos()) - b.pos()) for b in boxes]
         assert not any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:])
-        assert all(b.width() == 260 for b in boxes) == (width == 1400)
+        # where there is room, a meaning box is 260 wide and each pinyin box has room for the
+        # three syllables of 是不是, each with as much as a syllable of a word of two
+        wide = [b.width() == (395 if isinstance(b, PinyinBoxes) else 260) for b in boxes]
+        assert all(wide) == (width == 1400)
+        if width == 1400:
+            assert all(s.width() >= 80 for s in win.inputs[1][0].syllables)
 
 
 def test_a_group_of_words_is_written_on_one_pad(app, tmp_path, monkeypatch):
@@ -1302,6 +1317,32 @@ def test_a_page_writes_at_most_three_characters_each_word_labelled(app, tmp_path
         assert "\n" not in text and text.startswith(w.pinyin) and text.endswith("; ".join(w.meanings[:2]))
 
 
+def test_a_label_s_meanings_are_in_ink_and_the_pinyin_beside_them_is_larger(app, tmp_path, monkeypatch):
+    """Their request, 6 December 2026, after the copy's label had it: the meanings, in 15 pt and grey
+    beside the pinyin, were hard to read on the tablet at its angle. Pinyin alone stays in LABEL_PT,
+    and the label's line on the pad is as high as its largest text."""
+    import re
+
+    from PySide6.QtGui import QFontMetricsF
+
+    from chinese_daily import theme
+    from chinese_daily.drawing import LABEL_PT, READING_PT
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0453"])  # 再
+    w = store.word("L1-0453")
+    assert win.prompt == "both" and win.pad.label_pt == READING_PT
+    assert win.pad._bands()[0] >= QFontMetricsF(theme.font(READING_PT)).lineSpacing()
+    sizes = {}
+    for prompt in ("both", "pinyin", "meaning"):
+        win.prompt = prompt
+        label = win._pad_label(w)
+        assert theme.MUTED not in label and "15pt" not in label
+        sizes[prompt] = [float(s) for s in re.findall(r"font-size:([\d.]+)pt", label)]
+    assert sizes == {"both": [READING_PT, LABEL_PT], "pinyin": [LABEL_PT], "meaning": [LABEL_PT]}
+    win.pad.start([store.strokes("再")], labels=["zài"])  # no size of its own: a line as before
+    assert win.pad.label_pt == LABEL_PT
+
+
 def pen_display_pad(store, words, label="<span style='font-size:22pt'>nǐ hǎo</span>"
                     "&nbsp;&nbsp;&nbsp;to like; to be fond of; to be happy; to be pleased"):
     """A pad the size of the Wacom One 13 at 135% (1422×800), labelled, with room for notes."""
@@ -1417,6 +1458,30 @@ def test_a_label_too_long_shows_its_first_meaning_clear_of_the_skip_before(pad, 
     pad.start([store.strokes("用")], labels=[full], short_labels=[short])  # one word: room for the whole label
     doc, _place, scale = pad._fitting(pad._label_rects(0, pad._layout()), full, short)
     assert doc.toPlainText().endswith("using") and scale == 1.0
+
+
+def test_a_label_too_long_even_at_the_least_scale_shrinks_until_it_fits(pad, store, monkeypatch):
+    """Their request, 6 December 2026: once labels were in 22 pt, 爱's label, written from its meanings
+    alone on a page of three words, was cut off after "affection; t" at MIN_TEXT_SCALE. A label now
+    shrinks as far as it needs to; a note still stops at MIN_TEXT_SCALE."""
+    from chinese_daily.drawing import LABEL_PT, MIN_TEXT_SCALE
+
+    full = (f"<span style='font-size:{LABEL_PT}pt'>to love; to be fond of; to like; affection; "
+            "to be inclined (to do sth); to tend to (happen)</span>")
+    pad.start([store.strokes(c) for c in "再爱在"], [1, 1, 1], labels=[full] * 3)  # no short label
+    painted = []
+    real = pad._paint_line
+
+    def spy(p, rects, text, bottom=False, shorter="", least=MIN_TEXT_SCALE):
+        painted.append(pad._fitting(rects, text, shorter, least))
+        real(p, rects, text, bottom, shorter, least)
+
+    monkeypatch.setattr(pad, "_paint_line", spy)
+    pad.grab()
+    assert len(painted) == 3
+    for doc, rect, scale in painted:
+        assert scale < MIN_TEXT_SCALE and doc.idealWidth() * scale <= rect.width() + 0.5  # whole
+    assert pad._fitting(pad._label_rects(1, pad._layout()), full)[2] == MIN_TEXT_SCALE  # as a note would be
 
 
 def test_undo_stands_at_the_start_of_the_label_line_well_apart_from_done(pad, store):
@@ -2056,6 +2121,26 @@ def test_the_copy_page_names_the_character_copied_alone(app, tmp_path, monkeypat
     assert "在" not in shown
 
 
+def test_a_copy_label_s_reading_is_larger_than_its_meanings_which_are_in_ink(pad, store):
+    """Their request, 6 December 2026: 在 was drawn for 再, whose label's meanings, in 15 pt grey,
+    went unread on the tablet. The meanings are what tells two characters read alike apart; the
+    reading is still the larger, and the label's line on the pad has room for it."""
+    from PySide6.QtGui import QFontMetricsF
+
+    from chinese_daily import theme
+    from chinese_daily.drawing import READING_PT, LABEL_PT
+    from chinese_daily.window import LessonWindow
+
+    assert READING_PT > LABEL_PT
+    for short in (False, True):
+        label = LessonWindow._copy_label("zài", ["again", "then (after that)"], short=short)
+        assert label.count(f"font-size:{READING_PT}pt") == 1 and label.count(f"font-size:{LABEL_PT}pt") == 1
+        assert theme.MUTED not in label and "15pt" not in label and ("then (after that)" in label) is not short
+    zai = store.strokes("再")
+    pad.start([zai, zai], [2], [set(range(len(zai.medians))), set()], labels=[label], whole=[False, True], copy=True)
+    assert pad._bands()[0] >= QFontMetricsF(theme.font(READING_PT)).lineSpacing()
+
+
 def test_the_copy_page_shows_the_parts_and_origin_of_the_character_copied(app, tmp_path, monkeypatch):
     """Their request, 6 December 2026: the copy of 候 showed its reading and meanings alone."""
     import re
@@ -2218,3 +2303,20 @@ def test_narrow_boxes_have_switches_no_wider_than_themselves(pad, store):
     pad.grab()  # the words shrunk to fit
     pad.start(chars[:1], copy=True)
     assert pad._layout().switches == [QRectF()]
+
+
+def test_the_copy_page_reads_its_character_out_as_it_opens(app, tmp_path, monkeypatch):
+    """Their request, 6 December 2026: the result of 家人 read 家人 out, the copy of 家 after it read
+    nothing, and 人 was drawn in the copy's box. 现 is no word of the course and has no clip."""
+    none_given(monkeypatch)
+    for wid, written, clips in (("L1-0171", "人", [("word", "L1-0169")]), ("L1-0399", "在", [])):  # 家人, 现在
+        store, win = lesson(app, tmp_path / wid, monkeypatch, [wid])
+        for k, median in enumerate(store.strokes(written).medians):
+            if k not in win.pad.boxes[1].given:
+                draw(win.pad, 1, median)
+        win.shown_at -= 2.0
+        win._check()  # the first character not written
+        said = []
+        win.speech = type("Said", (SilentSpeech,), {"play_all": lambda self, items: said.append(list(items))})()
+        win._next()
+        assert win.direction == "copy" and said == [clips]

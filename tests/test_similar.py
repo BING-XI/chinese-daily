@@ -431,7 +431,8 @@ def test_a_look_alike_test_leaves_out_words_another_of_the_characters_also_makes
     examples = store.similar_group("shape-大太犬").examples
     words = [e.zh for e in examples]
     assert "[大]学" in words and "不[大]" not in words  # 不太 is a course word too
-    assert all(e.zh.count("[") == 1 and len(e.zh) > 3 for e in examples)  # no word of one character
+    # no word of one character, but for 太, learned in no longer word (since 2026-12-06)
+    assert all(e.zh.count("[") == 1 and (len(e.zh) > 3 or e.zh == "[太]") for e in examples)
     first = next(e for e in examples if e.zh == "[大]学")
     assert first.pinyin == "[dà]xué" and first.filled("大") == ("大学", "dàxué")
 
@@ -721,3 +722,17 @@ def test_the_page_of_characters_read_alike_and_its_test(app, store):
     assert win.gaps_checked and "100%" in page_text(win) and "SOUND-ALIKE CHARACTERS" in page_text(win)
     win._enter()
     assert store.attempts("sound-dao4", store.study_day(), direction="similar") == [1.0]
+
+
+def test_a_mixed_up_character_learned_alone_is_not_asked_for_in_a_word_with_one_not_learned(store):
+    """Their report, 6 December 2026: 很 and 最 were compared with ____难说 between 最后 and 最好, 难
+    not learned and no meaning shown (很难说 has none in the course)."""
+    learn(store, "L1-0146", "L1-0492", "L1-0494", "L1-0493")  # 很, 最, 最后, 最好
+    group = store.mixup_group("最", "很", store.study_day())
+    s = session(store)
+    for _ in range(20):
+        gaps = s.gaps(group)
+        assert {ex.zh for ex, _fits in gaps} == {"[很]", "[最]后", "[最]好"}
+        assert all(ex.en for ex, _fits in gaps)
+    [alone] = [ex for ex, _fits in s.gaps(group) if ex.zh == "[很]"]
+    assert (alone.pinyin, alone.en, alone.word) == ("[hěn]", "very; quite", "L1-0146")

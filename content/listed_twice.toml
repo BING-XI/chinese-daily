@@ -1,0 +1,399 @@
+# Entries the HSK list gives twice for one word, once for each part of speech: the same characters
+# and the same pinyin, where the later entry's meaning is one the earlier entry's page already shows
+# and its test already takes (好 the adverb, so; very, is the third use of 好 good). Such an entry
+# is no word of its own: tools/build_content.py gives it the source "twice", so that it never comes
+# as a new word, and adds its part of speech to the earlier entry's; a word begun before is let go
+# (Store._migrate). Their request of 2026-12-06, after the HSK 2 好 came as a new word, read on one
+# page with the HSK 1 好 that already taught its meaning.
+#
+# Every later entry written and read like an earlier one was checked on 2026-12-06. Under `twice`
+# are those folded into the earlier entry, with the meaning it shows for them. Under `own` are those
+# that stay words of their own, because the earlier entry shows nothing of what they mean, with what
+# the HSK list means by them. Until 2026-12-06 the pages of 25 of these showed the earlier entry's
+# dictionary glosses (花 to spend showed flower); since then each has its own meanings in
+# content/plain_meanings.toml. tests/test_listed_twice.py checks that every later entry is in one
+# list or the other, that the earlier entry of each `twice` takes its `meaning`, and that each
+# `own` entry's page shows its `means` and none of the earlier entry's meanings.
+
+[[twice]]
+id = "L2-0214"  # 好, the adverb
+into = "L1-0138"  # 好, good
+meaning = "so; very"
+
+[[twice]]
+id = "L2-0245"  # 会, the noun
+into = "L1-0160"  # 会, can
+meaning = "meeting; gathering"
+
+[[twice]]
+id = "L2-0145"  # 对, the preposition and verb
+into = "L1-0092"  # 对, right
+meaning = "to; towards; for"
+
+[[twice]]
+id = "L2-0387"  # 那, the conjunction
+into = "L1-0254"  # 那, that
+meaning = "then; in that case"
+
+[[twice]]
+id = "L2-0148"  # 多, the adverb
+into = "L1-0094"  # 多, many
+meaning = "how"
+
+[[twice]]
+id = "L2-0120"  # 等, the particle and noun
+into = "L1-0068"  # 等, to wait for
+meaning = "and so on; etc."
+
+[[twice]]
+id = "L2-0602"  # 小, the prefix (小王)
+into = "L1-0401"  # 小, small
+meaning = "young"
+
+[[twice]]
+id = "L2-0340"  # 老, the prefix (老王)
+into = "L1-0207"  # 老, old
+meaning = "old (of people)"
+
+[[twice]]
+id = "L2-0713"  # 站, the verb
+into = "L1-0461"  # 站, the noun
+meaning = "to stand"
+
+[[twice]]
+id = "L2-0649"  # 一会儿, the adverb
+into = "L1-0432"  # 一会儿
+meaning = "in a moment"
+
+[[twice]]
+id = "L2-0482"  # 省, the verb
+into = "L2-0481"  # 省, the noun
+meaning = "to save; to economize"
+
+[[twice]]
+id = "L3-0896"  # 正, the adjective
+into = "L1-0472"  # 正, the adverb
+meaning = "straight"
+
+[[twice]]
+id = "L3-0009"  # 白, the adverb
+into = "L1-0006"  # 白, white
+meaning = "in vain"
+
+[[twice]]
+id = "L3-0279"  # 过去, the noun
+into = "L2-0209"  # 过去, the verb
+meaning = "the past"
+
+[[twice]]
+id = "L3-0800"  # 信, the verb
+into = "L2-0617"  # 信, a letter
+meaning = "to believe"
+
+[[twice]]
+id = "L3-0487"  # 米, the noun
+into = "L2-0376"  # 米, the measure word
+meaning = "rice"
+
+[[twice]]
+id = "L3-0523"  # 排, the verb
+into = "L2-0407"  # 排, a row
+meaning = "to line up; to arrange"
+
+[[twice]]
+id = "L3-0030"  # 背, the noun
+into = "L2-0017"  # 背, the verb
+meaning = "the back of the body"
+
+[[twice]]
+id = "L3-0103"  # 初, the prefix (初一)
+into = "L3-0102"  # 初, the adverb
+meaning = "first; early"
+
+[[twice]]
+id = "L4-0046"  # 别, the verb
+into = "L1-0025"  # 别, the adverb
+meaning = "to leave; to part (from)"
+
+[[twice]]
+id = "L4-0327"  # 花, the adjective
+into = "L1-0150"  # 花, a flower
+meaning = "fancy pattern"
+
+[[twice]]
+id = "L4-0288"  # 关, the noun
+into = "L1-0125"  # 关, to close
+meaning = "mountain pass"
+
+[[twice]]
+id = "L4-0059"  # 才, the noun
+into = "L2-0046"  # 才, the adverb
+meaning = "ability; talent"
+
+[[twice]]
+id = "L4-0718"  # 挺, the verb
+into = "L2-0541"  # 挺, the adverb
+meaning = "to straighten up"
+
+[[twice]]
+id = "L4-0760"  # 喂, to feed
+into = "L2-0574"  # 喂, hey
+meaning = "to feed"
+
+[[twice]]
+id = "L4-0107"  # 出口, to export
+into = "L2-0070"  # 出口, an exit
+meaning = "to export"
+
+[[twice]]
+id = "L5-0101"  # 称, the verb at HSK 5
+into = "L2-0062"  # 称, the verb at HSK 2
+meaning = "to name"
+
+[[twice]]
+id = "L5-0441"  # 刻, the verb
+into = "L2-0324"  # 刻, the measure word
+meaning = "to carve"
+
+[[twice]]
+id = "L5-0295"  # 怪, the verb
+into = "L4-0287"  # 怪, strange
+meaning = "to blame"
+
+[[twice]]
+id = "L5-0559"  # 品, the suffix (产品)
+into = "L5-0558"  # 品, the verb
+meaning = "product; goods"
+
+[[twice]]
+id = "L6-1043"  # 长, the suffix (校长)
+into = "L2-0715"  # 长, the verb
+meaning = "chief; head"
+
+[[twice]]
+id = "L6-0536"  # 力, the suffix (能力)
+into = "L3-0443"  # 力, power
+meaning = "power; ability"
+
+[[twice]]
+id = "L6-0824"  # 土, the adjective
+into = "L3-0730"  # 土, earth
+meaning = "local"
+
+[[twice]]
+id = "L6-0752"  # 首, the noun
+into = "L4-0660"  # 首, the measure word
+meaning = "head; chief"
+
+[[twice]]
+id = "L6-0479"  # 局, the measure word
+into = "L4-0422"  # 局, an office
+meaning = "round"
+
+[[twice]]
+id = "L6-0547"  # 料, the noun
+into = "L6-0546"  # 料, the verb
+meaning = "material; stuff"
+
+[[twice]]
+id = "L6-1128"  # 族, the suffix (上班族)
+into = "L6-1127"  # 族, a race or clan
+meaning = "clan"
+
+[[twice]]
+id = "L6-0453"  # 界, the suffix (教育界)
+into = "L6-0452"  # 界, a boundary
+meaning = "realm"
+
+[[twice]]
+id = "L7-0948"  # 度, the suffix (温度)
+into = "L2-0139"  # 度, a degree
+meaning = "degree"
+
+[[twice]]
+id = "L7-0109"  # 报, the verb
+into = "L3-0024"  # 报, the noun
+meaning = "to report; to announce"
+
+[[twice]]
+id = "L7-4145"  # 痛, the adverb
+into = "L3-0722"  # 痛, the adjective
+meaning = "deeply"
+
+[[twice]]
+id = "L7-1095"  # 非, the prefix (非法)
+into = "L4-0236"  # 非, the adverb
+meaning = "non-; un-"
+
+[[twice]]
+id = "L7-3056"  # 盘, the verb
+into = "L4-0548"  # 盘, a tray
+meaning = "to coil"
+
+[[twice]]
+id = "L7-3251"  # 签, the noun
+into = "L5-0579"  # 签, to sign
+meaning = "visa"
+
+[[twice]]
+id = "L7-2904"  # 命, the verb
+into = "L6-0592"  # 命, life
+meaning = "order or command"
+
+[[twice]]
+id = "L7-3303"  # 且, the conjunction
+into = "L7-3302"  # 且, the adverb
+meaning = "and; moreover"
+
+[[twice]]
+id = "L7-0449"  # 成年, the adverb
+into = "L7-0448"  # 成年, the verb
+meaning = "the whole year"
+
+[[own]]
+id = "L2-0589"  # 下, the measure word (below; next is L1-0389)
+means = "time; stroke"
+
+[[own]]
+id = "L2-0356"  # 两, the weight (two is L1-0215)
+means = "liang (50 grams)"
+
+[[own]]
+id = "L2-0257"  # 家, the suffix (home is L1-0169)
+means = "-ist; -er (an expert)"
+
+[[own]]
+id = "L2-0243"  # 回, the measure word (to go back is L1-0154)
+means = "time (occurrence)"
+
+[[own]]
+id = "L2-0339"  # 老, the adverb (old is L1-0207)
+means = "always; keep (doing)"
+
+[[own]]
+id = "L2-0164"  # 分, the verb (a minute is L1-0109)
+means = "to divide; to share out"
+
+[[own]]
+id = "L2-0232"  # 花, the verb (a flower is L1-0150)
+means = "to spend (money, time)"
+
+[[own]]
+id = "L2-0378"  # 面, flour; noodles (the face is L2-0377)
+means = "flour; noodles"
+
+[[own]]
+id = "L3-0355"  # 叫, the preposition (to call is L1-0176)
+means = "by"
+
+[[own]]
+id = "L3-0475"  # 毛, hair (ten cents is L1-0231)
+means = "hair; feather; wool"
+
+[[own]]
+id = "L3-0628"  # 生, the adjective (to be born is L2-0477)
+means = "raw; unfamiliar"
+
+[[own]]
+id = "L3-0724"  # 头, the adjective (the head is L2-0549)
+means = "first"
+
+[[own]]
+id = "L3-0521"  # 怕, the adverb (to fear is L2-0406)
+means = "perhaps; probably"
+
+[[own]]
+id = "L3-0007"  # 把, the measure word (take … and is L3-0006)
+means = "for counting things with handles"
+
+[[own]]
+id = "L3-0599"  # 任, the conjunction (to appoint is L3-0598)
+means = "no matter (how, what)"
+
+[[own]]
+id = "L3-0752"  # 为, the preposition (to act as is L3-0751)
+means = "by"
+
+[[own]]
+id = "L4-0860"  # 要, the conjunction (to want is L1-0423)
+means = "if"
+
+[[own]]
+id = "L4-0124"  # 次, the adjective (a time is L1-0053)
+means = "second; next in order; inferior"
+
+[[own]]
+id = "L4-0051"  # 并, the verb (and is L3-0052)
+means = "to combine; to join"
+
+[[own]]
+id = "L4-0952"  # 支, the verb (for counting pens is L3-0902)
+means = "to support; to prop up"
+
+[[own]]
+id = "L4-0340"  # 火, the adjective (fire is L3-0311)
+means = "popular; hot"
+
+[[own]]
+id = "L4-0556"  # 批, the measure word (to criticize is L4-0555)
+means = "batch; group"
+
+[[own]]
+id = "L5-0153"  # 打, the preposition (to hit is L1-0056)
+means = "from; since"
+
+[[own]]
+id = "L5-0893"  # 一下儿, the adverb (a bit, once is L1-0434)
+means = "all at once; suddenly"
+
+[[own]]
+id = "L5-0246"  # 封, the verb (for counting letters is L2-0169)
+means = "to seal; to close"
+
+[[own]]
+id = "L5-0530"  # 牛, the adjective (an ox is L3-0515)
+means = "awesome (slang)"
+
+[[own]]
+id = "L6-0030"  # 本, the pronoun and adverb (for counting books is L1-0022)
+means = "this; one's own; originally"
+
+[[own]]
+id = "L6-0123"  # 成, the measure word (to become is L2-0063)
+means = "a tenth (10%)"
+
+[[own]]
+id = "L6-0443"  # 节, the verb (a festival is L2-0288)
+means = "to save; to economise"
+
+[[own]]
+id = "L6-0778"  # 所, the particle (a place is L3-0691)
+means = "that which"
+
+[[own]]
+id = "L6-0291"  # 副, the measure word (deputy is L6-0290)
+means = "pair; set"
+
+[[own]]
+id = "L7-1233"  # 该, the pronoun (should is L2-0172)
+means = "this; the above-mentioned"
+
+[[own]]
+id = "L7-4547"  # 像, the noun (to resemble is L2-0601)
+means = "image; portrait"
+
+[[own]]
+id = "L7-5340"  # 之, the particle (him, her, it is L7-5339)
+means = "'s; of (literary)"
+
+[[own]]
+id = "L7-5217"  # 则, the measure word (but; then is L7-5216)
+means = "for counting news items and notices"
+
+[[own]]
+id = "L7-2774"  # 码, the measure word (to stack is L7-2773)
+means = "for counting matters; yard (unit of length)"
+
+[[own]]
+id = "L7-2762"  # 麻, the adjective (hemp is L7-2761)
+means = "numb; tingling"

@@ -59,9 +59,11 @@ TESTS = (
     "right. A character that falls short is copied afterwards beside its printed form. <b>Speaking</b> "
     f"shows the characters, and you say the word; {_pct(WRITE_RIGHT)} is right there too.</p>"
     "<p>A word is read before it is written or said. One that is right at its first try of the day is "
-    f"passed for the day. One that is missed comes back {'once' if RETRIES == 1 else f'{RETRIES} times'} "
-    "more in the round; if it is not passed then, it stays due and waits for a later round.</p>"
-    "<p>Some characters are two words of the course, each with its own reading: 地 is de, which makes "
+    "passed for the day. "
+    + ("One that is missed comes back later in the round until it is passed.</p>" if RETRIES is None else
+       f"One that is missed comes back {'once' if RETRIES == 1 else f'{RETRIES} times'} more in the round; "
+       "if it is not passed then, it stays due and waits for a later round.</p>")
+    + "<p>Some characters are two words of the course, each with its own reading: 地 is de, which makes "
     "an adverb, and dì, the earth. The characters do not say which is meant, so a page that reads one "
     "of them has the other on it as well. Both are tested at the day's first test of either. When one "
     "comes back, the other stands beside it with its boxes filled in, and is not tested again.</p>"

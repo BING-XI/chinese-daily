@@ -19,7 +19,9 @@ the button then undoes the skip. The test is over when every word is written or 
 Each stroke is checked when the pen lifts (strokes.py). Strokes may come in any order and either way
 round, and each has to be the right shape, and in the right place relative to the strokes already
 written, allowing for the size, position and proportions of your writing. Strokes that meet at a
-corner may be written in one, without lifting the pen. Printed strokes are drawn in
+corner may be written in one, without lifting the pen, and a stroke that turns a corner may be written
+in parts, each of which is right by itself and shows as that part of the printed stroke (part_outline).
+Printed strokes are drawn in
 the hanzi font of the reading pages (glyphs.py). A right stroke is replaced by the printed stroke,
 drawn at the printed size and place in the box, whatever the size and place of your writing, as are
 hints and the answer. A wrong one shows red and fades, and the top of the pad says why ("Wrong place",
@@ -80,12 +82,15 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen, QScreen, QTextDocument
+from PySide6.QtGui import (QColor, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPainterPathStroker, QPen,
+                           QScreen, QTextDocument)
 from PySide6.QtWidgets import QWidget
 
 from . import recognise
@@ -93,13 +98,15 @@ from . import theme as t
 from .memory import WRITE_RIGHT
 from .paths import DATA
 from .glyphs import in_font, svg_path  # noqa: F401 (svg_path for the tests)
-from .strokes import TAP, Character, Point, Writing, _length
+from .strokes import TAP, Character, Point, Writing, _cut, _length
 
 HINT_AFTER = 2  # misses in a row before the pad shows a stroke
 MISTAKE_COST = 0.25  # strokes' worth of the score each wrong stroke takes off
 MISREAD_SCORE = WRITE_RIGHT - 0.01  # a character drawn whole that reads as another scores at most this
 STROKE_HALF = 3.5  # a stroke this many times its checker's limits off counts half (stroke_worth)
 FADE_MS = 600
+PART_CORNER = 60  # how far round a corner, in box units, a part's share of the printed stroke goes
+PART_LANE = 260  # the width, in box units, of the band along a part's line that its share of the printed stroke lies in
 MESSAGE_MS = 1800
 STROKE_LOG = DATA / "strokes.jsonl"
 GAP, WORD_GAP, ROW_GAP = 16, 64, 20  # between a word's boxes, between words, between rows
@@ -115,8 +122,38 @@ MODES = ("Autocorrect", "Freehand")  # a box's switch: each stroke checked as th
 MODE_WIDTH, MODE_HEIGHT = 124, 32  # each of its halves, at most: the switch is no wider than its box
 LINE_GAP = 6  # between a label line and its boxes, and between the boxes and their notes
 PIECE_GAP = "&nbsp;&nbsp;&nbsp;"  # between the pieces of a label (pinyin, meanings) or of the notes (parts)
-LABEL_PT, TEXT_PT, PART_PT = 22, 12, 18  # a label's pinyin, other text, a part's character
-MIN_TEXT_SCALE = 0.6  # how far a label or note too long for its line is shrunk (then cut off)
+LABEL_PT, TEXT_PT, PART_PT = 22, 12, 18  # a label's meanings or pinyin alone, other text, a part's character
+READING_PT = 32  # a label's pinyin beside its meanings, larger than they are (LessonWindow._pad_label, _copy_label)
+LABEL_SIZE = re.compile(r"font-size:\s*([\d.]+)pt")  # the sizes a label's text is set in (start)
+# how far a note, or a label beside its boxes, too long for its room is shrunk (then cut off); a label
+# on its line above the boxes is shrunk until it fits (paintEvent)
+MIN_TEXT_SCALE = 0.6
+
+
+def part_outline(outline: QPainterPath, line: list[Point], rest: list[list[Point]] = ()) -> QPainterPath:
+    """The share of a printed stroke's outline that lies along this part of its line (a part of a
+    turning stroke written by itself: Writing.part_lines): what is within half PART_LANE of the
+    line, cut square at its ends, and not along the `rest` of the stroke further than PART_CORNER
+    from where that leaves the part (the corner itself goes with the part)."""
+    def band(points: list[Point]) -> QPainterPath:
+        path = QPainterPath(QPointF(*points[0]))
+        for x, y in points[1:]:
+            path.lineTo(x, y)
+        stroker = QPainterPathStroker()
+        stroker.setWidth(PART_LANE)
+        stroker.setCapStyle(Qt.FlatCap)
+        stroker.setJoinStyle(Qt.RoundJoin)
+        return stroker.createStroke(path)
+
+    shown = outline.intersected(band(line))
+    for other in rest:
+        length = _length(other)
+        if length <= PART_CORNER:
+            continue
+        at_start = min(math.dist(other[0], q) for q in (line[0], line[-1])) < min(math.dist(other[-1], q) for q in (line[0], line[-1]))
+        head, tail = _cut(other, PART_CORNER / length if at_start else 1 - PART_CORNER / length)
+        shown = shown.subtracted(band(tail if at_start else head))
+    return shown
 
 
 def stroke_worth(closeness: float) -> float:
@@ -207,7 +244,8 @@ class _Box:
         """What the strokes drawn without being shown count for."""
         if not self.writing:
             return 0.0
-        return float(sum(stroke_worth(x) for k, x in zip(self.writing.labels, self.writing.closeness())
+        w = self.writing  # a part of a turning stroke counts for its share of the stroke
+        return float(sum(stroke_worth(x) * share for k, x, share in zip(w.owners(), w.closeness(), w.shares())
                          if k not in self.hinted and k not in self.given))
 
     @property
@@ -259,6 +297,7 @@ class DrawingPad(QWidget):
         self.failed: list[tuple[QPainterPath, int]] = []  # (pen path, box) fading out
         self.words: list[int] = []  # characters in each word, in order
         self.labels: list[str] = []  # each word's label (HTML), shown above its boxes
+        self.label_pt = LABEL_PT  # the largest size of the labels' text (start), whose line their line is as high as
         self.short_labels: list[str] = []  # each with one meaning, for a label too long for its room
         self.notes: list[str] = []  # each word's parts written so far (HTML), shown under its boxes
         self.explain = False  # whether there is room for notes
@@ -301,6 +340,7 @@ class DrawingPad(QWidget):
         self.inked_order = []
         self.undone = []
         self.labels = list(labels) if labels else [""] * len(self.words)
+        self.label_pt = max([LABEL_PT, *(float(s) for text in self.labels for s in LABEL_SIZE.findall(text))])
         self.short_labels = list(short_labels) if short_labels else [""] * len(self.words)
         self.notes = [""] * len(self.words)
         self.explain = explain
@@ -544,7 +584,7 @@ class DrawingPad(QWidget):
     def _bands(self) -> tuple[float, float]:
         """The height above each row's boxes for its label line (the words' labels and Skip
         buttons), and under them for the line of notes, with labels above the boxes."""
-        line = QFontMetricsF(t.font(LABEL_PT)).lineSpacing() if any(self.labels) else 0.0
+        line = QFontMetricsF(t.font(self.label_pt)).lineSpacing() if any(self.labels) else 0.0
         if len(self.words) > 1 or self.whole or not self.copy:  # room for Done and Undo, whichever way a box is switched
             line = max(line, SKIP_HEIGHT)
         label = line + LINE_GAP if line else 0.0
@@ -840,6 +880,7 @@ class DrawingPad(QWidget):
                     "char": box.char.ch, "font": box.font, "stroke": verdict.stroke, "labels": w.labels,
                     "of": box.total,
                     "ok": verdict.ok, "reason": verdict.reason, "nearly": verdict.nearly,
+                    **({"part": True} if verdict.part else {}),  # part of a turning stroke, the rest still to write
                     "frame": [round(v, 3) for v in w.frame],
                     "points": [[round(x), round(y)] for x, y in drawn],
                     **({"whole": True} if whole else {}),
@@ -896,6 +937,8 @@ class DrawingPad(QWidget):
                 p.setBrush(brush)
                 for n in strokes:
                     p.drawPath(box.outlines[n])
+            for n, line, rest in box.writing.part_lines():  # the parts written of a turning stroke not yet whole
+                p.drawPath(part_outline(box.outlines[n], line, rest))
             p.setBrush(Qt.NoBrush)
             for colour, strokes in ((ink, box.inked if misread or not box.judged else []), (red, box.wrong_ink)):
                 p.setPen(QPen(colour, 30, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))  # in box units
@@ -961,9 +1004,10 @@ class DrawingPad(QWidget):
                 continue
             if layout.beside:
                 self._paint_block(p, rect, text.replace(PIECE_GAP, "<br>"))
-            else:  # the label, or else its first meaning alone, and that shrunk if need be
+            else:  # the label, or else its first meaning alone, and that shrunk as far as need be
                 short = self.short_labels[word] if word < len(self.short_labels) else ""
-                self._paint_line(p, self._label_rects(word, layout), text, bottom=True, shorter=short)
+                # never cut off (their request, 2026-12-06, when the larger labels were, at MIN_TEXT_SCALE)
+                self._paint_line(p, self._label_rects(word, layout), text, bottom=True, shorter=short, least=0.0)
         if self.explain:
             for rect, text in zip(layout.notes, self.notes):
                 if text and layout.beside:
@@ -1012,8 +1056,10 @@ class DrawingPad(QWidget):
         return [rect.adjusted(inset, 0, -inset, 0), rect.adjusted(start, 0, -right, 0)]
 
     @staticmethod
-    def _fitting(rects: list[QRectF], text: str, shorter: str = "") -> tuple[QTextDocument, QRectF, float]:
-        """Where a line of rich text goes (_paint_line): the text laid out, the rect and the scale."""
+    def _fitting(rects: list[QRectF], text: str, shorter: str = "",
+                 least: float = MIN_TEXT_SCALE) -> tuple[QTextDocument, QRectF, float]:
+        """Where a line of rich text goes (_paint_line): the text laid out, the rect and the scale,
+        which is no less than `least`."""
         for candidate in [text] + ([shorter] if shorter and shorter != text else []):
             doc = QTextDocument()
             doc.setDocumentMargin(0)
@@ -1024,14 +1070,15 @@ class DrawingPad(QWidget):
             if rect is not None:
                 return doc, rect, 1.0
         rect = rects[-1]
-        return doc, rect, max(MIN_TEXT_SCALE, min(1.0, rect.width() / width)) if width > 0 else 1.0
+        return doc, rect, max(least, min(1.0, rect.width() / width)) if width > 0 else 1.0
 
     def _paint_line(self, p: QPainter, rects: list[QRectF], text: str, bottom: bool = False,
-                    shorter: str = "") -> None:
+                    shorter: str = "", least: float = MIN_TEXT_SCALE) -> None:
         """Rich text on one line, centred in the first of `rects` it fits in; or else `shorter` (a
-        label with one meaning), likewise; or else the last tried, shrunk to fit the last of `rects`
-        (down to MIN_TEXT_SCALE, then cut off); `bottom`: against its bottom edge."""
-        doc, rect, scale = self._fitting(rects, text, shorter)
+        label with one meaning), likewise; or else the last tried, shrunk to fit the last of `rects`,
+        down to `least` and then cut off (a label's `least` is 0, so that it shrinks until it fits);
+        `bottom`: against its bottom edge."""
+        doc, rect, scale = self._fitting(rects, text, shorter, least)
         width, height = doc.idealWidth(), doc.size().height()
         if rect.width() <= 0 or width <= 0:
             return

@@ -8,7 +8,7 @@ import pytest
 
 from chinese_daily.paths import CONTENT_DB
 from chinese_daily.store import Store
-from chinese_daily.strokes import TURNS, Writing, _resample, legs, without_hook
+from chinese_daily.strokes import Writing, _resample, legs, segments, without_hook
 
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
@@ -271,29 +271,69 @@ def test_a_stroke_written_without_its_hook_is_taken(store, ch, k, nearly):
     assert w.complete
 
 
-def test_lifting_the_pen_at_a_corner_says_the_stroke_turns(store):
-    """又's ㇇ in 对 is one stroke: its horizontal alone gets TURNS, and the whole stroke is taken.
-    (For an hour on 6 December 2026 the horizontal was kept on the pad, neither right nor wrong,
-    for a later stroke to finish; they had not asked for that, and wrong strokes were kept too.)"""
+def test_a_turning_stroke_may_be_written_in_parts_each_right_by_itself(store):
+    """又's ㇇ in 对 as a horizontal and then the rest (their request, 6 December 2026): each part is
+    right when written, and the stroke is written once both are. Until then the horizontal alone was
+    refused with "This stroke turns a corner, so the pen must stay down as you round it"."""
     char = store.strokes("对")
     w = Writing(char)
     for n in (3, 2, 4, 1):  # 寸 and the dot first, as written on 2026-11-29
         assert w.add(written(char.medians[n])).ok
-    verdict = w.add(written(legs(char.medians[0])[0]))  # up to the corner
-    assert not verdict.ok and verdict.reason == TURNS and 0 not in w.done
-    assert not w.add(written(legs(char.medians[0])[1])).ok and 0 not in w.done  # nor does the rest finish it
-    assert w.add(written(char.medians[0])).ok and w.complete
+    first, rest = segments(char.medians[0])
+    verdict = w.add(written(first))
+    assert verdict.ok and verdict.part and verdict.stroke == 0 and 0 not in w.done and not w.complete
+    assert [k for k, _line, _rest in w.part_lines()] == [0]
+    assert not w.add(written(first)).ok  # the same part again
+    verdict = w.add(written(rest)[::-1])  # either way round
+    assert verdict.ok and not verdict.part and verdict.stroke == 0 and w.complete and not w.part_lines()
+    assert max(w.closeness()) < 1
 
 
-def test_the_part_after_the_corner_says_so_too(store):
-    """艮's 𠃍 in 很 written as a horizontal and then a vertical: the vertical gets TURNS."""
+def test_the_parts_of_a_turning_stroke_may_come_in_any_order(store):
+    """艮's 𠃍 in 很: the vertical first, other strokes between, then the horizontal."""
     char = store.strokes("很")
-    k = next(k for k, m in enumerate(char.medians) if len(legs(m)) == 2 and char.parts and char.parts[k] == 1)
+    k = next(k for k, m in enumerate(char.medians) if len(segments(m)) == 2 and char.parts and char.parts[k] == 1)
     w = Writing(char)
     for n in range(k):  # 彳 first
         assert w.add(written(char.medians[n])).ok
-    verdict = w.add(written(legs(char.medians[k])[1]))  # from the corner on
-    assert not verdict.ok and verdict.reason == TURNS
+    across, down = segments(char.medians[k])
+    assert w.add(written(down)).part and k not in w.done
+    assert w.add(written(char.medians[k + 1])).ok
+    assert w.add(written(across)).ok  # which may be taken for another horizontal of 艮 until that is written
+    for n in range(k + 2, len(char.medians)):
+        assert w.add(written(char.medians[n])).ok
+    assert w.complete and not w.part_lines()
+
+
+def test_a_turning_stroke_begun_in_parts_may_still_be_written_whole(store):
+    char = store.strokes("对")
+    w = Writing(char)
+    for n in (3, 2, 4, 1):
+        assert w.add(written(char.medians[n])).ok
+    assert w.add(written(segments(char.medians[0])[0])).part
+    assert w.add(written(char.medians[0])).ok and w.complete and not w.part_lines()
+    assert len(w.strokes) == 5  # the part is dropped, uncounted
+
+
+def test_a_part_of_a_turning_stroke_in_the_wrong_place_is_wrong(store):
+    char = store.strokes("对")
+    w = Writing(char)
+    for n in (3, 2, 4, 1):
+        assert w.add(written(char.medians[n])).ok
+    low = [(x, y + 400) for x, y in segments(char.medians[0])[0]]
+    assert not w.add(written(low)).ok and not w.part_lines()
+
+
+def test_a_stroke_with_two_corners_may_be_written_in_three_parts_or_two(store):
+    char = next(c for c in map(store.strokes, "马弓与") if c and any(len(segments(m)) == 3 for m in c.medians))
+    k = next(k for k, m in enumerate(char.medians) if len(segments(m)) == 3)
+    a, b, c = segments(char.medians[k])
+    w = Writing(char)
+    assert w.add(written(a)).part and w.add(written(c)).part and k not in w.done
+    assert w.add(written(b)).ok and k in w.done
+    w = Writing(char)
+    assert w.add(written(a + b[1:])).part  # the first two segments in one
+    assert w.add(written(c)).ok and k in w.done
 
 
 def test_two_strokes_that_meet_at_a_corner_may_be_written_in_one(store):

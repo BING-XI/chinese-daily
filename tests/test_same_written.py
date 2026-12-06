@@ -16,7 +16,7 @@ from chinese_daily.store import Store  # noqa: E402
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
 DAO3, DAO4 = "L2-0109", "L2-0111"  # 倒 dǎo, to fall; 倒 dào, to pour: both verbs
-YIHUIR, YIHUIR2 = "L1-0432", "L2-0649"  # 一会儿 at HSK 1 and 2: the same word listed twice
+YIHUIR, YIHUIR2 = "L1-0432", "L2-0649"  # 一会儿 at HSK 1 and 2: the same word listed twice (content/listed_twice.toml)
 
 
 @pytest.fixture
@@ -133,12 +133,14 @@ def test_the_other_readings_of_characters_begun_come_first_at_the_levels_reached
     DE, DI, HAO3, HAO_ADV, HAO4 = "L1-0066", "L1-0069", "L1-0138", "L2-0214", "L4-0317"
     not_due(store, DE, HAO3, YIHUIR)  # HSK 1 words: 地 de, 好 hǎo, 一会儿
     assert store.word(HAO4).pinyin == "hào" and store.word(HAO_ADV).pinyin == "hǎo"
-    assert store.other_readings() == [DI]  # 好 hǎo (adverb, HSK 2) and 好 hào (HSK 4) wait
+    assert store.other_readings() == [DI]  # 好 hào (HSK 4) waits
     assert store.next_new(1) == [DI]
     not_due(store, DAO3)  # 倒 dǎo, an HSK 2 word: the course has reached HSK 2
     found = store.other_readings()
-    assert set(found) == {DI, HAO_ADV, DAO4}  # and 倒 dào; still not 好 hào, nor 一会儿 listed again at HSK 2
-    assert found[0] == DI and store.next_new(3) == found
+    # and 倒 dào; still not 好 hào, nor 好 the adverb (so; very, the third use of 好 hǎo) or 一会儿,
+    # listed again at HSK 2 (content/listed_twice.toml; 好 the adverb came until 2026-12-06)
+    assert set(found) == {DI, DAO4}
+    assert found[0] == DI and store.next_new(2) == found
 
 
 # ---------------------------------------------------------------- the other reading, brought in before a test
@@ -258,9 +260,10 @@ def test_two_missed_come_back_on_one_page_and_both_are_tested(store):
     assert {DAO3, DAO4} <= {st.ref for st in page} and s.shown_with(page) == []
 
 
-def test_a_new_word_missed_at_reading_comes_back_once_as_a_reading_test_beside_its_other_reading(store):
+def test_a_new_word_missed_at_reading_comes_back_as_a_reading_test_beside_its_other_reading(store):
     """With a pen display. Until 2026-12-04 it came back as a writing test, which the window gave
-    as a reading test of the word alone, and again after every miss."""
+    as a reading test of the word alone, and again after every miss. It comes back until its
+    reading is passed (again since 2026-12-06; from 2026-12-03 it came back only once)."""
     from chinese_daily.session import Step
 
     not_due(store, DE, AI, AIHAO, BA)
@@ -271,17 +274,20 @@ def test_a_new_word_missed_at_reading_comes_back_once_as_a_reading_test_beside_i
     assert (s.current().kind, s.current().ref) == ("intro", DI)
     s.finish_intro()
     pages = []
-    for _ in range(12):
+    for _ in range(30):
         if s.current().kind != "test":
             break
         page = s.group()
-        if any(st.ref == DI for st in page):
+        if any(st.ref == DI and st.direction == "read" for st in page):
             pages.append(([(st.ref, st.direction) for st in page if st.ref in (DE, DI)], s.shown_with(page)))
-        s.answer_group([Attempt(0.5 if st.ref == DI else 1.0) for st in page])
-    first, repeat = pages  # missed twice: it came back once
+        half = len(store.tries(DI, day)) < 2  # half right twice, then right
+        s.answer_group([Attempt(0.5 if st.ref == DI and half else 1.0) for st in page])
+    first, *repeats = pages
     assert sorted(first[0]) == [(DE, "read"), (DI, "read")] and first[1] == []
-    assert repeat == ([(DI, "read")], [DE])
-    assert len(store.tries(DI, day)) == 2 and not any(st.ref == DI for st in s.queue)
+    assert len(repeats) == 2  # half right on the first: two more, the last right
+    for tested, shown in repeats:  # 地 de on each: shown, or tested where its own follow-up test came due then
+        assert (DI, "read") in tested and (shown == [DE]) != ((DE, "read") in tested)
+    assert [score for score, _ in store.tries(DI, day)] == [0.5, 0.5, 1.0]
 
 
 def test_a_page_given_as_reading_tests_instead_gets_the_words_written_the_same_way(store):

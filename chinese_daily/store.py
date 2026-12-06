@@ -417,6 +417,23 @@ class Store:
             self._rebuild_memories()
             self.db.execute(f"PRAGMA user_version = {MEMORY_RULES}")
             self.db.commit()
+        self._let_go_of_folded()
+
+    def _let_go_of_folded(self) -> None:
+        """Let go of each word begun that is now folded into an earlier entry of the same word (its
+        source is "twice": content/listed_twice.toml), since it is no word of its own: its memories
+        go. One begun today came as an extra new word of the day, brought in early beside the word
+        written alike (Session._bring_other_readings), so the day's extra new words go down by one
+        with it, and no other new word comes in its place. Their request of 2026-12-06, the day the
+        HSK 2 好 came beside 好."""
+        folded = "SELECT id FROM c.words WHERE source='twice'"
+        today = self.study_day().isoformat()
+        begun_today = self.db.execute(
+            f"SELECT count(*) FROM memory WHERE word_id IN ({folded}) AND introduced_on=?", (today,)).fetchone()[0]
+        for table in ("memory", "writing", "speaking"):
+            self.db.execute(f"DELETE FROM {table} WHERE word_id IN ({folded})")
+        if begun_today:
+            self.db.execute("UPDATE days SET extra_new = max(0, extra_new - ?) WHERE day=?", (begun_today, today))
 
     # ------------------------------------------------------------ days
     def now(self) -> datetime:
@@ -1388,7 +1405,9 @@ class Store:
         alike, only words that have the character in the group's reading (not 目的, mùdì, for 的
         de), the dictionary's words read the same checked against its characters alone (其他 and
         其它: sound_twins); a character in no such word of two characters or more is asked for as
-        the word it is by itself (地 de, and 她, since 她们 is left out beside 他们)."""
+        the word it is by itself (地 de, and 她, since 她们 is left out beside 他们). A character of
+        any other group that is in no word learned of two characters or more has the word it is
+        by itself as well, if that word is learned (很)."""
         learned = self._learned()
         rows = self.db.execute("SELECT id, hanzi, pinyin, meanings FROM c.words WHERE source='hsk' ORDER BY ord").fetchall()
         course = {hz for _, hz, _, _ in rows}
@@ -1421,6 +1440,13 @@ class Store:
                 found.append(Example(zh, reading, (self.word(wid).meanings or [""])[0], wid))
             if said and not found and (alone := self.word_of(ch, said)):
                 found.append(Example(f"[{ch}]", f"[{said}]", (self.word(alone).meanings or [""])[0], alone))
+            elif not said and not any(e.word in learned for e in found):
+                # learned in no longer word: the word it is alone, where that is learned (their report,
+                # 2026-12-06: 很 was asked for in 很难说, with 难 not learned and no meaning to go by)
+                for wid, hz, pin, _m in rows:
+                    if hz == ch and wid in learned and (meanings := self.word(wid).meanings):
+                        found.append(Example(f"[{ch}]", f"[{pin}]", meanings[0], wid))
+                        break
             out += found
         return out
 

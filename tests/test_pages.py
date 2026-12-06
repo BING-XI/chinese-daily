@@ -67,7 +67,7 @@ def test_the_guide_gives_the_figures_the_app_goes_by(app):
     assert "from 04:00 to 04:00" in day and "up to 15 words" in day and "3 sentences" in day
     assert "New words come only when you ask for them." in day and "Learn 1 more word brings the next word of the course" in day
     assert "brings 2 new words" in guide.day_text(Settings(new_per_day=2))
-    assert "90% is right" in guide.TESTS and "75% of the strokes" in guide.TESTS and "once more" in guide.TESTS
+    assert "90% is right" in guide.TESTS and "75% of the strokes" in guide.TESTS and "until it is passed" in guide.TESTS
     assert "under 80%" in guide.SCORES and "75% after one such day" in guide.SCORES
     dialog = guide.Guide(s)  # builds
     assert dialog.windowTitle() == "Guide"
@@ -542,3 +542,24 @@ def test_the_small_things_of_the_review_of_5_december(app, store):
     shown = texts(win)
     assert shown.index("Sentences to read per day") < shown.index("Font") < shown.index("Voice")
     assert shown.index("Reminder times") > shown.index("Microphone")
+
+
+def test_joined_buttons_of_a_result_card_shrink_their_words_to_fit(app, store):
+    """The two buttons of a group's result card were cut off at both ends in a narrow card (their
+    report, 2026-12-06): their words get smaller, both the same, until they fit."""
+    from PySide6.QtGui import QFontMetrics
+
+    win = window(app, store)
+    pair = win._joined(win._fitted("Accept my meaning  ·  4", lambda: None), win._fitted("Add my meaning", lambda: None))
+    pair.setParent(win)
+    for width, full in ((276, False), (480, True)):
+        pair.setFixedWidth(width)
+        pair.show()
+        app.processEvents()
+        buttons = pair.findChildren(QPushButton)
+        sizes = {b.shown_size() for b in buttons}
+        assert len(sizes) == 1 and (sizes == {11.0}) == full
+        for b in buttons:
+            assert b.font().pointSizeF() == 11.0  # the font the layout sees never changes
+            assert QFontMetrics(b._sized(b.shown_size())).horizontalAdvance(b.text()) <= b.width() - 2 * b.PADDING
+            b.grab()  # and it paints

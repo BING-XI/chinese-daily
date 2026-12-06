@@ -223,6 +223,15 @@ english = "to walk slowly"
 accept = ["ly", "adverb"]
 
 [[meaning]]
+id = "L1-0075"  # 第: the dictionary gives "(prefix indicating ordinal number …)" all in brackets, which
+# meaning.plain() drops as grammar talk, so until 2026-12-06 it showed only the literary senses
+# (imperial examination grades, an official's residence, "but"), which the test still takes
+text = "-th"
+example = "第六天"
+english = "the sixth day"
+accept = ["ordinal", "ordinal prefix", "nth"]
+
+[[meaning]]
 id = "L1-0492"  # 最
 text = "most; -est"
 example = "最好"
@@ -282,23 +291,7 @@ id = "L1-0160"  # 会
 text = "to meet; to get together"
 
 [[meaning]]
-id = "L1-0160"  # 会
-text = "meeting; gathering"
-
-[[meaning]]
-id = "L2-0245"  # 会, the noun: the same meanings as the verb
-text = "can; to be able to; to be capable; to have the skill; to know how to"
-
-[[meaning]]
-id = "L2-0245"  # 会
-text = "to be likely to; to be sure to"
-
-[[meaning]]
-id = "L2-0245"  # 会
-text = "to meet; to get together"
-
-[[meaning]]
-id = "L2-0245"  # 会
+id = "L1-0160"  # 会; the noun, L2-0245, had these four as well until 2026-12-06, when it was folded into this (content/listed_twice.toml)
 text = "meeting; gathering"
 
 [[meaning]]
@@ -906,17 +899,132 @@ example = "我的家人"
 english = "my family"
 accept = ["relatives", "one's family"]
 
-# The other words written as a word of HSK 1, which come as new words before that word is read
-# alone (Session._bring_other_readings). The dictionary gave the first two the meanings of the
-# HSK 1 word (好 the adverb "good; appropriate", 下 the measure word "down; downwards"), and the
-# third a note in brackets that no one would type. Written on 2026-12-04.
+# 别, 正, 挺 and 报 showed the dictionary's first glosses until 2026-12-06, and none of them is the
+# use taught at their level: 别 lacked "don't", 正 "just", 挺 "quite" and 报 "newspaper". Each
+# keeps, as its last use, the meaning of the later entry folded into it (content/listed_twice.toml).
+# Written on 2026-12-06, at their request.
 
 [[meaning]]
-id = "L2-0214"  # 好 (adverb; the adjective is L1-0138, which has this as its third use)
-text = "so; very"
-example = "好久不见。"
-english = "Long time no see."
-accept = ["really", "so very", "quite"]
+id = "L1-0025"  # 别
+text = "don't"
+example = "别走！"
+english = "Don't go!"
+accept = ["stop"]
+
+[[meaning]]
+id = "L1-0025"  # 别: 别的, 别人
+text = "other; another"
+example = "我们去别的地方吧。"
+english = "Let's go somewhere else."
+accept = ["else", "different"]
+
+[[meaning]]
+id = "L1-0025"  # 别, the verb (L4-0046, folded into this)
+text = "to leave; to part (from)"
+example = "告别"
+english = "to say goodbye"
+accept = ["to say goodbye", "to separate"]
+
+[[meaning]]
+id = "L1-0472"  # 正
+text = "just; in the middle of (doing)"
+example = "我正想给你打电话。"
+english = "I was just about to call you."
+accept = ["right now", "just then", "exactly", "precisely"]
+
+[[meaning]]
+id = "L1-0472"  # 正, the adjective (L3-0896, folded into this)
+text = "straight; upright"
+example = "这幅画挂得不正。"
+english = "This picture isn't hanging straight."
+accept = ["level"]
+
+[[meaning]]
+id = "L2-0541"  # 挺
+text = "quite; very"
+example = "这个菜挺好吃的。"
+english = "This dish is pretty good."
+accept = ["pretty", "rather", "fairly", "really"]
+
+[[meaning]]
+id = "L2-0541"  # 挺, the verb (L4-0718, folded into this)
+text = "to straighten up; to stick out (one's chest)"
+example = "把腰挺直。"
+english = "Straighten your back."
+accept = ["to stand up straight"]
+
+[[meaning]]
+id = "L3-0024"  # 报
+text = "newspaper"
+example = "我每天看报。"
+english = "I read the paper every day."
+accept = ["paper", "journal", "periodical", "bulletin"]
+
+[[meaning]]
+id = "L3-0024"  # 报, the verb (L7-0109, folded into this)
+text = "to report; to announce"
+example = "报喜不报忧"
+english = "to report only the good news, not the bad"
+accept = ["to inform", "to tell"]
+
+# 一下儿, 成, 被, 并 and 码 the verb lacked their use as well, and got it later the same day, at
+# their request: 一下儿 showed only "erhua form of", 成 lacked "to become", 被 showed "quilt" and
+# lacked "by", 并 lacked "(not) at all", and 码 showed "agate; number; code" instead of "to stack".
+
+[[meaning]]
+id = "L1-0434"  # 一下儿, after a verb (all at once is L5-0893)
+text = "a bit; for a moment"
+example = "请等一下儿。"
+english = "Please wait a moment."
+accept = ["a little", "a moment", "briefly", "a while", "a little while", "give it a go"]
+
+[[meaning]]
+id = "L2-0063"  # 成
+text = "to become; to turn into"
+example = "我们成了好朋友。"
+english = "We became good friends."
+accept = ["to change into", "to grow into"]
+
+[[meaning]]
+id = "L2-0063"  # 成
+text = "to succeed; to get done"
+example = "这事儿成了！"
+english = "It worked!"
+accept = ["to finish", "to complete", "to accomplish", "to work out"]
+
+[[meaning]]
+id = "L3-0032"  # 被
+text = "by"
+example = "他被老师批评了。"
+english = "He was told off by the teacher."
+accept = ["passive", "passive marker"]
+
+[[meaning]]
+id = "L3-0052"  # 并, the adverb, before a negative
+text = "(not) at all; actually (not)"
+example = "这个问题并不难。"
+english = "This problem isn't difficult at all."
+accept = ["not at all", "in fact", "by no means"]
+
+[[meaning]]
+id = "L3-0052"  # 并, the conjunction
+text = "and; furthermore"
+example = "他通过了考试，并拿到了奖学金。"
+english = "He passed the exam and got a scholarship."
+accept = ["also", "moreover", "besides", "together with"]
+
+[[meaning]]
+id = "L7-2773"  # 码, the verb (for counting matters is L7-2774)
+text = "to stack; to pile up"
+example = "把箱子码整齐。"
+english = "Stack the boxes neatly."
+accept = ["to heap up"]
+
+# The other words written as a word of HSK 1, which come as new words before that word is read
+# alone (Session._bring_other_readings). The dictionary gave the first the meanings of the HSK 1
+# word (下 the measure word "down; downwards"), and the second a note in brackets that no one would
+# type. Written on 2026-12-04. 好 the adverb, so; very, had an entry here until 2026-12-06, when it
+# was folded into 好, whose third use it is (content/listed_twice.toml).
 
 [[meaning]]
 id = "L2-0589"  # 下 (measure word; the noun and verb are L1-0389). "Stroke" first since 2026-12-05: 次 is "time" too
@@ -931,6 +1039,199 @@ text = "have done before; ever"
 example = "我去过北京。"
 english = "I have been to Beijing."
 accept = ["have been", "have done", "before", "experience", "experienced", "have ever"]
+
+# The other entries that the HSK list gives with the characters and pinyin of an earlier word and
+# that are words of their own (content/listed_twice.toml). The dictionary has one entry for both,
+# so until 2026-12-06 their pages showed the earlier word's first glosses: 老 the adverb, always,
+# showed "old (of people)", and 花 the verb, to spend, "flower; blossom". Written on 2026-12-06, at
+# their request.
+
+[[meaning]]
+id = "L2-0339"  # 老, the adverb (old is L1-0207)
+text = "always; keep (doing)"
+example = "他老迟到。"
+english = "He's always late."
+accept = ["all the time", "constantly", "keep doing", "keep on"]
+
+[[meaning]]
+id = "L2-0232"  # 花, the verb (a flower is L1-0150)
+text = "to spend (money, time)"
+example = "我花了很多钱。"
+english = "I spent a lot of money."
+
+[[meaning]]
+id = "L3-0752"  # 为 wéi, the preposition (to act as is L3-0751; for, wèi, is L2-0570)
+text = "by"
+example = "这首歌为很多人所喜爱。"
+english = "This song is loved by many people."
+accept = ["passive", "passive marker"]
+
+[[meaning]]
+id = "L3-0355"  # 叫, the preposition (to call is L1-0176)
+text = "by"
+example = "我的蛋糕叫狗吃了。"
+english = "My cake was eaten by the dog."
+accept = ["passive", "passive marker"]
+
+[[meaning]]
+id = "L3-0724"  # 头, the adjective (the head is L2-0549)
+text = "first"
+example = "这是我头一次来北京。"
+english = "This is my first time in Beijing."
+accept = ["leading"]
+
+[[meaning]]
+id = "L3-0628"  # 生, the adjective (to be born is L2-0477)
+text = "raw; uncooked"
+example = "这块肉还是生的。"
+english = "This meat is still raw."
+accept = ["unripe"]
+
+[[meaning]]
+id = "L3-0628"  # 生
+text = "unfamiliar; strange"
+example = "生人"
+english = "a stranger"
+accept = ["unknown"]
+
+[[meaning]]
+id = "L3-0521"  # 怕, the adverb (to fear is L2-0406)
+text = "perhaps; probably"
+example = "这个西瓜怕有十斤吧。"
+english = "This watermelon probably weighs five kilos."
+accept = ["maybe", "I'm afraid that", "I fear"]
+
+[[meaning]]
+id = "L3-0599"  # 任, the conjunction (to appoint is L3-0598)
+text = "no matter (how, what)"
+example = "任你怎么说，他都不听。"
+english = "No matter what you say, he won't listen."
+accept = ["whatever", "however", "regardless"]
+
+[[meaning]]
+id = "L4-0860"  # 要, the conjunction (to want is L1-0423)
+text = "if"
+example = "要下雨，我就不去了。"
+english = "If it rains, I won't go."
+accept = ["supposing"]
+
+[[meaning]]
+id = "L4-0051"  # 并, the verb (and; (not) at all is L3-0052)
+text = "to combine; to join"
+example = "把两张桌子并在一起。"
+english = "Put the two tables together."
+accept = ["to merge", "to put together", "to put side by side"]
+
+[[meaning]]
+id = "L4-0340"  # 火, the adjective (fire is L3-0311)
+text = "popular; hot (in demand)"
+example = "这家饭馆很火。"
+english = "This restaurant is very popular."
+accept = ["in demand", "booming"]
+
+[[meaning]]
+id = "L4-0556"  # 批, the measure word (to criticise is L4-0555)
+text = "batch; group"
+example = "一批货"
+english = "a batch of goods"
+accept = ["lot", "for counting batches", "for counting groups"]
+
+[[meaning]]
+id = "L5-0153"  # 打, the preposition (to hit is L1-0056)
+text = "from; since"
+example = "你打哪儿来？"
+english = "Where have you come from?"
+accept = ["starting from"]
+
+[[meaning]]
+id = "L5-0530"  # 牛, the adjective (an ox is L3-0515)
+text = "awesome (slang)"
+example = "你真牛！"
+english = "You're amazing!"
+accept = ["amazing", "impressive", "cool", "great"]
+
+[[meaning]]
+id = "L5-0893"  # 一下儿, the adverb (a bit; give it a go is L1-0434)
+text = "all at once; suddenly"
+example = "天一下儿就冷了。"
+english = "It suddenly turned cold."
+accept = ["at once", "in an instant", "all of a sudden", "in no time"]
+
+[[meaning]]
+id = "L6-0778"  # 所, the particle (a place is L3-0691)
+text = "what; that which"
+example = "这就是我所知道的。"
+english = "This is what I know."
+accept = ["which", "that"]
+
+[[meaning]]
+id = "L6-0123"  # 成, the measure word (to become is L2-0063)
+text = "a tenth (10%)"
+example = "价格涨了两成。"
+english = "Prices went up by 20%."
+accept = ["tenth", "10%", "ten percent", "ten per cent", "10 percent", "10 per cent"]
+
+[[meaning]]
+id = "L6-0443"  # 节, the verb (a festival is L2-0288)
+text = "to save; to economise"
+example = "节电"
+english = "to save electricity"
+accept = ["to economize", "to conserve", "to cut down on"]
+
+[[meaning]]
+id = "L6-0291"  # 副, the measure word (deputy is L6-0290)
+text = "pair; set"
+example = "一副眼镜"
+english = "a pair of glasses"
+accept = ["deck", "for counting pairs", "for counting glasses", "for counting gloves"]
+
+[[meaning]]
+id = "L7-1233"  # 该, the pronoun (should is L2-0172)
+text = "this; the above-mentioned"
+example = "该公司有三百名员工。"
+english = "This company has 300 employees."
+accept = ["that", "the said", "the aforementioned"]
+
+[[meaning]]
+id = "L7-4547"  # 像, the noun (to resemble is L2-0601)
+text = "image; portrait"
+example = "墙上挂着他爷爷的像。"
+english = "His grandfather's portrait hangs on the wall."
+accept = ["likeness", "picture", "statue"]
+
+[[meaning]]
+id = "L7-5340"  # 之, the particle (him; her; it is L7-5339)
+text = "'s; of (literary)"
+example = "父母之爱"
+english = "the love of parents"
+accept = ["possessive"]
+
+[[meaning]]
+id = "L7-5217"  # 则, the measure word (but; then is L7-5216)
+text = "for counting news items and notices"
+example = "一则新闻"
+english = "a news item"
+accept = ["item", "piece", "for counting news", "for counting notices", "for counting adverts"]
+
+[[meaning]]
+id = "L7-2774"  # 码, the measure word (to stack is L7-2773): 一码事, the same thing
+text = "for counting matters"
+example = "这是两码事。"
+english = "These are two different things."
+accept = ["matter", "thing", "for counting things"]
+
+[[meaning]]
+id = "L7-2774"  # 码
+text = "yard (unit of length)"
+example = "一码大约是九十一厘米。"
+english = "A yard is about 91 centimetres."
+
+[[meaning]]
+id = "L7-2762"  # 麻, the adjective (hemp is L7-2761)
+text = "numb; tingling"
+example = "我的腿麻了。"
+english = "My leg has gone numb."
+accept = ["numbing", "pins and needles"]
 
 # Money and dates, which the dictionary's first glosses leave out (added on 2026-12-05, at their
 # request): the tests took only "currency unit" for 元 and nothing of money for 块 and 毛, and

@@ -251,5 +251,7 @@ def test_a_result_says_whether_the_word_comes_again_in_this_round(store):
             assert s.preview(next(st for st in page if st.ref == first.ref), 0.0).returns  # its own test is waiting
         s.answer_group([Attempt(1.0)] * len(page))
     assert seen
-    assert not s.preview(s.current(), 0.0).returns  # a second miss is out of tries for the day
-    assert not s.answer(0.0).returns
+    # a second miss comes back too, until the word passes (since 2026-12-06; from 2026-12-03 it was out
+    # of tries for the day)
+    assert s.preview(s.current(), 0.0).returns
+    assert s.answer(0.0).returns

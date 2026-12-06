@@ -14,13 +14,21 @@ one word. A writing page has at most three characters, so that the boxes stay bi
 more is written alone. The words go in one row, or in two where that gives bigger boxes.
 
 On the pad, each word is labelled with its pinyin and its first two meanings (for a word written
-from one of them, that one alone). Once a part of a character has been written in full, the part and
+from one of them, that one alone). The meanings are in 22 pt and in ink, and the pinyin beside them in
+32 pt, as on a copy's label (since 6 December 2026, at their request; until then the pinyin was in
+22 pt and the meanings in 15 pt, grey beside the pinyin). Pinyin alone is in 22 pt, and the label's
+line is as high as its largest text. Once a part of a character has been written in full, the part and
 its meaning appear beside it, as they do in the window. The label goes on one line above the
 word's boxes, and the parts on one line under them. With two words, where that gives bigger boxes,
 each word gets a row of its own, with its label, parts and
 Skip button in a column to the left of its boxes. A label too long for its room shows its first
 meaning alone, and is shrunk to fit only if that is still too long, so that the boxes keep their
-size; it also keeps clear of the Skip button of the word before it. Until 5 December a label was
+size; it also keeps clear of the Skip button of the word before it. A label on its line is shrunk as
+far as it needs to be, and is no longer cut off (since 6 December 2026, at their request, after the
+larger labels were cut off on pages of three one-character words: 59 of 249 labels written from
+meanings alone, in the course's first 600 words). Until then it was shrunk to 60% at most and cut off
+beyond that, as a label in a column beside its boxes, and the parts under the boxes, still are.
+Until 5 December a label was
 shrunk at once (to 60% at 135%, for three words of long meanings), and began 16 px after the word
 before's Skip, so that "Skip yòng" read as one.
 
@@ -69,14 +77,23 @@ begins a little above the end of its rising stroke, and 文's a quarter of the b
 count as meeting. The pieces also have to fit one placement of the character together, since they were
 written in one. Until then two strokes written in one were a wrong stroke.
 
-The other way round is still wrong. A stroke may be only the part of a turning stroke not yet written,
-up to or from one of its corners: the horizontal of 又's ㇇ on its own, where ㇇ is one stroke. Such a
-stroke gets "This stroke turns a corner, so the pen must stay down as you round it" (since 29 November
-2026). From 03:08 to 04:08 on 6 December it was kept on the pad instead, neither right nor wrong, until
-a later stroke made the whole stroke with it. They had not asked for that, and a wrong stroke that only
-looked like such a part stayed on the pad as if it had been taken (two in 道 that night), so it was
-taken out. With it went a pen stroke that is one whole stroke and part of a turning one, such as 日's
-left side and top in one.
+A turning stroke may be written in parts as well, the pen lifted at its corners (since the afternoon of
+6 December 2026, at their request: 又's ㇇ in 对 as a horizontal and then the rest). Each part is right by
+itself, at once, and shows as that share of the printed stroke; the stroke is written when every segment
+of it is, in any order, with other strokes between. A stroke is taken as a part only if it is no whole
+stroke any way, and a part is held to closer limits than a whole stroke (within 80 of its place, 0.6 to
+1.6 times its length, 30 degrees), because a short straight line is easily like one; it is never
+"nearly right". A stroke begun in parts may still be written whole, and its parts are then dropped. A
+part counts for its share of the stroke in the score. Until then a part alone was refused with "This
+stroke turns a corner, so the pen must stay down as you round it" (since 29 November). From 03:08 to
+04:08 on 6 December a part was kept on the pad instead, neither right nor wrong, until a later stroke
+made the whole stroke with it, and a wrong stroke that only looked like such a part stayed on the pad as
+if it had been taken (two in 道 that night), so that was taken out.
+
+Replaying the stroke log of 24 November to 6 December (16,578 strokes) through the checker before and
+after parts: no stroke that was right is judged otherwise; 232 that had been refused are right, 204 of
+them refused before for stopping at a corner. About ten of the 232 are wrong strokes that lie along a
+part (a hooked vertical in 他 taken as the upright of its 乚).
 
 Replaying the stroke log of 24 November to 6 December (15,089 strokes) through the checker before and
 after: 66 strokes that had been refused are right (26 of them 女's corner in 好 and 她, 7 文's 一 and 丿 in
@@ -167,7 +184,11 @@ skipped), a **Copy** page follows the result (since 4 December 2026). The pad sh
 character in one box and an empty box beside it, and you write the character in the empty box while
 looking at the printed one. Each character copied has its pair of boxes and a label of its own,
 which names it alone: its reading in its word and that reading's meanings, such as xiàn, "to appear;
-present", for 现 copied from 现在. The window shows the character with the same reading and meanings.
+present", for 现 copied from 现在. The reading is in 32 pt, and the meanings in 22 pt and in ink, since
+the meanings are what tells apart two characters read alike (在 and 再 are both zài). Until 6
+December 2026 the reading was in 22 pt and the meanings in 15 pt grey, which went unread on the
+tablet at its angle, and 在 was drawn for 再 (their request). The window shows the character with the
+same reading and meanings.
 Until 6 December 2026 the label was the word's pinyin and meanings, so that over the printed 地 and
 an empty box, dìdiǎn read as 地点 with 点 still to write, and 点 was drawn. For a few hours that day
 the syllable copied was bold and underlined instead, which left zài, and the meanings of 现在, on the

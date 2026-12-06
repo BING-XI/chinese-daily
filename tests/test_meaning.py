@@ -217,6 +217,26 @@ def test_more_uses_are_asked_for_as_a_word_is_learned(tmp_path):
     assert store.uses_required(wo) == 1
 
 
+def test_a_word_whose_first_glosses_miss_the_use_taught_shows_that_use_first(tmp_path):
+    """Until 2026-12-06 一下儿 showed "erhua form of", 被 "quilt" and 码 the verb "agate; number;
+    code", and 成 lacked "to become" and 并 "(not) at all" (content/plain_meanings.toml)."""
+    import pytest
+
+    from chinese_daily.paths import CONTENT_DB
+    from chinese_daily.store import Store
+
+    if not CONTENT_DB.exists():
+        pytest.skip("run tools/build_content.py first")
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    for wid, first in (("L1-0434", "a bit"), ("L2-0063", "to become"), ("L3-0032", "by"), ("L3-0052", "at all"),
+                       ("L7-2773", "to stack")):
+        w = store.word(wid)
+        assert m.check(w.meanings[:1], first), (wid, w.meanings)
+        assert m.grade_box(w.answers(), first, w.uses) == 1, (wid, first)
+    bing = store.word("L3-0052")  # 并 shows "(not) at all", whose brackets the check reads as a note
+    assert m.grade_box(bing.answers(), "not at all", bing.uses) == 1
+
+
 def test_an_affix_or_a_short_word_before_a_note_is_a_meaning():
     """Both were dropped until 2026-12-04, though the meanings list showed them."""
     ok(["at; in; on", "-ing, right now"], "-ing", "ing", "right now")  # 在

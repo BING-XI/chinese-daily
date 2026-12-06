@@ -15,10 +15,11 @@ words, at random, where n is the number of words learned so far. At most PAD_CHA
 written at once, since each one more makes the pad's boxes smaller, and a longer word is written alone
 (_pad_takes). A lesson's tests are put on their pages when it is built, the pages taking turns between
 writing, reading and speaking (_alternate); tests queued later make pages of the next 1 to √n in the
-queue. A word stays in the queue until its test is passed (see memory.py), but not for long after a
-miss: once a try at it is not right, it comes back RETRIES times that way that day, and then leaves
-the round whatever its score, still due (their request of 2026-12-03, when lessons dragged on with
-words tried again and again; `_spent`). A try that is not right brings it back after WRONG_GAP other
+queue. A word stays in the queue until its test is passed (see memory.py), however many tries that
+takes (their request of 2026-12-06, when they found that the repeat testing after a miss was what
+they needed). From 2026-12-03, when lessons dragged on with words tried again and again, a word came
+back only once more that way after a try that was not right, and then left the round, still due
+(RETRIES, `_spent`). A try that is not right brings it back after WRONG_GAP other
 words, and a right answer that is not yet enough after RIGHT_GAP, or after the page that gap falls
 in, so that no page is split. When too few steps are left for that
 gap, the day's sentences and poems are queued first, so that the test comes back after them rather than
@@ -141,7 +142,9 @@ from .store import Example, Store
 QUIZ_GAP = 1  # a new word is tested after this many other steps, so at most two intros run together
 WRONG_GAP = 2
 RIGHT_GAP = 3
-RETRIES = 1  # after a try that isn't right, a word comes back this many times in a direction that day
+# after a try that isn't right, how many times a word comes back in a direction that day; None: until it
+# passes (since 2026-12-06; 1 from 2026-12-03)
+RETRIES: int | None = None
 WELL_WRITTEN = 3  # of the words not due that fill a round, at most this many well learned both ways,
 # written from the pinyin or the meaning
 WELL_LEARNED = 0.9  # consolidation both ways (four right days each) from which a word is well learned
@@ -542,9 +545,10 @@ class Session:
     def gaps(self, group_id: str) -> list[tuple[Example, list[str]]]:
         """SIMILAR_GAPS of the group's sentences at random, each with the learned words that fill
         its gap (of those the sentence lists); of a group of look-alike characters, a word for each
-        character and then others up to SIMILAR_GAPS, all of them words you have learned, except
-        for a character you have learned in no word of two characters or more, which gets a course
-        word."""
+        character and then others up to SIMILAR_GAPS, all of them words you have learned. A
+        character you have learned in no word of two characters or more is asked for as the word
+        it is alone (Store.shape_examples), or else in a course word that has a meaning and only
+        characters you have learned; with neither, it is not asked for."""
         ids = self.store.similar_words(group_id)
         hanzi = {self.store.word(w).hanzi: w for w in ids}
         group = self.store.similar_group(group_id)
@@ -563,10 +567,17 @@ class Session:
             mem = self.store.memory(u[0].word) if u[0].word else None
             return mem is not None and mem.learned
 
+        # A course word stands in only if it can be worked out: until 2026-12-06 any did, and 很 was
+        # asked for in 很难说, which has no meaning in the course, with 难 not learned (their report).
+        known = self.store.learned_chars()
+
+        def workable(u) -> bool:
+            return bool(u[0].en) and set(u[0].filled(u[0].parts()[1][0])[0]) <= known
+
         own = [u for u in usable if learned(u)]
         first = []
         for w in ids:
-            pool = [u for u in own if u[1] == [w]] or [u for u in usable if u[1] == [w]]
+            pool = [u for u in own if u[1] == [w]] or [u for u in usable if u[1] == [w] and workable(u)]
             if pool:
                 first.append(random.choice(pool))
         rest = [u for u in own if u not in first]
@@ -647,7 +658,10 @@ class Session:
     def _spent(self, wid: str, direction: str, practice: bool = False, score: float | None = None) -> bool:
         """Whether the word has had its tries in a direction today: RETRIES more after the first that
         wasn't right (of lesson tries, or with `practice` of practice tries); with `score`, whether
-        it will have had them after a try with that score, not yet on record."""
+        it will have had them after a try with that score, not yet on record. Never, with RETRIES
+        None: the word comes back until it passes."""
+        if RETRIES is None:
+            return False
         scores = [s for s, p in self.store.tries(wid, self.day, direction) if p == practice]
         if score is not None:
             scores.append(score)

@@ -30,8 +30,12 @@ level you have reached, is begun first: its new-word page comes before the page 
 without being asked for and on top of the day's new words (`Session._bring_other_readings`), so that
 no test shows characters alone that may be a word you were not asked for. Until the evening of 4
 December such a word was only made the next new word, which **Learn 1 more word** had to bring, and
-地 de went on being tested alone, with "particle" under it, while 地 dì waited. A word the course
-lists twice with the same reading and meaning (一会儿 at HSK 1 and 2) counts as one. Speaking pages that show
+地 de went on being tested alone, with "particle" under it, while 地 dì waited. An entry the HSK
+list gives again for an earlier word, with the same reading and a meaning the earlier word's page
+already shows, is no word of its own and never comes: 好 the adverb (so; very) is the third use of
+好 good, and 一会儿 at HSK 2 is 一会儿 at HSK 1. Its part of speech is added to the earlier word's
+(`content/listed_twice.toml`, which also lists the later entries that stay words of their own; since
+6 December, at their request, after the HSK 2 好 came as a new word beside 好). Speaking pages that show
 the characters alone do the same ([Speaking](speaking.md)).
 
 The pinyin has a box for each syllable, each joined to a box for its tone number (since 3 December
@@ -125,10 +129,11 @@ A try under 50% is a miss, and 90% or more is right. A word is passed for the da
 since its last miss add up to 2, a right one counting 1 and any other its score, and the last of them
 is a right one. A word learned before that is right on its first try is passed at once. A try that
 is not right brings the word back after two other pages, and a right one that is not yet enough after
-three. But once a try at a word is not right, the word comes back only once more that way that day
-(since 3 December 2026, when lessons dragged on with words tried again and again): after that try it
-leaves the round whatever its score, not passed, and is tested again in a later round or the next
-day. A new word right twice is still learned in one round. When fewer pages are left, the day's sentences and poems come first, so that a word is not
+three, however many tries it takes to pass. From 3 to 6 December 2026, when lessons dragged on with
+words tried again and again, a word came back only once more that way after a try that was not
+right, and then left the round whatever its score, not passed, to be tested again in a later round
+or the next day. On 6 December they found that the repeat testing had been what they needed, and
+asked for it back. When fewer pages are left, the day's sentences and poems come first, so that a word is not
 tested again straight after its last try. If that still leaves too few pages before a reading test (a word added with **Learn 1 more word**
 has the lesson to itself), reading tests of other words fill the gap. First come the words learned
 today that are due to be read again ([memory](memory.md#reading-a-word-again-the-day-it-is-learned)); then words drawn at random, as for the words that fill a round
@@ -154,7 +159,13 @@ dictionary says "classifier for", since a page shows no grammar terms. A word th
 and something else has a use for each (门: "door; gate" and "for counting school subjects"; 分:
 "minute", "point; mark" and "cent"). The preposition 把, whose page showed the verb's glosses ("to
 hold; to grasp", "handlebar"), is "take … and (do something to it)": 请把门关上 is "take the door and
-close it", that is, "Please close the door"; its test also takes "object marker". These meanings are also what a writing test shows on the pad. The test has a meaning box for each meaning
+close it", that is, "Please close the door"; its test also takes "object marker". Since 6 December
+2026 it also gives nine words the use taught at their level, which their first glosses left out: 别
+showed "to leave; to part (from)" and is now "don't" first, and 被 showed "quilt" and is now "by"
+(the others are 正, 挺, 报, 一下儿, 成, 并 and the verb 码). It also gives their own meanings
+to the 25 entries that the HSK list gives with an earlier word's characters and reading but that are
+words of their own, whose pages showed the earlier word's glosses (花 the verb, to spend, showed
+"flower"). These meanings are also what a writing test shows on the pad. The test has a meaning box for each meaning
 wanted (meaning, another meaning, a third meaning), one under another, and the meanings may go in
 any order. Each box is marked on its own (`meaning.grade_boxes`): ✓, ≈ for a nearly right meaning,
 or ✗; a box left empty is wrong. Each must name a different use. Of two boxes with words for one use

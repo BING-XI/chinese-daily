@@ -11,7 +11,7 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
    them (20 to begin with; see Settings), the most forgotten first. Any word tested in a round that day and
    not yet passed comes before the rest, so a round left half done resumes where it stopped. A
    comparison of similar words that is due counts as one of the words, by its own score. A word got
-   wrong comes back once more that way, and then waits for a later round
+   wrong comes back in the round until it is passed for the day
    ([How a try is scored](reading.md#how-a-try-is-scored)).
    Due words for which there is no room wait for a later round. When the day's round is done, the
    day is done: the tray dot goes out, and the day counts towards the streak. **Keep going** (**K**)
@@ -30,7 +30,8 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
    test of the characters alone has every word they may be on its page (since 4 December, at their
    request; see [Reading tests](reading.md#the-test-page)). Such a word does not wait to be asked
    for: it comes as a new word of itself just before the first reading test of the word it is
-   written as. Each new word
+   written as. An entry the HSK list gives again for an earlier word, whose page already shows its
+   meaning (好 the adverb, so; very), never comes (since 6 December). Each new word
    shows its pinyin, its meanings, its audio, and a panel with the etymology of each character
    (meaning part and sound part) and the word's slang and colloquial uses. The panel gives each
    reading of a character with its own meanings, the word's reading first: for a reading the
