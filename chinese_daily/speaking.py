@@ -119,13 +119,13 @@ class Voice:
     @classmethod
     def load(cls, path: Path) -> "Voice":
         try:
-            return cls(**json.loads(path.read_text()))
+            return cls(**json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
             return cls()
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(self)))
+        path.write_text(json.dumps(asdict(self)), encoding="utf-8")
 
 
 @dataclass
@@ -300,7 +300,7 @@ class ToneModel:
     @classmethod
     def load(cls, path: Path = TONE_MODEL) -> "ToneModel | None":
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8"))
             return cls(*(np.array(data[k], dtype=float) for k in ("mean", "std", "weights", "bias")))
         except (OSError, ValueError, KeyError):
             return None

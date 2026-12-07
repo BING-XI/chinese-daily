@@ -754,7 +754,7 @@ def at_the_end(app, tmp_path, monkeypatch, words, log="", **kw):
     monkeypatch.setattr(microphone, "connected", lambda: True)
     monkeypatch.setattr(microphone, "SPEECH_LOG", tmp_path / "speech.jsonl")
     if log:
-        (tmp_path / "speech.jsonl").write_text(log)
+        (tmp_path / "speech.jsonl").write_text(log, encoding="utf-8")
     from chinese_daily import window as window_module
 
     store = Store(progress_path=tmp_path / "p.sqlite")

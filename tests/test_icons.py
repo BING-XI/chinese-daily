@@ -52,7 +52,7 @@ def test_a_start_changes_the_hare_everywhere_and_in_the_launcher(pictures, tmp_p
     assert first.name in names
     assert icons.pinned() == first
     assert (tmp_path / "launcher.png").exists()
-    assert (tmp_path / "launcher-hare.txt").read_text().strip() == first.name
+    assert (tmp_path / "launcher-hare.txt").read_text(encoding="utf-8").strip() == first.name
     assert rgb(icons.draw(64, dot=False).toImage(), 32, 32) == colours[first.name]
     # the next start does not repeat it: every icon and the launcher move together
     new_session(monkeypatch)
@@ -60,7 +60,7 @@ def test_a_start_changes_the_hare_everywhere_and_in_the_launcher(pictures, tmp_p
     assert second is not None and second != first
     assert icons.current() == second
     assert icons.pinned() == second
-    assert (tmp_path / "launcher-hare.txt").read_text().strip() == second.name
+    assert (tmp_path / "launcher-hare.txt").read_text(encoding="utf-8").strip() == second.name
     assert rgb(icons.draw(64, dot=False).toImage(), 32, 32) == colours[second.name]
 
 

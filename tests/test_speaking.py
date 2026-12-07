@@ -395,7 +395,7 @@ def test_each_sounds_record_is_tallied_from_what_was_said(tmp_path):
         line("2026-12-01", speaking.Heard.nothing("shì")),
         json.dumps({"at": "2026-12-01T11:00:00", "word": "w", "pinyin": "shì", "wav": "", "heard": old}),
         "not json",
-    ]) + "\n")
+    ]) + "\n", encoding="utf-8")
     record = sounds.tally(log)
     sh, i, fourth = record[("initial", "sh")], record[("final", "iii")], record[("tone", "4")]
     assert (sh.tries, sh.right, dict(sh.heard)) == (4, 3, {"x": 1})

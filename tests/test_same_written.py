@@ -125,7 +125,7 @@ def test_an_utterance_judged_as_several_words_is_saved_once_and_logged_as_the_on
     hearing._read()
     assert not (tmp_path / "speech.jsonl").exists()  # nothing logged before one is taken
     hearing.log_answer(b, [a])
-    [entry] = [json.loads(line) for line in (tmp_path / "speech.jsonl").read_text().splitlines()]
+    [entry] = [json.loads(line) for line in (tmp_path / "speech.jsonl").read_text(encoding="utf-8").splitlines()]
     assert entry["pinyin"] == "dào" and entry["word"] == DAO4 and not hearing.unlogged
 
 

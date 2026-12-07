@@ -1386,7 +1386,7 @@ class LessonWindow(QMainWindow):
     def render_home(self) -> None:
         s = self.session
         status = self.store.status(self.settings.new_per_day, goal=self.settings.words_per_day)
-        self._top(status.day.strftime("%A %-d %B"), f"streak {plural(status.streak, 'day')}", progress=0)
+        self._top(f"{status.day:%A} {status.day.day} {status.day:%B}", f"streak {plural(status.streak, 'day')}", progress=0)
         if status.done and not s.queue:
             self.render_done()
             return
@@ -1494,7 +1494,7 @@ class LessonWindow(QMainWindow):
         first_right, tested = self.store.first_tries(status.day)
         tomorrow = len(self.store.due_ids(status.day + timedelta(days=1), self.writing_possible(),
                                           self.speaking_possible()))
-        self._top(status.day.strftime("%A %-d %B"), f"streak {plural(status.streak, 'day')}", progress=1)
+        self._top(f"{status.day:%A} {status.day.day} {status.day:%B}", f"streak {plural(status.streak, 'day')}", progress=1)
         lay = self._page(margins=(44, 40, 44, 28))
         lay.addStretch(1)
         lay.addWidget(self._seal(150))

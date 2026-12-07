@@ -7,6 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
+from PySide6.QtGui import QFont, QFontInfo  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -100,7 +101,7 @@ def test_two_misses_show_the_next_stroke_which_then_counts_nothing(pad, store, s
     r = pad.result()
     assert r.complete and r.mistakes == 2 and r.hinted == 1
     assert r.score == pytest.approx((1 - 2 * 0.25) / 2, abs=1e-3)  # one of two strokes from memory, less two mistakes
-    assert len(stroke_log.read_text().splitlines()) == 4
+    assert len(stroke_log.read_text(encoding="utf-8").splitlines()) == 4
 
 
 def test_tracing_the_hint_where_the_pad_shows_it_is_accepted(pad, store):
@@ -197,7 +198,7 @@ def test_part_of_a_turning_stroke_written_alone_is_right_and_shows_as_that_part(
     draw(pad, 0, across)
     box = pad.boxes[0]
     assert not pad.message and 0 not in box.drawn and box.wrong == 0 and box.misses == 0 and not pad.failed
-    assert '"part": true' in stroke_log.read_text()
+    assert '"part": true' in stroke_log.read_text(encoding="utf-8")
     [(k, line, others)] = box.writing.part_lines()
     shown = part_outline(box.outlines[k], line, others).boundingRect()
     whole = box.outlines[k].boundingRect()
@@ -635,7 +636,7 @@ def test_a_settings_file_with_neither_meaning_nor_pinyin_tested_tests_both(tmp_p
     from chinese_daily.settings import Settings
 
     path = tmp_path / "settings.json"
-    path.write_text('{"test_meaning": false, "test_pinyin": false, "test_tones": false}')
+    path.write_text('{"test_meaning": false, "test_pinyin": false, "test_tones": false}', encoding="utf-8")
     s = Settings.load(path)
     assert s.test_meaning and s.test_pinyin and not s.test_tones
 
@@ -676,7 +677,7 @@ def test_the_home_page_switches_each_kind_of_test_on_and_off(app, tmp_path, monk
     assert all(b.isChecked() and b.isEnabled() for b in buttons.values())
     buttons["Characters"].click()
     assert not win.settings.drawing and not win.session.writing and win.page == "home"
-    assert json.loads(path.read_text())["drawing"] is False
+    assert json.loads(path.read_text(encoding="utf-8"))["drawing"] is False
     toggles(win)["Pinyin"].click()
     buttons = toggles(win)
     assert not win.settings.test_pinyin and not buttons["Pinyin"].isChecked()
@@ -727,7 +728,7 @@ def test_settings_are_a_page_of_the_window_that_saves_with_enter_or_cancels(app,
     win.primary()  # Enter
     assert win.page == "home" and win.settings.hanzi_font == "Noto Sans CJK SC"
     assert win.settings.reminder_times == ["07:30", "21:00"] and win.settings.new_per_day == 1
-    assert json.loads(path.read_text())["hanzi_font"] == "Noto Sans CJK SC"
+    assert json.loads(path.read_text(encoding="utf-8"))["hanzi_font"] == "Noto Sans CJK SC"
 
 
 
@@ -1447,6 +1448,8 @@ def test_a_copy_of_two_characters_keeps_each_pair_together(pad, store):
 def test_a_label_too_long_shows_its_first_meaning_clear_of_the_skip_before(pad, store):
     """At 1422×800 the labels of three words were shrunk to fit, and each began 16 px after the word
     before's Skip button, so that "Skip yòng" read as one, until 5 December 2026."""
+    if QFontInfo(QFont()).family() != "Noto Sans":  # Windows has another default font, Segoe UI
+        pytest.skip("the labels' widths were measured in Noto Sans, the default font on Fedora")
     full = "<span style='font-size:22pt'>yòng</span>&nbsp;&nbsp;&nbsp;<span style='font-size:15pt'>" \
            "to use; to make use of; to employ; with; using</span>"
     short = "<span style='font-size:22pt'>yòng</span>&nbsp;&nbsp;&nbsp;<span style='font-size:15pt'>to use</span>"
@@ -1947,7 +1950,7 @@ def test_a_character_not_written_right_is_copied_after_the_result(app, tmp_path,
     win.shown_at -= 2.0
     win._enter()  # judges the copy
     assert win.direction == "copy" and box.judged and box.complete and win.copy_button.text() == "Next  ⏎"
-    assert all(json.loads(line).get("copy") for line in stroke_log.read_text().splitlines())
+    assert all(json.loads(line).get("copy") for line in stroke_log.read_text(encoding="utf-8").splitlines())
     assert store.tries("L1-0380", store.study_day(), "write") == tries  # copying is no try
     assert store.written_days("我") == 0  # and no day on which it was written with no stroke shown
     win._enter()
@@ -1992,7 +1995,7 @@ def test_a_character_drawn_freehand_and_not_written_right_is_copied_freehand(app
     win._enter()  # judges the copy instead of leaving
     assert win.direction == "copy" and box.judged and box.complete and box.wrong == 0
     assert win.copy_button.text() == "Next  ⏎"
-    assert json.loads(stroke_log.read_text().splitlines()[-1]) | {"at": None} == {
+    assert json.loads(stroke_log.read_text(encoding="utf-8").splitlines()[-1]) | {"at": None} == {
         "at": None, "char": "我", "whole": True, "own": 0.9, "read": [["我", 0.9]], "copy": True}
     win._enter()
     assert win.direction != "copy" and not pad.copy
