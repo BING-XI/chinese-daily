@@ -15,6 +15,9 @@ jobs:
     env:
       UV_PROJECT_ENVIRONMENT: venv
       QT_QPA_PLATFORM: offscreen
+      # Qt's offscreen platform on Windows looks for fonts only here; without it every letter is a
+      # box an em wide, and text measures about twice its width (the first runs, 2026-12-07)
+      QT_QPA_FONTDIR: 'C:\Windows\Fonts'
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
