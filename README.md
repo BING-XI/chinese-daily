@@ -1,16 +1,6 @@
 # Chinese Daily
 
-A KDE tray app that teaches you to read, write and say Chinese (simplified characters) a few
-minutes a day. Each day it makes a lesson from the words that are due, tests them by reading,
-writing and speaking, and keeps a memory score for each, so that the words come back at the right
-time.
-
-The tray icon is a Hare from 那年那兔那些事儿: a new one each time the app starts, and another at
-random every hour. It carries a red dot until the day's lesson is done. The pinned Task Manager icon
-shows the same Hare, changed at each start too, and a number. The dot goes when the lesson is done,
-and returns whenever a word learned that day is due to be read again. A reminder appears at 19:00, and again at 21:30, if the
-lesson is still undone. You may sit down as often as you like in a day: the window gives you
-whatever is due at the moment you open it.
+An in-progress English--->Chinese language learning. Please PR improvements into it.
 
 ## Install and run
 
