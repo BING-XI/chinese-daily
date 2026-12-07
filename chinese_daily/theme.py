@@ -46,6 +46,20 @@ TONE_NAMES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "neutral"}
 
 SERIF_CJK = "Noto Serif CJK SC"  # its Latin letters (from Source Serif) suit long English text too
 SANS_CJK = "Noto Sans CJK SC"
+# The fonts drawn in their place where they are not installed, the first one found: the same fonts
+# under the names Google Fonts and Adobe give them, and then those of Windows (宋体 SimSun is book
+# style, as the serif is, and 微软雅黑 Microsoft YaHei screen style), added on 2026-12-07 for
+# friends on Windows.
+FONT_STANDINS = {
+    SERIF_CJK: ["Noto Serif SC", "Source Han Serif SC", "SimSun"],
+    SANS_CJK: ["Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei"],
+}
+
+
+def substitute_fonts() -> None:
+    """Let Qt draw FONT_STANDINS where a font of the app is not installed (QFont.insertSubstitutions)."""
+    for family, standins in FONT_STANDINS.items():
+        QFont.insertSubstitutions(family, standins)
 
 STYLE = f"""
 QMainWindow, QDialog {{ background: {BG}; }}

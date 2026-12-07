@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import logging
 import logging.handlers
@@ -15,10 +16,10 @@ from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import badge, icons
+from . import badge, icons, theme
 from .audio import Speech
 from .microphone import Hearing, Microphone
-from .paths import APP_ID, APP_NAME, DATA, LOG_FILE, PROJECT
+from .paths import APP_ID, APP_NAME, DATA, LOG_FILE, PROJECT, WINDOWS
 from .settings import Settings
 from .store import Store
 from .window import LessonWindow
@@ -27,7 +28,12 @@ log = logging.getLogger("chinese-daily")
 # A copy run with another data folder (CHINESE_DAILY_DATA, for testing) is a separate instance
 # and leaves the Task Manager badge alone.
 IS_MAIN_DATA = DATA == PROJECT / "data"
-SOCKET_NAME = f"{APP_ID}-{os.getuid()}" + ("" if IS_MAIN_DATA else "-" + hashlib.sha1(str(DATA).encode()).hexdigest()[:8])
+# one instance for each user: Windows has no user id, and its pipe names are shared by all users
+USER = str(os.getuid()) if hasattr(os, "getuid") else hashlib.sha1(getpass.getuser().encode()).hexdigest()[:8]
+SOCKET_NAME = f"{APP_ID}-{USER}" + ("" if IS_MAIN_DATA else "-" + hashlib.sha1(str(DATA).encode()).hexdigest()[:8])
+# On Windows, the taskbar shows a window's own icon only for a process with an id of its own, and
+# Python's icon otherwise.
+WINDOWS_APP_ID = "ChineseDaily.ChineseDaily"
 
 
 class TrayApp:
@@ -248,11 +254,16 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("WAYLAND_DISPLAY=%s has no socket; using %s", os.environ.get("WAYLAND_DISPLAY"), display)
         os.environ["WAYLAND_DISPLAY"] = display
 
+    if WINDOWS:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(WINDOWS_APP_ID)
     QGuiApplication.setDesktopFileName(APP_ID)
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)  # shown on notifications
     app.setApplicationDisplayName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
+    theme.substitute_fonts()
     if args.grab:
         return _grab(os.path.abspath(args.grab))
 

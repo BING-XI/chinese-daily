@@ -27,3 +27,8 @@ venv/bin/python -I tools/audit_meanings.py        # every meaning shown is one t
 venv/bin/python -m pytest -q tests
 UV_PROJECT_ENVIRONMENT=venv uv sync --all-extras # recreate venv/
 ```
+
+On Windows, `venv\Scripts\python` stands for `venv/bin/python`. GitHub runs the tests on Windows at
+each push (`.github/workflows/windows.yml`), installed as the README says, with the `build` packages
+and without the speech packages, so the tests that need a speech model or a Noto CJK font are
+skipped there.

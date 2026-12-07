@@ -9,7 +9,7 @@ import os
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
 
-from .paths import PROJECT, VENV_PYTHON
+from .paths import PROJECT, VENV_PYTHON, model_cached
 from .tts import REPO_ID, audio_path
 
 log = logging.getLogger(__name__)
@@ -28,10 +28,7 @@ def outputs() -> list[tuple[str, str]]:
 
 
 def _model_cached() -> bool:
-    home = os.environ.get("HF_HOME")
-    return bool(home) and os.path.isdir(
-        os.path.join(home, "hub", "models--" + REPO_ID.replace("/", "--"))
-    )
+    return model_cached(REPO_ID)
 
 
 class Speech(QObject):

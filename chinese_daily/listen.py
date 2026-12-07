@@ -31,6 +31,7 @@ import numpy as np
 
 from . import speaking
 from .paths import DATA
+from .paths import model_cached as _cached
 
 REPO_ID = "charsiu/zh_xlsr_fc_10ms"
 SAMPLE_RATE = 16000
@@ -41,9 +42,8 @@ log = logging.getLogger("listen")
 
 
 def model_cached(repo_id: str = REPO_ID) -> bool:
-    """Whether the speech model is in the shared Hugging Face cache (HF_HOME)."""
-    home = os.environ.get("HF_HOME")
-    return bool(home) and os.path.isdir(os.path.join(home, "hub", "models--" + repo_id.replace("/", "--")))
+    """Whether the speech model is in the Hugging Face cache (paths.hf_hub_cache)."""
+    return _cached(repo_id)
 
 
 def read_wav(path: str | Path) -> tuple[np.ndarray, int]:

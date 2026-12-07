@@ -3,7 +3,9 @@ home and done pages switch on and off (LessonWindow._test_toggles)."""
 
 from __future__ import annotations
 
+import logging
 import re
+import subprocess
 from typing import Callable
 
 from PySide6.QtCore import Qt
@@ -185,4 +187,7 @@ class SettingsForm(QWidget):
         for key, b in self.autoplay.items():
             setattr(s, key, b.isChecked())
         if self.login.isChecked() != autostart.enabled():
-            autostart.set_enabled(self.login.isChecked())
+            try:
+                autostart.set_enabled(self.login.isChecked())
+            except (OSError, subprocess.SubprocessError):  # on Windows, PowerShell makes the shortcut
+                logging.getLogger(__name__).exception("could not change the login entry")

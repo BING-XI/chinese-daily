@@ -7,7 +7,7 @@ chosen. How speaking tests use them is in [speaking](speaking.md); how to regene
 ## Text to speech
 
 The voice is Kokoro v1.1-zh (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0), loaded from the shared
-Hugging Face cache (`HF_HOME`). It runs in a process of its own (`python -m chinese_daily.tts`), on
+Hugging Face cache (`HF_HOME`, or `~/.cache/huggingface` where that is not set, as on Windows). It runs in a process of its own (`python -m chinese_daily.tts`), on
 the GPU when there is one, prepares the day's words after login, and makes anything still missing
 when it is asked for. A word is spoken with the pinyin the course gives it (还 hái, not huán),
 inside a short carrier sentence which is then cut away, since Kokoro adds stray sounds to a word

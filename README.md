@@ -23,6 +23,41 @@ Python 3.12 is required. The speech models load from the shared Hugging Face cac
 pictures are not in this repository, so a clone shows a 学 tile in their place. The other commands
 are in [Building, testing and tools](docs/development.md).
 
+### On Windows
+
+1. Install [uv](https://docs.astral.sh/uv/), which also fetches Python 3.12, by running this in
+   PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+2. Download this repository (**Code**, then **Download ZIP**) and unpack it, or clone it.
+3. In a new PowerShell window, in the repository's folder, run:
+
+   ```powershell
+   $env:UV_PROJECT_ENVIRONMENT = "venv"
+   uv sync
+   venv\Scripts\python -I tools\install_desktop.py
+   ```
+
+   The last command puts Chinese Daily in the Start menu, and in the Startup folder, so that it
+   starts in the tray when you log in (`--no-autostart` leaves that out; Settings can change it).
+4. Start Chinese Daily from the Start menu.
+
+The words are spoken, and the speaking tests come, only with the speech packages, a download of a
+few gigabytes (mostly PyTorch). Install them with `uv sync --extra audio` in place of `uv sync`. The
+speaking tests also need the model that hears you, which this command downloads:
+
+```powershell
+venv\Scripts\python -c "from huggingface_hub import snapshot_download; snapshot_download('charsiu/zh_xlsr_fc_10ms')"
+```
+
+The app's fonts are Noto Serif CJK SC and Noto Sans CJK SC. Where they are not installed, it uses
+Noto Serif SC and Noto Sans SC from [Google Fonts](https://fonts.google.com/noto), and otherwise
+宋体 SimSun and 微软雅黑 Microsoft YaHei, which come with Windows. The number on the taskbar icon
+is shown on KDE only.
+
 ## Documentation
 
 The detail is in [docs/](docs/README.md), by topic:

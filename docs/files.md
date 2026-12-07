@@ -46,3 +46,8 @@ downloaded, and `.gitignore` leaves it out.
 
 `~/.local/share/applications/chinese-daily.desktop` (the launcher you can pin) and
 `~/.config/autostart/chinese-daily.desktop` (starts it in the tray at login; switch off in Settings).
+On Windows they are shortcuts named Chinese Daily in the Start menu's Programs folder and in its
+Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`), with the icon in
+`data/hare-icons/chinese-daily.ico` (since 7 December 2026; `tools/install_desktop.py` makes all three).
+The speech models are in the Hugging Face cache: `HF_HUB_CACHE`, else `HF_HOME`'s `hub` folder, else
+`~/.cache/huggingface/hub`.
