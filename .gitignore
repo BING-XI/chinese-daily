@@ -9,10 +9,13 @@ __pycache__/
 # data/ holds your progress, recordings, logs and settings, the downloaded sources, and what is
 # built or generated from them (docs/files.md): none of it is kept here but, since 2026-12-05, the
 # hearing clips, which can be made again only with Qwen3-TTS, and the content database, which a
-# clone could not build without the sources. data/hare-icons/ is a private repository of its own
-# since 2026-12-06 (docs/icons.md); until then this one kept the icons' build scripts.
+# clone could not build without the sources, and since 2026-12-07 the model that reads characters
+# drawn whole, which a clone could make only with PaddlePaddle. data/hare-icons/ is a private
+# repository of its own since 2026-12-06 (docs/icons.md); until then this one kept the icons'
+# build scripts.
 /data/*
 !/data/content.sqlite
+!/data/paddleocr/
 !/data/audio/
 /data/audio/*
 !/data/audio/hearing/

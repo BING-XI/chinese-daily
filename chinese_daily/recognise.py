@@ -29,12 +29,13 @@ drawn whole appears.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from .paths import PROJECT
 
 log = logging.getLogger("recognise")
 
@@ -45,10 +46,11 @@ HEIGHT = 48  # the model reads lines this many pixels high,
 LINE = 320  # and at least this wide
 
 
-def model_path() -> Path | None:
-    """Where tools/make_reader.py saves the model: under the shared models folder (AI_MODELS_DIR)."""
-    folder = os.environ.get("AI_MODELS_DIR")
-    return Path(folder) / "paddleocr" / f"{NAME}.onnx" if folder else None
+def model_path() -> Path:
+    """Where tools/make_reader.py saves the model: data/paddleocr/, which the repository keeps, so that
+    a clone reads characters drawn whole too (since 2026-12-07; until then it was in the shared
+    models folder, AI_MODELS_DIR, which friends don't have)."""
+    return PROJECT / "data" / "paddleocr" / f"{NAME}.onnx"
 
 
 @dataclass(frozen=True)

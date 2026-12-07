@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "PySide6>=6.8",
     "numpy>=2",
+    "onnxruntime>=1.20",  # reads a character drawn whole (recognise.py), with the model in data/paddleocr/
 ]
 
 [project.optional-dependencies]

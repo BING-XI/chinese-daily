@@ -11,7 +11,7 @@ Where the app's data, models and recordings come from, and the licence of each.
 - Hearing spoken words: [Charsiu](https://github.com/lingjzhu/charsiu)'s `zh_xlsr_fc_10ms` model (MIT)
 - Recordings the tone classifier was trained on: [Lingua Libre](https://lingualibre.org) recordings on Wikimedia Commons (CC BY-SA 4.0 and CC0), each by the speaker named in `data/sources/lingua-libre/index.json`
 - Voices of the questions on hearing tones: [Qwen3-TTS](https://github.com/Qwen/Qwen3-TTS) `Qwen3-TTS-12Hz-1.7B-Base` (Apache 2.0), cloned from the Lingua Libre speakers named in `data/audio/hearing/index.json`, alongside those speakers' own recordings
-- Reading a character drawn whole: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv5 server text recogniser (Apache 2.0), converted to ONNX by [paddle2onnx](https://github.com/PaddlePaddle/Paddle2ONNX) (Apache 2.0)
+- Reading a character drawn whole: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv5 server text recogniser (Apache 2.0; [its licence](../licences/paddleocr.txt)), converted to ONNX by [paddle2onnx](https://github.com/PaddlePaddle/Paddle2ONNX) (Apache 2.0) and kept, converted, in `data/paddleocr/`
 - Pitch tracking of what you say: probabilistic YIN as in [Tonara](https://github.com/dima-xd/tonara) (MIT), rewritten in Python
 - Slang notes, sound notes and poem translations: written for this project
 

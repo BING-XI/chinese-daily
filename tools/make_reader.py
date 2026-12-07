@@ -4,8 +4,8 @@
 
 PaddleOCR's PP-OCRv5 server text recogniser (Apache-2.0) is fetched from Hugging Face by PaddleX
 into $AI_MODELS_DIR/paddlex, converted to ONNX by paddle2onnx, and saved with its list of characters
-as $AI_MODELS_DIR/paddleocr/PP-OCRv5_server_rec.onnx and .chars.txt, which the app runs with
-onnxruntime. Run it with a Python that has paddlepaddle, paddleocr and paddle2onnx (about 1.2 GB,
+as data/paddleocr/PP-OCRv5_server_rec.onnx and .chars.txt, which the app runs with onnxruntime. The
+repository keeps those two files (since 2026-12-07), so commit them again after making them. Run it with a Python that has paddlepaddle, paddleocr and paddle2onnx (about 1.2 GB,
 so not the app's own environment); it imports nothing from the app.
 """
 
@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 NAME = "PP-OCRv5_server_rec"
+PROJECT = Path(__file__).resolve().parent.parent
 
 
 def main() -> int:
@@ -28,7 +29,7 @@ def main() -> int:
 
     TextRecognition(model_name=NAME)  # fetches the model, if it isn't there yet
     source = models / "paddlex" / "official_models" / NAME
-    out = models / "paddleocr"
+    out = PROJECT / "data" / "paddleocr"
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(Path(sys.executable).with_name("paddle2onnx")), "--model_dir", str(source),
                     "--model_filename", "inference.json", "--params_filename", "inference.pdiparams",
