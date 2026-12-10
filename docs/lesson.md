@@ -24,7 +24,13 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
    order: level 1 first, the most frequent first, and a single character before the words built from
    it. After a word of one character, the next new word combines only characters you have already
    learned (他们, once you have passed 他 and 们). Where such a word exists, it comes from up to one HSK
-   level beyond the course, so that at least every other new word is a combined one. Before all
+   level beyond the course, so that at least every other new word is a combined one. A word of two
+   or more characters with a character in no word you have begun comes with others (since 8 December
+   2026, at their request): after its page, up to three other course words with that character, whose
+   other characters are in words begun, from its HSK level or the next, in course order, and then the
+   character's own word, from any level, if it is read as in the compound (这些 brings 一些, 那些, 有些
+   and 些, an HSK 4 word; 觉得 brings no 觉, which alone is jiào, to sleep). They come on top of the
+   day's new words, stay the next new words until begun, and count for no HSK level reached. Before all
    these come the other words written as a word you have begun, at the HSK levels you have reached
    (地 dì once 地 de is begun, but 看 kān, an HSK 6 word, only when the course reaches it), so that a
    test of the characters alone has every word they may be on its page (since 4 December, at their

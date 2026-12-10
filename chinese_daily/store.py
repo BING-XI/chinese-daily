@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS days(
     day TEXT PRIMARY KEY, completed_at TEXT, sentences_done INTEGER NOT NULL DEFAULT 0,
     extra_new INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS seen_sentences(sentence_id INTEGER PRIMARY KEY, day TEXT NOT NULL);
+-- words brought as new words with a compound whose character was new (Store.companions_of)
+CREATE TABLE IF NOT EXISTS companions(word_id TEXT PRIMARY KEY, lead TEXT NOT NULL, day TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS poems_unlocked(
     poem_id TEXT PRIMARY KEY, day TEXT NOT NULL, shown INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notified(day TEXT NOT NULL, slot TEXT NOT NULL, PRIMARY KEY(day, slot));
@@ -103,6 +105,7 @@ CREATE TABLE IF NOT EXISTS sentence_tries(
 
 POEM_UNLOCK_SHARE = 0.75  # a poem unlocks when you know this share of its characters
 COMBINED_REACH = 1  # a combined word may come from this many HSK levels beyond the next word in order
+COMPANIONS = 3  # other words with a compound's new character that come with it (Store.companions_of)
 TABLES = {"read": "memory", "write": "writing", "speak": "speaking", "similar": "similar"}  # each direction's memories
 NEW_SIMILAR = 2  # groups of similar words taught for the first time on one day, at most
 NEW_SHAPES = 1  # and groups of look-alike characters
@@ -113,7 +116,8 @@ SHAPE_EXAMPLES = 3  # the words with each look-alike character that its test dra
 TONE_MISTAKE_DAYS = 7  # the tone mistakes listed are those of this many study days, today included
 GAP = re.compile(r"\[([^\]]+)\]")  # the gap in a similar-words example: 我们几点[到]北京？
 FAMILY_MOST = 6  # the words begun listed for each character of a word (Store.families)
-USES_AT = (3, 6)  # the right days of reading a word at which its test asks for a second and a third use
+MIN_USES = 2  # the uses a word's test asks for from the first, if it has as many (since 2026-12-10; until then 1)
+USES_AT = (6,)  # the right days of reading a word at which its test asks for one use more (a third)
 
 
 @dataclass
@@ -639,11 +643,13 @@ class Store:
                         (word_id, text, self.study_day().isoformat()))
 
     def uses_required(self, w: Word) -> int:
-        """How many of the word's uses its meaning test asks for: one, then one more at each of
-        USES_AT right days of reading it, up to as many as it has (content/plain_meanings.toml)."""
+        """How many of the word's uses its meaning test asks for: MIN_USES, then one more at each of
+        USES_AT right days of reading it, up to as many as it has (content/plain_meanings.toml), and
+        one for a word with no uses written out. Their request of 2026-12-10; until then one at
+        first, two from the third right day and three from the sixth."""
         mem = self.memory(w.id)
         days = mem.days if mem is not None and mem.learned else 0
-        return max(1, min(len(w.uses), 1 + sum(days >= d for d in USES_AT)))
+        return max(1, min(len(w.uses), MIN_USES + sum(days >= d for d in USES_AT)))
 
     def _referenced_meanings(self, glosses: list[str]) -> list[str]:
         """The plain meanings of the word a gloss like "erhua variant of 一點|一点[yi1 dian3]" points to."""
@@ -1035,7 +1041,7 @@ class Store:
         lower), in course order: the next new words, so that a test of the characters alone has
         every word they may be on its page (Session._with_same_written). Their choice of
         2026-12-04, after 地 de was tested alone while the etymology panel taught 地 dì too."""
-        reached = self.db.execute("SELECT max(w.level) FROM memory m JOIN c.words w ON w.id = m.word_id").fetchone()[0]
+        reached = self._level_reached()
         if reached is None:
             return []
         begun = [self.word(wid) for (wid,) in self.db.execute(
@@ -1049,13 +1055,19 @@ class Store:
                     out[wid] = ord_
         return sorted(out, key=out.get)
 
+    def _level_reached(self) -> int | None:
+        """The highest HSK level of a word begun, leaving out the words brought with a compound
+        (companions_of), which may be from any level: 告, an HSK 7 word, with 告诉."""
+        return self.db.execute("SELECT max(w.level) FROM memory m JOIN c.words w ON w.id = m.word_id"
+                               " WHERE m.word_id NOT IN (SELECT word_id FROM companions)").fetchone()[0]
+
     def other_readings_of(self, word_id: str) -> list[str]:
         """The words not begun that are written as this one, at the HSK levels reached, and are not
         the same word listed twice (other_readings, for one word): 地 dì for 地 de, in course order."""
         w = self.word(word_id)
         if not w.same_hanzi:
             return []
-        reached = self.db.execute("SELECT max(w.level) FROM memory m JOIN c.words w ON w.id = m.word_id").fetchone()[0]
+        reached = self._level_reached()
         if reached is None:
             return []
         rows = self.db.execute(
@@ -1124,6 +1136,22 @@ class Store:
              via,
              json.dumps([[ch, round(float(s), 4)] for ch, s in chars], ensure_ascii=False) if chars else None),
         )
+        self.db.commit()
+
+    def last_attempt(self, word_id: str, day: date, direction: str = "read") -> int | None:
+        """The id of the word's latest try of its own on `day` in one direction (not one counted for it
+        from a sentence or a longer word)."""
+        r = self.db.execute("SELECT max(id) FROM attempts WHERE word_id=? AND day=? AND direction=? AND via IS NULL",
+                            (word_id, day.isoformat(), direction)).fetchone()
+        return r[0] if r else None
+
+    def regrade_attempt(self, attempt_id: int, score: float, meaning_ok: float, accepted: bool) -> None:
+        """A try on record counted again, its meaning accepted on a page looked back at
+        (Session.regrade)."""
+        (direction,) = self.db.execute("SELECT direction FROM attempts WHERE id=?", (attempt_id,)).fetchone()
+        self.db.execute("UPDATE attempts SET score=?, meaning_ok=?, accepted=?, right=? WHERE id=?",
+                        (score, float(meaning_ok), int(accepted), int(right(score, lower_mark(direction))),
+                         attempt_id))
         self.db.commit()
 
     def character_scores(self, ch: str) -> list[tuple[date, str, float]]:
@@ -1609,6 +1637,9 @@ class Store:
         ).fetchone()
         combined = last is not None and len(last[0]) > 1
         picked: list[str] = self.other_readings()[:n]
+        owed = [wid for (wid,) in self.db.execute(  # brought with a compound, and not yet begun
+            "SELECT word_id FROM companions WHERE word_id NOT IN (SELECT word_id FROM memory) ORDER BY rowid")]
+        picked += [wid for wid in owed if wid not in picked][:n - len(picked)]
         taken: set[str] = set(picked)
         if picked:
             combined = len(self.hanzi(picked[-1])) > 1
@@ -1624,6 +1655,65 @@ class Store:
             taken.add(pick[0])
             combined = len(pick[1]) > 1
         return picked
+
+    def companions_of(self, lead: str) -> list[str]:
+        """The words that come as new words with the compound `lead`, just begun, for each of its
+        characters in no other word begun: up to COMPANIONS other course words with that character
+        whose other characters are in words begun, at most COMBINED_REACH levels beyond the
+        compound's, in course order (那些, 一些 and 有些 with 这些), and then the character's own
+        word, at any level, if one is read as the compound reads it (些, an HSK 4 word; no 觉 with 觉得,
+        since 觉 alone is jiào, to sleep). They count for no HSK level reached (_level_reached). Their
+        request of 2026-12-08: the emphasis stays on the compounds, but the character is there by
+        itself as well."""
+        w = self.word(lead)
+        if len(w.hanzi) < 2:
+            return []
+        others = {c for (h,) in self.db.execute(
+            "SELECT w.hanzi FROM memory m JOIN c.words w ON w.id = m.word_id WHERE m.word_id <> ?", (lead,)) for c in h}
+        known = others | set(w.hanzi)
+        sylls = tones.syllables(w.hanzi, w.pinyin)
+        out: list[str] = []
+        for i, ch in enumerate(dict.fromkeys(w.hanzi)):
+            if ch in others:
+                continue
+            rows = self.db.execute(
+                "SELECT id, hanzi FROM c.words WHERE source='hsk' AND length(hanzi) > 1 AND instr(hanzi, ?) > 0"
+                " AND id <> ? AND level <= ? AND id NOT IN (SELECT word_id FROM memory) ORDER BY ord",
+                (ch, lead, w.level + COMBINED_REACH)).fetchall()
+            out += [wid for wid, hanzi in rows if set(hanzi) <= known and wid not in out][:COMPANIONS]
+            singles = self.db.execute("SELECT id, pinyin FROM c.words WHERE source='hsk' AND hanzi=?"
+                                      " AND id NOT IN (SELECT word_id FROM memory) ORDER BY ord", (ch,)).fetchall()
+            alone = self._read_as(singles, sylls[w.hanzi.index(ch)] if sylls else None)
+            if alone:  # not one read otherwise (觉 jiào, to sleep, for 觉 jué in 觉得)
+                out.append(alone)
+        return list(dict.fromkeys(out))
+
+    @staticmethod
+    def _read_as(singles: list[tuple[str, str]], said) -> str | None:
+        """Of the words (id, pinyin) that are one character, the one read as the syllable `said`, or
+        one read with its sound where the character is said without its tone; None if none is."""
+        if said is not None:
+            alone = []
+            for wid, pinyin in singles:
+                try:
+                    alone.append((wid, py.split_marked(pinyin)[0]))
+                except ValueError:
+                    continue
+            for wid, s in alone:
+                if (s.plain, s.tone) == (said.plain, said.tone):
+                    return wid
+            if said.tone in (None, py.NEUTRAL):
+                for wid, s in alone:
+                    if s.plain == said.plain:
+                        return wid
+        return None
+
+    def owe_companions(self, words: list[str], lead: str, day: date) -> None:
+        """Keep the words brought with `lead` (companions_of), so that they come first among the new
+        words (next_new) until they are begun, the app started again or not."""
+        self.db.executemany("INSERT OR IGNORE INTO companions(word_id, lead, day) VALUES (?,?,?)",
+                            [(wid, lead, day.isoformat()) for wid in words])
+        self.db.commit()
 
     def catch_up_day(self, day: date, due_count: int, new_per_day: int) -> bool:
         return new_per_day > 0 and due_count > max(50, 10 * new_per_day) and self._day_row(day)[2] == 0

@@ -135,7 +135,7 @@ from . import families as fam
 from . import hearing
 from . import pinyin as py
 from . import sounds as snd
-from .memory import KNOWN, Memory, follow_up, lower_mark, right, update
+from .memory import KNOWN, Memory, follow_up, lower_mark, passes, right, update
 from .settings import Settings
 from .store import Example, Store
 
@@ -509,6 +509,26 @@ class Session:
         self.store.introduce(step.ref, self.day)
         self.queue.pop(0)
         self.queue.insert(self._between_pages(min(QUIZ_GAP, len(self.queue))), Step("test", step.ref, first_test=True))
+        self._bring_companions(step.ref)
+
+    def _bring_companions(self, lead: str) -> None:
+        """After the page of a compound with a character in no other word begun, the pages of the
+        words that come with it (Store.companions_of: 那些, 一些, 有些 and 些 with 这些), on top of
+        the day's new words (extra_new); one already waiting as a new word comes forward. Their
+        request of 2026-12-08."""
+        words = self.store.companions_of(lead)
+        if not words:
+            return
+        waiting = [st for st in self.queue if st.kind == "intro" and st.ref in words]
+        self.queue = [st for st in self.queue if not any(st is w for w in waiting)]
+        fresh = [wid for wid in words if wid not in {st.ref for st in waiting}]
+        if fresh:
+            self.store.owe_companions(fresh, lead, self.day)
+            self.store.add_extra_new(self.day, len(fresh))
+            self.new_today += fresh
+            self.words_today |= set(fresh)
+        self.queue[:0] = [Step("intro", wid) for wid in words]
+        self._group = []
 
     # ------------------------------------------------------------ similar words
     def _similar_step(self, group_id: str) -> Step:
@@ -544,7 +564,8 @@ class Session:
 
     def gaps(self, group_id: str) -> list[tuple[Example, list[str]]]:
         """SIMILAR_GAPS of the group's sentences at random, each with the learned words that fill
-        its gap (of those the sentence lists); of a group of look-alike characters, a word for each
+        its gap (of those the sentence lists), among them one that only that word fits for each
+        word that has one; of a group of look-alike characters, a word for each
         character and then others up to SIMILAR_GAPS, all of them words you have learned. A
         character you have learned in no word of two characters or more is asked for as the word
         it is alone (Store.shape_examples), or else in a course word that has a meaning and only
@@ -558,7 +579,14 @@ class Session:
             if fits:
                 usable.append((ex, fits))
         if group.kind != "shape":
-            return random.sample(usable, min(SIMILAR_GAPS, len(usable)))
+            # a sentence that only that word fits for each word first, where there is one, so that
+            # no word goes untested (their request of 2026-12-10: 真 was almost never the answer)
+            own = [random.choice(alone) for w in ids
+                   if (alone := [u for u in usable if u[1] == [w]])][:SIMILAR_GAPS]
+            rest = [u for u in usable if not any(u is o for o in own)]
+            picked = own + random.sample(rest, min(SIMILAR_GAPS - len(own), len(rest)))
+            random.shuffle(picked)
+            return picked
         # Look-alike characters: a word for each character first, so that every one is asked about.
         # A word not learned yet can only be guessed, so it is asked for only where a character has
         # no learned word. (Until 2026-12-04 the words were drawn at random from the examples, and a
@@ -711,6 +739,40 @@ class Session:
             if again is not None and again >= self.store.day_end(self.day):
                 again = None
         return Outcome(True, mem.next_test(), again, memory=mem)
+
+    def regrade(self, step: Step, attempt_id: int, direction: str, score: float, meaning_ok: float,
+                accepted: bool) -> Outcome:
+        """A try already on record counted again, its meaning accepted on a result page looked back at
+        (since 2026-12-08, at their request): the record takes the new marks, the word's memory that
+        way is worked out again from where the day began and the day's tries, and once the word passes,
+        a test of it that the miss brought back, and not yet on the page, leaves the round."""
+        self.store.regrade_attempt(attempt_id, score, meaning_ok, accepted)
+        mem = self.store.memory(step.ref, direction)
+        if mem.start is not None and mem.start.day == self.day:
+            mem.half_life, mem.days, mem.last_day = mem.start.half_life, mem.start.days, mem.start.last_day
+        tries = self.store.tries(step.ref, self.day, direction)
+        lower = lower_mark(direction)
+        for i, (s, practice) in enumerate(tries):
+            update(mem, tries[:i], s, self.day, practice, lower)
+        self.store.save_memory(mem, direction)
+        learned = mem.start.learned if mem.start is not None else mem.learned
+        passed = (passes([s for s, p in tries if p == step.practice], learned or step.practice, lower)
+                  or (step.follow and right(score, lower)))
+        if passed:
+            on_page = {id(st) for st in self.group()}
+            for i, st in enumerate(self.queue):
+                if (id(st) not in on_page and st.kind == "test" and st.ref == step.ref and st.direction == direction
+                        and st.practice == step.practice and not st.follow and not st.family and not st.same_written):
+                    del self.queue[i]
+                    break
+            again = None
+            if direction == "read" and mem.learned_on(self.day):
+                again = follow_up(self.store.reading_times(step.ref, self.day))
+                if again is not None and again >= self.store.day_end(self.day):
+                    again = None
+            return Outcome(True, mem.next_test(), again, memory=mem)
+        returns = step.ref in self.held or any(st.kind == "test" and st.ref == step.ref for st in self.queue)
+        return Outcome(False, None, returns=returns, memory=mem)
 
     def _returns(self, step: Step, score: float, direction: str) -> bool:
         """Whether a test of the word comes again in this round after a try with this score that

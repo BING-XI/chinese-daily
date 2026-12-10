@@ -95,16 +95,25 @@ tests: on a result, a new word's page, a page of similar words, an explainer, or
 answered. Back returns to that page as it was. It does not open on a test not yet answered, which it
 would answer.
 
-**Back** at the foot of a page of a round shows the page before it as it was left (since 5 December
-2026, at their request): a result, a new word's page, a page of similar words, an explainer or a
-sentence once answered, up to ten pages back; on the copy page, the test's result. **Next** there
-shows the page after it, and in the end the page Back was pressed on, as it stood, with what was
-typed or drawn on it. Back is not on a test waiting for its answer, which the page before might give
-away (as the word list does not open there), nor on the course's pages, which have Back buttons of
-their own. A page looked back at only shows: its buttons other than Listen do nothing, and keys
-other than Enter, **R** and **Esc** wait until the page Back was pressed on is shown again. A page
-drawn again for the same step (a result once **A** accepts its meaning) is not kept as the page
-before it, and leaving the round for the home or done page forgets the pages kept.
+**Back** at the foot of a page shows the page before it as it was left (since 5 December 2026, at
+their request): a result, a new word's page, a page of similar words, an explainer, a sentence once
+answered, or the course's lesson that ends a round, up to ten pages back; on the copy page, the
+test's result. **Next** there shows the page after it, and in the end the page Back was pressed on,
+as it stood, with what was typed or drawn on it. Since 7 December 2026, at their request, Back is on
+every page of a round that has a page before it, a test waiting for its answer too, though the page
+before may show the answer, and on the course's lesson in a round and the home and done pages; the
+pages kept carry on from one round to the next. On a speaking test the microphone stops listening
+while the page before is shown, and on a typing test the cursor goes back to its box. Until then
+Back was not on a test waiting for its answer, the course's lesson or the home and done pages, which
+forgot the pages kept. A page looked back at only shows: its buttons other than Listen do nothing,
+and keys other than Enter, **R** and **Esc** wait until the page Back was pressed on is shown again,
+except on a result. There **Accept my meaning** (**A**) and **Add my meaning** (**Shift+A**) still
+work (since 8 December 2026, at their request): the try already on record is counted again, the
+word's memory is worked out again from the day's tries, a test of the word that the miss brought back
+leaves the round once the word passes, and the result is drawn again. A character written as another
+you know, which left no try on record, cannot be accepted there.
+A page drawn again for the same step (a result once **A** accepts its meaning) is not kept as the
+page before it.
 
 ## Keys
 

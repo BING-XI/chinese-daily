@@ -718,7 +718,7 @@ examples = [
 id = "really"
 shared = "really, true"
 words = [
-    ["L1-0470", "真", "Before an adjective it exclaims how much something is so (今天真冷！ It is so cold today!). It cannot be followed by 很, and it cannot stand alone."],
+    ["L1-0470", "真", "Before an adjective it exclaims how much something is so (今天真冷！ It is so cold today!). It cannot be followed by 很, and it cannot stand alone. Before a noun it means real or true, as part of a word (真名: real name; 说真话: to tell the truth), where 真的 cannot stand in its place."],
     ["L1-0471", "真的", "It says that something is true. It can stand alone (真的？ Really?), come after 是 (这是真的: it is true) and go before 很 (真的很冷: it really is cold). Before an adjective it can also exclaim, as 真 does."],
 ]
 examples = [
@@ -728,6 +728,12 @@ examples = [
     ["他说的都是[真的]。", "Tā shuō de dōu shì [zhēn de].", "Everything he said is true."],
     ["今天[真|真的]冷！", "Jīntiān [zhēn|zhēn de] lěng!", "It's so cold today!"],
     ["这个菜[真|真的]好吃！", "Zhège cài [zhēn|zhēn de] hǎochī!", "This dish is so good!"],
+    # 真 alone, inside a word, where 真的 can't go (added 2026-12-10, at their request: until then no
+    # sentence took 真 alone)
+    ["这不是他的[真]名。", "Zhè bù shì tā de [zhēn] míng.", "This isn't his real name."],
+    ["你要说[真]话。", "Nǐ yào shuō [zhēn] huà.", "You have to tell the truth."],
+    ["他是[真]心喜欢你。", "Tā shì [zhēn] xīn xǐhuan nǐ.", "He likes you with all his heart."],
+    ["你这个人[真]是的！", "Nǐ zhège rén [zhēn] shì de!", "Honestly, you're impossible!"],
 ]
 
 [[group]]

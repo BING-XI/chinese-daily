@@ -202,14 +202,14 @@ def test_more_uses_are_asked_for_as_a_word_is_learned(tmp_path):
     import pytest
 
     from chinese_daily.paths import CONTENT_DB
-    from chinese_daily.store import USES_AT, Store
+    from chinese_daily.store import MIN_USES, USES_AT, Store
 
     if not CONTENT_DB.exists():
         pytest.skip("run tools/build_content.py first")
     store = Store(progress_path=tmp_path / "p.sqlite")
     kan = store.word("L1-0192")  # 看: to look at, to read, to visit (content/plain_meanings.toml)
-    assert len(kan.uses) == 3 and store.uses_required(kan) == 1
-    for days, want in ((USES_AT[0] - 1, 1), (USES_AT[0], 2), (USES_AT[1], 3), (USES_AT[1] + 5, 3)):
+    assert len(kan.uses) == 3 and MIN_USES == 2 and store.uses_required(kan) == 2  # two from the first
+    for days, want in ((USES_AT[0] - 1, 2), (USES_AT[0], 3), (USES_AT[0] + 5, 3)):
         store.learn(kan.id, store.study_day() - timedelta(days=1), days=days)
         assert store.uses_required(kan) == want, days
     wo = store.word("L1-0380")  # 我 has one use

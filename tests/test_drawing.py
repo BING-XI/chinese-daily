@@ -579,7 +579,7 @@ def test_a_misspelt_syllable_is_checked_without_asking_for_a_tone_number(app, tm
     its tone, so Enter checks it straight away."""
     store, win = lesson(app, tmp_path, monkeypatch, ["L1-0076"], write=False)  # 点 diǎn
     win.shown_at -= 1.0
-    pinyin, (meaning,) = win.inputs[0]
+    pinyin, (meaning, *_more) = win.inputs[0]  # 点 asks for two of its uses since 2026-12-10
     pinyin.setText("dien3")
     meaning.setText("dot")
     win._check_by_hand()
@@ -742,7 +742,8 @@ def test_the_done_page_keeps_going_with_another_round(app, tmp_path, monkeypatch
     win.session = None
     win.prepare()
     win.start()
-    assert win.page == "done" and list(footer(win)) == ["Learn 1 more word", "Keep going  ·  K", "Close  ⏎"]
+    # Back first, to the round's last page (since 2026-12-07)
+    assert win.page == "done" and list(footer(win)) == ["Back", "Learn 1 more word", "Keep going  ·  K", "Close  ⏎"]
     win.keep_going()
     assert win.page == "lesson" and {w.id for w in win.tested} <= {"L1-0380", "L1-0271"}
 
@@ -856,10 +857,40 @@ def test_a_nearly_right_meaning_scores_between_a_miss_and_right(app, tmp_path, m
 NINE = ["L1-0067", "L1-0210", "L1-0380", "L1-0337", "L1-0271", "L1-0455", "L1-0034", "L1-0441", "L1-0354"]
 
 
+WRONG = ("zebra", "yak", "gnu")  # meanings no word here takes, one for each box
+
+
 def right_answer(word):
     from chinese_daily import pinyin as py
 
     return py.to_numbered(word.pinyin), word.meanings[0].split(";")[0]
+
+
+def test_backspace_in_an_empty_box_goes_back_to_the_end_of_the_box_before(app, tmp_path, monkeypatch):
+    """Their request of 2026-12-09: from a meaning box to the box before it, and from a word's first
+    pinyin box to the word before's last box; a box with something in it takes its own Backspace."""
+    from PySide6.QtCore import Qt
+
+    from chinese_daily import session as session_module
+
+    monkeypatch.setattr(session_module.random, "randint", lambda a, b: b)
+    store, win = lesson(app, tmp_path, monkeypatch, NINE, write=False)
+    win.show()  # a box hidden takes no focus
+    app.processEvents()
+    (p0, m0), (p1, _m1), _ = win.inputs
+    p0.boxes()[-1].setText("3")
+    m0[0].setFocus()
+    QTest.keyClick(m0[0], Qt.Key_Backspace)
+    assert win.focusWidget() is p0.boxes()[-1] and p0.boxes()[-1].text() == "3"
+    p1.boxes()[0].setFocus()
+    QTest.keyClick(p1.boxes()[0], Qt.Key_Backspace)
+    assert win.focusWidget() is m0[-1]  # the word before's last meaning box
+    m0[-1].setText("I")
+    QTest.keyClick(m0[-1], Qt.Key_Backspace)  # not empty: it takes its own Backspace
+    assert m0[-1].text() == "" and win.focusWidget() is m0[-1]
+    p0.boxes()[0].setFocus()
+    QTest.keyClick(p0.boxes()[0], Qt.Key_Backspace)  # the first box: nothing before it
+    assert win.focusWidget() is p0.boxes()[0]
 
 
 def test_a_group_of_words_is_read_on_one_page(app, tmp_path, monkeypatch):
@@ -868,17 +899,19 @@ def test_a_group_of_words_is_read_on_one_page(app, tmp_path, monkeypatch):
     monkeypatch.setattr(session_module.random, "randint", lambda a, b: b)
     store, win = lesson(app, tmp_path, monkeypatch, NINE, write=False)
     assert win.direction == "read" and len(win.tested) == 3 and len(win.inputs) == 3
-    (p0, (m0,)), (p1, (m1,)), (p2, (m2,)) = win.inputs
+    (p0, m0), (p1, m1), (p2, m2) = win.inputs  # a word with two uses or more has two boxes (2026-12-10)
     words = win.tested
     p0.setText(right_answer(words[0])[0])
-    m0.setText(right_answer(words[0])[1])
+    for k, box in enumerate(m0):
+        box.setText(words[0].meanings[k].split(";")[0])
     p1.setText(right_answer(words[1])[0])
-    m1.setText("zebra")  # right pinyin, meaning not taken
+    for box, wrong in zip(m1, WRONG):
+        box.setText(wrong)  # right pinyin, meaning not taken
     win.activateWindow()
     app.processEvents()
     p2.setFocus()
     win._enter_on_test()  # Enter in an empty box moves to the next empty one
-    assert win.focusWidget() is m2
+    assert win.focusWidget() is m2[0]
     win._check()
     assert [r.word for r in win.results] == words
     assert [r.score for r in win.results] == [1, 0.4, 0]  # right pinyin, meaning wrong; nothing
@@ -901,9 +934,10 @@ def test_folds_on_a_result_open_where_they_cost_no_height(app, tmp_path, monkeyp
     store, win = lesson(app, tmp_path, monkeypatch, ["L2-0209", "L1-0399", "L1-0131", "L1-0302"], write=False)
     if win.session.current().kind == "intro":  # 过 guo, begun before a page that reads 过 (_bring_other_readings)
         win._enter()
-    for pinyin, (meaning,) in win.inputs:  # 过去 现在 过 去, two a page
+    for pinyin, meanings in win.inputs:  # 过去 现在 过 去, two a page
         pinyin.setText("guo4qu4")
-        meaning.setText("here")
+        for box in meanings:
+            box.setText("here")
     win._check()
     app.processEvents()
     win._open_folds()
@@ -966,9 +1000,10 @@ def test_each_word_of_a_group_has_its_own_button_to_accept_its_meaning(app, tmp_
     monkeypatch.setattr(session_module.random, "randint", lambda a, b: b)
     store, win = lesson(app, tmp_path, monkeypatch, NINE, write=False)
     words = win.tested
-    for (pinyin, (meaning,)), w in zip(win.inputs, words):
+    for (pinyin, meanings), w in zip(win.inputs, words):
         pinyin.setText(right_answer(w)[0])
-        meaning.setText("zebra")
+        for box, wrong in zip(meanings, WRONG):
+            box.setText(wrong)
     win._check()
     assert [r.score for r in win.results] == [0.4, 0.4, 0.4]
 
@@ -1680,10 +1715,12 @@ def test_a_character_drawn_whole_and_not_written_right_is_written_stroke_by_stro
 
 
 class FakeReader:
-    """Reads every character drawn as `read_as`, or as itself if None (recognise.Reader)."""
+    """Reads every character drawn as `read_as`, or as itself if None, finding it `own` likely: not
+    so likely as to be read right (recognise.SURE), so that strokes judged wrong still fail it
+    (recognise.Reader)."""
 
-    def __init__(self, read_as=None):
-        self.read_as, self.warmed, self.asked = read_as, 0, []
+    def __init__(self, read_as=None, own=0.5):
+        self.read_as, self.own, self.warmed, self.asked = read_as, own, 0, []
 
     def warm(self):
         self.warmed += 1
@@ -1693,7 +1730,7 @@ class FakeReader:
 
         self.asked.append(asked)
         if self.read_as is None:
-            return Reading(asked, 0.9, ((asked, 0.9),))
+            return Reading(asked, self.own, ((asked, self.own),))
         return Reading(asked, 0.001, ((self.read_as, 0.95), (asked, 0.001)))
 
 
@@ -1731,6 +1768,56 @@ def test_a_character_drawn_whole_that_reads_as_another_scores_under_the_mark(pad
     for median in char.medians:
         draw(pad, 0, median)
     assert pad.results()[0].misread == () and pad.reader.asked == []
+
+
+def test_a_character_drawn_whole_that_its_strokes_fail_but_that_reads_right_is_right_only_untidy(pad, store):
+    """Their request of 2026-12-10: right, at the mark for right, with its wrong strokes in UNTIDY."""
+    from chinese_daily.memory import WRITE_RIGHT
+
+    char = store.strokes("未")
+    misplaced = [(x + 300, y) for x, y in char.medians[0]]  # its first stroke far to the right
+    for own, untidy in ((0.95, True), (0.5, False)):
+        pad.reader = FakeReader(own=own)
+        pad.start([char], whole=[True])
+        draw(pad, 0, misplaced)
+        draw(pad, 0, char.medians[0])
+        for median in char.medians[1:3]:  # three of its five strokes, and one wrong
+            draw(pad, 0, median)
+        [r] = pad.results()
+        assert r.mistakes >= 1 and not r.complete and pad.boxes[0].own_score < WRITE_RIGHT
+        assert pad.boxes[0].untidy is untidy and r.untidy == (("未",) if untidy else ())
+        assert (r.score == WRITE_RIGHT) is untidy and r.char_scores == (("未", r.score),)
+        pad.grab()  # paints the wrong stroke in UNTIDY, or red
+    pad.reader = FakeReader(own=0.95)
+    pad.start([char])  # stroke by stroke: not read, and so never untidy
+    draw(pad, 0, misplaced)
+    assert not pad.boxes[0].untidy and pad.results()[0].untidy == ()
+
+
+def test_an_untidy_character_counts_as_written_right_in_a_lesson(app, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from chinese_daily.memory import WRITE_RIGHT
+
+    shown_by(monkeypatch, "both")
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5)  # 我, read well and due
+    store.learn("L1-0380", day - timedelta(days=12), half_life=3, days=5, direction="write")
+    reliably(store, "我")
+    win.session = None
+    win.prepare()
+    win.start()
+    win.pad.reader = FakeReader(own=0.95)
+    for median in store.strokes("我").medians[:3]:  # three of its seven strokes
+        draw(win.pad, 0, median)
+    win.pad.finish_word(0)
+    win._check_by_hand()
+    [r] = win.results
+    assert r.drawing.untidy == ("我",) and r.drawing.score == WRITE_RIGHT
+    assert ("Untidy", None) in [row[:2] for row in win._mark_rows(r)]
+    win._next()
+    assert store.written_reliably("我", 2) and win.pad.copy is False  # no miss on record, and nothing to copy
 
 
 def test_a_word_drawn_whole_that_reads_as_another_can_be_accepted_in_a_lesson(app, tmp_path, monkeypatch):
@@ -1996,7 +2083,7 @@ def test_a_character_drawn_freehand_and_not_written_right_is_copied_freehand(app
     assert win.direction == "copy" and box.judged and box.complete and box.wrong == 0
     assert win.copy_button.text() == "Next  ⏎"
     assert json.loads(stroke_log.read_text(encoding="utf-8").splitlines()[-1]) | {"at": None} == {
-        "at": None, "char": "我", "whole": True, "own": 0.9, "read": [["我", 0.9]], "copy": True}
+        "at": None, "char": "我", "whole": True, "own": 0.5, "read": [["我", 0.5]], "copy": True}
     win._enter()
     assert win.direction != "copy" and not pad.copy
 
@@ -2009,7 +2096,7 @@ def test_back_on_the_copy_page_shows_the_result_and_next_comes_back_to_the_copy(
         return [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
 
     store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"])  # 我
-    assert "Back" not in footer()  # a test waiting for its answer
+    assert "Back" not in footer()  # nothing before it yet
     win.shown_at -= 2.0
     win._check()  # nothing written
     result = win.scroll.widget()

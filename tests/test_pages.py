@@ -212,6 +212,12 @@ def answer(win, store, meaning=None):
     return w
 
 
+def page_labels(win) -> str:
+    from PySide6.QtWidgets import QLabel
+
+    return " ".join(lab.text() for lab in win.scroll.widget().findChildren(QLabel))
+
+
 def test_back_shows_the_page_before_as_it_was_and_next_comes_back(app, store):
     from PySide6.QtGui import QShortcut
 
@@ -220,12 +226,35 @@ def test_back_shows_the_page_before_as_it_was_and_next_comes_back(app, store):
         store.learn(wid, day - timedelta(days=3))
     win = window(app, store)
     win.start()
-    assert "Back" not in footer(win)  # a test waiting for its answer: the page before might give it away
+    assert "Back" not in footer(win)  # nothing before it yet
     first = answer(win, store)
     first_page, first_title = win.scroll.widget(), win.title.text()
     assert "Back" not in footer(win)  # nothing before it in the round
     win._enter()
-    assert win.results is None and "Back" not in footer(win)
+    # a test waiting for its answer has Back too since 2026-12-07 (their request), though the page
+    # before may show the answer; what was typed stays, and listening stops until Next comes back
+    assert win.results is None and footer(win)[0] == "Back"
+    test_page, (pinyin, (box,)) = win.scroll.widget(), win.inputs[0]
+    box.setText("ban")
+
+    class Mic:
+        listening = True
+
+        def stop(self):
+            self.listening = False
+
+        def start(self):
+            self.listening = True
+
+        def configure(self, _device):
+            pass
+
+    win.mic = Mic()
+    win._go_back()
+    assert win.scroll.widget() is first_page and not win.mic.listening
+    win._enter()  # Next
+    assert win.scroll.widget() is test_page and box.text() == "ban" and win.results is None and win.mic.listening
+    win.mic.listening = False
     second = answer(win, store, meaning="banana")  # a wrong meaning: A would accept it
     second_page, second_title, second_footer = win.scroll.widget(), win.title.text(), footer(win)
     assert second_footer[0] == "Back" and second_footer[-1] == "Next  ⏎"
@@ -242,8 +271,69 @@ def test_back_shows_the_page_before_as_it_was_and_next_comes_back(app, store):
     win._enter()  # Next: each try is on record once
     assert store.attempts(first.id, day) == [1.0] and len(store.attempts(second.id, day)) == 1
     assert win.page != "lesson" or win.results is None
-    if win.page in ("home", "done"):
-        assert win.kept == []  # leaving the round forgets its pages
+    if win.page in ("home", "done"):  # the round's pages carry on (until 2026-12-07 they were forgotten)
+        assert win.kept and footer(win)[0] == "Back"
+        win._go_back()
+        assert footer(win) == ["Back", "Next  ⏎"]
+
+
+def test_back_on_the_done_and_home_pages_shows_the_rounds_last_page(app, store):
+    """Until 2026-12-07 the done page had no Back, and the next round started without the pages kept."""
+    day = store.study_day()
+    store.learn(WO, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    answer(win, store)
+    result = win.scroll.widget()
+    while win.page == "lesson":
+        win._enter()
+    assert win.page == "done" and footer(win)[0] == "Back"
+    done_page, done_footer = win.scroll.widget(), footer(win)
+    win._go_back()
+    assert win.scroll.widget() is result and footer(win) == ["Next  ⏎"]
+    win._enter()  # Next: the done page as it was
+    assert win.page == "done" and win.scroll.widget() is done_page and footer(win) == done_footer
+    win.render_home()
+    assert footer(win)[0] == "Back"  # the home page too
+
+
+def test_a_meaning_is_accepted_on_a_result_looked_back_at(app, store):
+    """Accept my meaning on a result looked back at counts the try on record again: its score, the
+    word's memory, and the test the miss brought back leaves the round (their request, 2026-12-08)."""
+    from PySide6.QtGui import QShortcut
+
+    day = store.study_day()
+    for wid in (WO, NI):
+        store.learn(wid, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    missed = answer(win, store, meaning="banana")  # the pinyin right, the meaning not
+    assert footer(win)[0].startswith("Accept my meaning")
+    win._enter()  # Next: the try is on record as missed, and the word comes back in the round
+    assert store.attempts(missed.id, day)[0] < 1 and any(st.ref == missed.id for st in win.session.queue)
+    test_page = win.scroll.widget()
+    win._go_back()
+    assert footer(win) == ["Accept my meaning  ·  A", "Add my meaning  ·  ⇧A", "Next  ⏎"]  # the round's first page
+    [accept] = [s for s in win.findChildren(QShortcut) if s.key().toString() == "A"]
+    accept.activated.emit()
+    assert store.attempts(missed.id, day) == [1.0] and store.memory(missed.id).last_day == day
+    assert not any(st.ref == missed.id for st in win.session.queue)  # no longer brought back
+    assert footer(win) == ["Next  ⏎"] and "banana" in page_labels(win)  # drawn again, accepted
+    win._enter()  # Next: the test Back was pressed on, as it was
+    assert win.scroll.widget() is test_page and win.results is None
+
+
+def test_a_meaning_is_added_on_a_result_looked_back_at(app, store):
+    day = store.study_day()
+    for wid in (WO, NI):
+        store.learn(wid, day - timedelta(days=3))
+    win = window(app, store)
+    win.start()
+    missed = answer(win, store, meaning="banana")
+    win._enter()
+    win._go_back()
+    win.add_meaning()  # Shift+A
+    assert "banana" in store.word(missed.id).added and store.attempts(missed.id, day) == [1.0]
 
 
 def test_a_page_drawn_again_is_not_kept_as_the_page_before(app, store):

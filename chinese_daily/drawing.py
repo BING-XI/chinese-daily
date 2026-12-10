@@ -46,7 +46,10 @@ character is complete is wrong too. Each character is then read as a reader woul
 that reads as another (末 drawn for 未, 不 with its vertical through the top line, read as 木) shows that
 character in red in its box's corner, with your strokes as drawn over the printed ones in pale red,
 and its word scores at most MISREAD_SCORE, just under the mark
-for right, unless you accept your writing (A in the lesson window).
+for right, unless you accept your writing (A in the lesson window). One that scores under the mark
+for right by its strokes but that the reader reads right (recognise.SURE) is untidy: it scores the
+mark for right (WRITE_RIGHT), and its wrong strokes show in UNTIDY rather than red (their request of
+2026-12-10, after 59 of 268 characters drawn whole had a wrong stroke and read right).
 
 Each box has a switch above it, **Autocorrect | Freehand**, while its character is not yet
 finished, which puts that character into one way or the other for this test, whichever the lesson
@@ -175,6 +178,7 @@ class DrawingResult:
     # all those drawn, at 1 each, if None
     chars: tuple[tuple[str, float], ...] = ()  # each character and its own score, in order, as its strokes go
     misread: tuple[tuple[str, str], ...] = ()  # each character drawn whole that reads as another, and that one
+    untidy: tuple[str, ...] = ()  # each character drawn whole that its strokes fail but the reader reads right
     accepted: bool = False  # the writing was accepted as right although a character reads as another
     whole: tuple[str, ...] = ()  # the characters drawn whole, in order
 
@@ -247,6 +251,27 @@ class _Box:
         w = self.writing  # a part of a turning stroke counts for its share of the stroke
         return float(sum(stroke_worth(x) * share for k, x, share in zip(w.owners(), w.closeness(), w.shares())
                          if k not in self.hinted and k not in self.given))
+
+    @property
+    def own_score(self) -> float:
+        """The character's score by its strokes alone (as DrawingResult.score)."""
+        strokes = self.total - len(self.given)
+        return max(0.0, self.recalled - MISTAKE_COST * self.wrong) / strokes if strokes else 1.0
+
+    @property
+    def untidy(self) -> bool:
+        """Drawn whole and judged, under the mark for right by its strokes, but read right by the
+        reader (recognise.Reading.read_right)."""
+        return (self.judged and self.reading is not None and self.reading.read_right
+                and self.own_score < WRITE_RIGHT)
+
+    @property
+    def credited(self) -> float:
+        """What the strokes count for in the score (recalled): for an untidy character, as much as
+        makes its own score the mark for right."""
+        if self.untidy:
+            return WRITE_RIGHT * (self.total - len(self.given)) + MISTAKE_COST * self.wrong
+        return self.recalled
 
     @property
     def next_stroke(self) -> int:
@@ -390,7 +415,8 @@ class DrawingPad(QWidget):
                 whole=tuple(b.char.ch for b in boxes if b.char and b.whole),
                 chars=tuple((b.char.ch, self._result([b]).score) for b in boxes if b.char),
                 misread=tuple((b.char.ch, b.reading.read_as) for b in boxes if b.char and b.reading
-                              and b.reading.misread)))
+                              and b.reading.misread),
+                untidy=tuple(b.char.ch for b in boxes if b.char and b.untidy)))
         return out
 
     @staticmethod
@@ -399,7 +425,7 @@ class DrawingPad(QWidget):
         return DrawingResult(sum(b.total for b in boxes) - given, sum(len(b.drawn) for b in boxes) - given,
                              sum(b.wrong for b in boxes), sum(len(b.hinted) for b in boxes), given,
                              sum(b.writing.nearly_right for b in boxes if b.writing),
-                             recalled=sum(b.recalled for b in boxes))
+                             recalled=sum(b.credited for b in boxes))
 
     def unaided(self) -> list[str]:
         """The characters written in full without a stroke shown (given strokes allowed)."""
@@ -940,7 +966,8 @@ class DrawingPad(QWidget):
             for n, line, rest in box.writing.part_lines():  # the parts written of a turning stroke not yet whole
                 p.drawPath(part_outline(box.outlines[n], line, rest))
             p.setBrush(Qt.NoBrush)
-            for colour, strokes in ((ink, box.inked if misread or not box.judged else []), (red, box.wrong_ink)):
+            wrong = QColor(t.UNTIDY) if box.untidy else red
+            for colour, strokes in ((ink, box.inked if misread or not box.judged else []), (wrong, box.wrong_ink)):
                 p.setPen(QPen(colour, 30, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))  # in box units
                 for drawn in strokes:
                     path = QPainterPath(QPointF(*drawn[0]))

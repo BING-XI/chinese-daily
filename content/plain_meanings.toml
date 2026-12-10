@@ -1752,3 +1752,279 @@ english = "a knife"
 [[meaning]]
 id = "L4-0593"  # 圈: 跑了三圈 "ran three laps"; its "classifier for loops, orbits, laps" names things counted
 accept = ["lap", "orbit"]
+
+# The words begun by 2026-12-10 that showed the dictionary's meanings and have two uses or more,
+# written out at their request, when a word's test came to ask for two of its uses (Store.MIN_USES).
+# Of the 34 such words, the other 16 list synonyms of one use (不对: incorrect, wrong, amiss,
+# abnormal) and keep the dictionary's meanings: 他, 这, 去, 从, 时候, 事, 爱, 出来, 地点, 地上, 不对,
+# 还 huán, 地 dì, 有人, 做到 and 就要. 多, 等 and 小 keep the meaning of the entry folded into them
+# (content/listed_twice.toml).
+
+[[meaning]]
+id = "L1-0349"  # 说
+text = "to say; to speak"
+example = "他说他明天来。"
+english = "He says he'll come tomorrow."
+accept = ["to talk", "to tell"]
+
+[[meaning]]
+id = "L1-0349"  # 说
+text = "to tell off; to scold"
+example = "妈妈说了他几句。"
+english = "Mum told him off a bit."
+accept = ["to criticise", "to criticize"]
+
+[[meaning]]
+id = "L1-0470"  # 真
+text = "really; truly"
+example = "今天真冷。"
+english = "It's really cold today."
+accept = ["so", "indeed"]
+
+[[meaning]]
+id = "L1-0470"  # 真
+text = "real; true"
+example = "这不是他的真名。"
+english = "This isn't his real name."
+accept = ["genuine", "actual"]
+
+[[meaning]]
+id = "L1-0440"  # 用
+text = "to use; with"
+example = "你会用筷子吗？"
+english = "Can you use chopsticks?"
+accept = ["using", "to make use of", "to employ"]
+
+[[meaning]]
+id = "L1-0440"  # 用
+text = "to need (to)"
+example = "不用谢。"
+english = "You don't need to thank me."
+accept = ["to have to", "necessary"]
+
+[[meaning]]
+id = "L1-0094"  # 多
+text = "many; much; a lot"
+example = "这里人很多。"
+english = "There are lots of people here."
+accept = ["lots", "plenty"]
+
+[[meaning]]
+id = "L1-0094"  # 多: the adverb (L2-0148, folded into this)
+text = "how (old, big, long)"
+example = "你多大了？"
+english = "How old are you?"
+accept = ["to what extent"]
+
+[[meaning]]
+id = "L1-0094"  # 多
+text = "more; over (a number)"
+example = "一百多个学生"
+english = "over a hundred students"
+accept = ["more than", "odd", "extra", "too many"]
+
+[[meaning]]
+id = "L1-0215"  # 两
+text = "two"
+example = "我有两个哥哥。"
+english = "I have two older brothers."
+
+[[meaning]]
+id = "L1-0215"  # 两
+text = "a few; a couple (of)"
+example = "过两天再说吧。"
+english = "Let's talk about it in a couple of days."
+accept = ["some", "several"]
+
+[[meaning]]
+id = "L1-0068"  # 等
+text = "to wait (for)"
+example = "等我一下。"
+english = "Wait for me a moment."
+accept = ["to await"]
+
+[[meaning]]
+id = "L1-0068"  # 等: L2-0120, folded into this
+text = "and so on; etc."
+example = "我买了苹果、香蕉等。"
+english = "I bought apples, bananas and so on."
+accept = ["and the like", "et cetera"]
+
+[[meaning]]
+id = "L1-0068"  # 等
+text = "when; once (something happens)"
+example = "等你好了再说。"
+english = "We'll talk about it once you're better."
+accept = ["by the time", "until", "till"]
+
+[[meaning]]
+id = "L1-0359"  # 天
+text = "day"
+example = "我在北京住了三天。"
+english = "I stayed in Beijing for three days."
+
+[[meaning]]
+id = "L1-0359"  # 天
+text = "sky"
+example = "天很蓝。"
+english = "The sky is very blue."
+accept = ["heaven", "heavens", "weather"]
+
+[[meaning]]
+id = "L1-0048"  # 出
+text = "to go out; to come out"
+example = "他出门了。"
+english = "He's gone out."
+accept = ["to exit", "out"]
+
+[[meaning]]
+id = "L1-0048"  # 出
+text = "to happen; to arise"
+example = "出了什么事？"
+english = "What happened?"
+accept = ["to occur", "to go wrong"]
+
+[[meaning]]
+id = "L1-0048"  # 出
+text = "to produce"
+example = "这里出好茶。"
+english = "Good tea is produced here."
+accept = ["to yield", "to publish", "to issue"]
+
+[[meaning]]
+id = "L1-0401"  # 小
+text = "small; little"
+example = "这个房间很小。"
+english = "This room is small."
+accept = ["tiny"]
+
+[[meaning]]
+id = "L1-0401"  # 小: the meaning of L2-0602, folded into this
+text = "young; younger"
+example = "我比他小两岁。"
+english = "I'm two years younger than him."
+accept = ["junior"]
+
+[[meaning]]
+id = "L1-0124"  # 工作
+text = "to work"
+example = "他在医院工作。"
+english = "He works at a hospital."
+accept = ["to operate", "to function"]
+
+[[meaning]]
+id = "L1-0124"  # 工作
+text = "job"
+example = "我找到工作了。"
+english = "I've found a job."
+accept = ["occupation", "employment"]
+
+[[meaning]]
+id = "L1-0291"  # 前
+text = "front; ahead"
+example = "往前走。"
+english = "Go straight ahead."
+accept = ["forward", "in front"]
+
+[[meaning]]
+id = "L1-0291"  # 前
+text = "before; ago"
+example = "三天前"
+english = "three days ago"
+accept = ["earlier", "prior"]
+
+[[meaning]]
+id = "L1-0460"  # 怎么
+text = "how"
+example = "去火车站怎么走？"
+english = "How do I get to the station?"
+accept = ["in what way"]
+
+[[meaning]]
+id = "L1-0460"  # 怎么
+text = "why; how come"
+example = "你怎么不吃？"
+english = "Why aren't you eating?"
+
+[[meaning]]
+id = "L1-0494"  # 最后
+text = "last; final"
+example = "这是最后一天。"
+english = "This is the last day."
+accept = ["ultimate"]
+
+[[meaning]]
+id = "L1-0494"  # 最后
+text = "finally; in the end"
+example = "最后他还是来了。"
+english = "In the end he came after all."
+accept = ["at last", "eventually", "lastly"]
+
+[[meaning]]
+id = "L1-0445"  # 有些
+text = "some"
+example = "有些人不喜欢吃辣。"
+english = "Some people don't like spicy food."
+accept = ["certain"]
+
+[[meaning]]
+id = "L1-0445"  # 有些
+text = "a bit; rather; somewhat"
+example = "我有些累。"
+english = "I'm a bit tired."
+accept = ["slightly", "a little"]
+
+[[meaning]]
+id = "L1-0493"  # 最好
+text = "best"
+example = "他是我最好的朋友。"
+english = "He's my best friend."
+
+[[meaning]]
+id = "L1-0493"  # 最好
+text = "had better; it's best to"
+example = "你最好早点儿睡。"
+english = "You'd better get to bed early."
+accept = ["it would be best"]
+
+[[meaning]]
+id = "L1-0478"  # 中间
+text = "middle; centre"
+example = "桌子在房间中间。"
+english = "The table is in the middle of the room."
+accept = ["center"]
+
+[[meaning]]
+id = "L1-0478"  # 中间
+text = "between; among"
+example = "我们中间谁最高？"
+english = "Who's the tallest among us?"
+accept = ["amid", "amongst"]
+
+[[meaning]]
+id = "L2-0596"  # 想到
+text = "to think of"
+example = "我想到一个好办法。"
+english = "I've thought of a good way."
+accept = ["to come up with", "to occur to", "to call to mind"]
+
+[[meaning]]
+id = "L2-0596"  # 想到
+text = "to expect"
+example = "没想到你也来了。"
+english = "I didn't expect you to come too."
+accept = ["to anticipate", "to foresee"]
+
+[[meaning]]
+id = "L2-0216"  # 好多
+text = "many; a lot (of)"
+example = "好多人"
+english = "lots of people"
+accept = ["lots", "plenty", "quite a lot"]
+
+[[meaning]]
+id = "L2-0216"  # 好多
+text = "much better"
+example = "我好多了。"
+english = "I'm much better."
+accept = ["a lot better", "far better"]

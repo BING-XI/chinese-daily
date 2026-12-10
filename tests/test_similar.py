@@ -736,3 +736,16 @@ def test_a_mixed_up_character_learned_alone_is_not_asked_for_in_a_word_with_one_
         assert all(ex.en for ex, _fits in gaps)
     [alone] = [ex for ex, _fits in s.gaps(group) if ex.zh == "[很]"]
     assert (alone.pinyin, alone.en, alone.word) == ("[hěn]", "very; quite", "L1-0146")
+
+
+def test_a_comparison_test_asks_for_each_word_where_a_sentence_takes_it_alone(tmp_path):
+    """Their request of 2026-12-10: the test of 真 and 真的 almost never had 真 as the answer, since
+    no sentence took 真 alone, and three sentences were drawn at random from six."""
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    for wid in ("L1-0470", "L1-0471"):  # 真, 真的
+        store.learn(wid, store.study_day() - timedelta(days=3))
+    session = Session(store, Settings(new_per_day=0))
+    for _ in range(30):
+        gaps = session.gaps("really")
+        assert len(gaps) == SIMILAR_GAPS
+        assert ["L1-0470"] in [fits for _ex, fits in gaps] and ["L1-0471"] in [fits for _ex, fits in gaps]

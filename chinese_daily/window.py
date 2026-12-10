@@ -64,7 +64,7 @@ from .settings_page import READING, TESTED, SettingsForm
 from .store import MIXUP_PREFIX, SOUND_PREFIX, TONE_MISTAKE_DAYS, CharInfo, Example, SimilarGroup, Store, Word, join_pinyin
 from .strokes import Character, part_strokes, strokes_to_give
 from .tts import TONE_EXAMPLES
-from .theme import ACCENT, ADDED, INK, LINE, MUTED, TONE_COLOURS, TONE_NAMES, TONE_SHAPES, label
+from .theme import ACCENT, ADDED, INK, LINE, MUTED, TONE_COLOURS, TONE_NAMES, TONE_SHAPES, UNTIDY, label
 
 LATIN = re.compile(r"[A-Za-zÀ-ɏ]+|[^A-Za-zÀ-ɏ]+")
 # Examples for the typing hint; one that shares a character with the card would give it away.
@@ -273,6 +273,8 @@ class Answer:
     boxes: list[BoxMark] = field(default_factory=list)
     # a writing test's characters written as others you know, (asked for, written) each (_mixed_up)
     mixed: tuple[tuple[str, str], ...] = ()
+    step: object = None  # the round's step tested, and the try on record once Next has counted it,
+    attempt_id: int | None = None  # so that its result looked back at can still accept a meaning
 
     @property
     def pinyin_asked(self) -> bool:
@@ -396,6 +398,10 @@ class KeptPage:
     list_link: bool = False
     keep: bool = False
     step: object = None
+    focus: object = None  # the box the cursor was in, which has it again on the way back
+    listening: bool = False  # whether the microphone was listening, as it is again on the way back
+    results: list | None = None  # a result page's answers, which can still be accepted (_accept_kept)
+    outcomes: list | None = None  # and what became of each
 
 
 @dataclass
@@ -532,6 +538,7 @@ class LessonWindow(QMainWindow):
         self.page_header: tuple[str, str, int] = ("", "", 0)  # its header, clips and step once drawn
         self.page_audio: list = []
         self.page_step = None
+        self.page_results, self.page_outcomes = None, None  # the result page shown, kept with it
         self.sentence = None  # the sentence on the page (render_sentence), and the English typed for it once checked
         self.sentence_try: SentenceTry | None = None
         self.sentence_box: QLineEdit | None = None
@@ -556,6 +563,7 @@ class LessonWindow(QMainWindow):
         self.results: list[Answer] | None = None  # one per word on the test page, once checked
         self.tested: list[Word] = []  # the words on the test page
         self.shown_words: list[Word] = []  # those shown filled in beside them (Session.shown_with)
+        self.box_order: list[QLineEdit] = []  # the test's boxes in the order typed into (_chain_tabs)
         self.inputs: list[tuple[QLineEdit | None, list[QLineEdit]]] = []  # each word's pinyin box and meaning boxes
         # the syllables typed on this page, by character and reading: (character, base, tone) -> (boxes, place)
         self.page_syllables: dict[tuple[str, str, int | None], tuple[PinyinBoxes, int]] = {}
@@ -649,8 +657,8 @@ class LessonWindow(QMainWindow):
         QShortcut(QKeySequence("Escape"), self, activated=self.hide)
         # the other keys act on the page Back was pressed on, so they wait while one is looked back at
         live = self._unless_looking_back
-        QShortcut(QKeySequence("A"), self, activated=live(self.accept_meaning))
-        QShortcut(QKeySequence("Shift+A"), self, activated=live(self.add_meaning))
+        QShortcut(QKeySequence("A"), self, activated=lambda: self.accept_meaning())  # on a page looked back
+        QShortcut(QKeySequence("Shift+A"), self, activated=lambda: self.add_meaning())  # at, that page's
         QShortcut(QKeySequence("W"), self, activated=live(self.show_word_list))
         QShortcut(QKeySequence("M"), self, activated=live(self.show_tone_mistakes))
         QShortcut(QKeySequence("V"), self, activated=live(self.show_sounds))
@@ -1046,6 +1054,15 @@ class LessonWindow(QMainWindow):
         """The page's card, to fill. A `bare` one, for a page of cards of its own, has no background
         or border, and its cards stand on the paper: until 5 December 2026 they stood in it, two
         frames one inside the other."""
+        page, lay = self._card_page(margins, max_width, bare)
+        self._keep_page_left()
+        self.scroll.setWidget(page)
+        self.scroll.verticalScrollBar().setValue(0)
+        return lay
+
+    @staticmethod
+    def _card_page(margins=(44, 32, 44, 32), max_width: int = NARROW, bare: bool = False) -> tuple[QWidget, QVBoxLayout]:
+        """A page's widget and its card's layout (_page, which shows it)."""
         page = QWidget()
         page.setObjectName("page")
         row = QHBoxLayout(page)
@@ -1059,13 +1076,11 @@ class LessonWindow(QMainWindow):
         row.addStretch(1)
         row.addWidget(card, 100)
         row.addStretch(1)
-        self._keep_page_left()
-        self.scroll.setWidget(page)
-        self.scroll.verticalScrollBar().setValue(0)
-        return lay
+        return page, lay
 
     def _set_footer(self, buttons: list[QWidget]) -> None:
         """The page's buttons, with Back before them where it can go back (`_can_go_back`)."""
+        self.page_results = self.page_outcomes = None
         if self.ahead:  # the page Back was pressed on changes: it is shown again first
             while self.ahead:
                 self._go_forward()
@@ -1074,7 +1089,8 @@ class LessonWindow(QMainWindow):
         self._fill_footer(buttons)
         # a page is drawn in full by now
         self.list_link.setVisible(self._round_redraw() is not None)
-        self.keepable = self.page == "lesson" and self._round_redraw() is not None
+        self.keepable = ((self.page == "lesson" and self._round_redraw() is not None)
+                         or (self.page == "unit" and self.course_step))
         self.page_header = (self.title.text(), self.count.text(), self.progress.value())
         self.page_audio = list(self.audio_refs)
         self.page_step = self._step_shown()
@@ -1098,30 +1114,35 @@ class LessonWindow(QMainWindow):
         return lambda: None if self.ahead else fn()
 
     def _can_go_back(self) -> bool:
-        """Whether Back can leave the page shown for the page of the round before it: not on a test
-        waiting for its answer, which the page before might give away (as the word list may not open
-        there), nor outside a round or on the course's pages, which have Back buttons of their own."""
-        if not self.kept or self.page != "lesson" or self.session is None:
+        """Whether Back can leave the page shown for the page of the round before it: wherever there is
+        one and the page has Back (_backable). Since 2026-12-07, at their request, a test waiting for
+        its answer has Back too, though the page before may show the answer; until then it had none,
+        nor had the home and done pages or the course's lesson in a round."""
+        return bool(self.kept) and self._backable()
+
+    def _backable(self) -> bool:
+        """Whether the page shown has Back, and takes the pages kept along: a page of a round, the
+        course's lesson and its questions as the round's last page, and the home and done pages."""
+        if self.page in ("home", "done"):
+            return True
+        if self.session is None:
             return False
-        return self.copying or self._round_redraw() is not None
+        return self.page == "lesson" or (self.course_step and self.page in ("unit", "course-hear", "course-say"))
 
     def _keep_page_left(self) -> None:
         """Before a new page is shown (_page): the page left is kept for Back if it can be shown again
-        as it stands (`keepable`, a page of the round other than a test waiting for its answer, the
-        copy page or the course) and the new page is in the round too. A page looked back at, and the
-        pages after it, go back among the kept pages. Leaving the round for the home or done page
-        forgets them all."""
+        as it stands (`keepable`: a page of the round other than a test waiting for its answer or the
+        copy page, or the course's lesson as its last page) and the new page has Back too
+        (_backable). A page looked back at, and the pages after it, go back among the kept pages.
+        Until 2026-12-07 the home and done pages forgot them all."""
         if self.ahead:
             self._end_looking_back()
-        elif (self.page == "lesson" and self.keepable and self.scroll.widget() is not None
+        elif (self._backable() and self.keepable and self.scroll.widget() is not None
               and not self._same_step(self.page_step)):
             scroll = self.scroll.verticalScrollBar().value()
             title, count, progress = self.page_header
-            self._keep(KeptPage(self.scroll.takeWidget(), title, count, progress, scroll, self.page_audio))
-        if self.page in ("home", "done"):
-            for p in self.kept:
-                p.widget.deleteLater()
-            self.kept = []
+            self._keep(KeptPage(self.scroll.takeWidget(), title, count, progress, scroll, self.page_audio,
+                                results=self.page_results, outcomes=self.page_outcomes))
         self.keepable = False
 
     def _step_shown(self):
@@ -1136,13 +1157,52 @@ class LessonWindow(QMainWindow):
 
     def _keep(self, page: KeptPage) -> None:
         """Keep a page for Back, its buttons but Listen made inert: they acted on the page as it was
-        then (accepting a meaning, a link to another page), and would act on the page shown now."""
-        for b in page.widget.findChildren(QPushButton):
-            if b.objectName() != "pill":
-                b.setEnabled(False)
+        then (a link to another page), and would act on the page shown now. Accept and Add my meaning
+        in a group's card still act on its word's try (_accept_kept)."""
+        self._inert(page)
         self.kept.append(page)
         while len(self.kept) > BACK_PAGES:
             self.kept.pop(0).widget.deleteLater()
+
+    def _inert(self, page: KeptPage) -> None:
+        for b in page.widget.findChildren(QPushButton):
+            answer = b.property("answer")
+            if b.objectName() != "pill" and not (answer is not None and page.results
+                                                   and self._acceptable_kept(page.results[answer], b.property("adds"))):
+                b.setEnabled(False)
+
+    def _acceptable_kept(self, r: Answer, add: bool = False) -> bool:
+        """Whether a try on a result page looked back at can still be accepted (Accept my meaning), or
+        its meaning added (Add my meaning): it is on record (a character written as another is not)."""
+        return (r.attempt_id is not None and r.step is not None and not r.mixed
+                and (self._can_add(r) if add else self._can_accept(r)))
+
+    def _accept_kept(self, r: Answer | None, add: bool) -> None:
+        """Accept my meaning, or Add my meaning, on a result page looked back at (since 2026-12-08, at
+        their request): the answer `r`, or the only one on the page that can be. The try on record is
+        counted again (Session.regrade), and the page is drawn again with it."""
+        page = self.looked_at
+        results = page.results if page is not None else None
+        if not results:
+            return
+        if r is None:
+            found = [a for a in results if self._acceptable_kept(a, add)]
+            if len(found) != 1:
+                return
+            r, = found
+        if not any(a is r for a in results) or not self._acceptable_kept(r, add):
+            return
+        self._count_as_right(r, add)
+        n = next(i for i, a in enumerate(results) if a is r)
+        page.outcomes[n] = self.session.regrade(r.step, r.attempt_id, r.direction, r.score, r.meaning_ok, r.accepted)
+        single = len(results) == 1
+        widget, lay = self._card_page(max_width=WIDE if single else RESULTS_WIDE, bare=not single)
+        self._fill_result(lay, results, page.outcomes)
+        scroll = self.scroll.verticalScrollBar().value()
+        self.scroll.takeWidget().deleteLater()
+        page.widget, page.audio, page.scroll = widget, list(self.audio_refs), scroll
+        self._inert(page)
+        self._show_kept(page)
 
     def _go_back(self) -> None:
         """Back: the page of the round before the one shown, as it was left. Next there shows the page
@@ -1157,9 +1217,15 @@ class LessonWindow(QMainWindow):
             self.ahead.insert(0, self.looked_at)
         elif self._can_go_back():
             self.speech.stop()
-            self.ahead = [KeptPage(self.scroll.takeWidget(), self.title.text(), self.count.text(),
+            focus, widget = QApplication.focusWidget(), self.scroll.takeWidget()
+            listening = self.mic is not None and self.mic.listening
+            if listening:  # nothing said while the page before is shown is taken as an answer
+                self.mic.stop()
+            self.ahead = [KeptPage(widget, self.title.text(), self.count.text(),
                                    self.progress.value(), scroll, list(self.audio_refs), self._take_footer(),
-                                   self.primary, self.list_link.isVisibleTo(self), self.keepable, self.page_step)]
+                                   self.primary, self.list_link.isVisibleTo(self), self.keepable, self.page_step,
+                                   focus if focus is not None and widget.isAncestorOf(focus) else None,
+                                   listening, self.page_results, self.page_outcomes)]
         else:
             return
         self._show_kept(self.kept.pop())
@@ -1181,14 +1247,27 @@ class LessonWindow(QMainWindow):
         self._fill_footer(page.footer)
         self.list_link.setVisible(page.list_link)
         self.keepable = page.keep
+        if page.listening and self.mic is not None and not self.quiet:
+            self.mic.configure(self.settings.microphone)
+            self.mic.start()
+        if page.focus is not None:
+            try:
+                page.focus.setFocus()
+            except RuntimeError:  # the box went since
+                pass
 
     def _show_kept(self, page: KeptPage) -> None:
         """A kept page looked back at, with Back where there is a page before it and Next."""
         self.looked_at = page
         self._show_page(page)
         self.primary = self._go_forward
-        self._fill_footer(([self._button("Back", self._go_back)] if self.kept else [])
-                          + [self._button("Next  ⏎", self._go_forward, primary=True)])
+        buttons = [self._button("Back", self._go_back)] if self.kept else []
+        if page.results and len(page.results) == 1 and self._acceptable_kept(page.results[0]):
+            r = page.results[0]
+            accept = self._button(f"{self._accept_label(r)}  ·  A", lambda: self.accept_meaning())
+            buttons.append(self._joined(accept, self._button("Add my meaning  ·  ⇧A", lambda: self.add_meaning()))
+                           if self._acceptable_kept(r, add=True) else accept)
+        self._fill_footer(buttons + [self._button("Next  ⏎", self._go_forward, primary=True)])
         self.list_link.setVisible(False)
 
     def _show_page(self, page: KeptPage) -> None:
@@ -1224,7 +1303,7 @@ class LessonWindow(QMainWindow):
         self.ahead, self.looked_at = [], None
         for b in page.footer:
             b.deleteLater()
-        if page.keep and self.page == "lesson" and not self._same_step(page.step):
+        if page.keep and self._backable() and not self._same_step(page.step):
             self._keep(replace(page, footer=[], primary=None))
         else:
             page.widget.deleteLater()
@@ -2421,7 +2500,27 @@ class LessonWindow(QMainWindow):
         if (event.type() == QEvent.ShortcutOverride and (_pressed(event, UNDO) or _pressed(event, REDO))
                 and self._writing()):
             return True
+        if (event.type() == QEvent.KeyPress and event.key() == Qt.Key_Backspace and not event.modifiers()
+                and self._back_a_box(watched)):
+            return True
         return super().eventFilter(watched, event)
+
+    def _back_a_box(self, box) -> bool:
+        """Backspace in an empty box: the cursor goes to the end of the box before it, a meaning box's
+        word's pinyin or the word before's last box (their request of 2026-12-09). Within one word's
+        pinyin, its boxes do as before: back into the box before, taking its last character
+        (pinyin_boxes.py). Whether it moved."""
+        order = getattr(self, "box_order", [])
+        k = next((i for i, b in enumerate(order) if b is box), None)
+        if not k or not isinstance(box, QLineEdit) or box.text():
+            return False
+        owner = getattr(box, "owner", None)
+        if isinstance(owner, PinyinBoxes) and owner._before(box) is not None:
+            return False
+        before = order[k - 1]
+        before.setFocus()
+        before.end(False)
+        return True
 
     def _forget_word(self, i: int) -> None:
         """Forget what was heard of one word of a speaking test not yet checked, so that it is said
@@ -2732,12 +2831,15 @@ class LessonWindow(QMainWindow):
         """Whether a box (or a word's pinyin boxes) is still to be typed in."""
         return field.blank() if isinstance(field, PinyinBoxes) else not field.text().strip()
 
-    @staticmethod
-    def _chain_tabs(fields: list[QWidget]) -> None:
-        """Tab goes through the boxes in order, a word's pinyin boxes one by one."""
+    def _chain_tabs(self, fields: list[QWidget]) -> None:
+        """Tab goes through the boxes in order, a word's pinyin boxes one by one; Backspace in an
+        empty box goes back to the end of the box before (eventFilter)."""
         boxes = [b for f in fields for b in (f.boxes() if isinstance(f, PinyinBoxes) else [f])]
         for a, b in zip(boxes, boxes[1:]):
             QWidget.setTabOrder(a, b)
+        self.box_order = boxes
+        for b in boxes:
+            b.installEventFilter(self)
 
     def _meaning_boxes(self, w: Word, width: int, least: int | None = None) -> list[QLineEdit]:
         """A box for each meaning the word's test asks for (Store.uses_required), in any order."""
@@ -2996,7 +3098,22 @@ class LessonWindow(QMainWindow):
         outcomes = [self.session.preview(st, r.score, r.direction, counted=not r.mixed)
                     for st, r in zip(self.session.group(), results)]
         lay = self._page(max_width=WIDE if single else RESULTS_WIDE, bare=not single)
-        if single:
+        self._fill_result(lay, results, outcomes)
+        buttons = []
+        if single and self._can_accept(results[0]):
+            accept = self._button(f"{self._accept_label(results[0])}  ·  A", lambda: self.accept_meaning())
+            buttons.append(self._joined(accept, self._button("Add my meaning  ·  ⇧A", lambda: self.add_meaning()))
+                           if self._can_add(results[0]) else accept)
+        if results[0].direction == "speak":
+            buttons.append(self._button("Say again  ·  ⌫" if single else "Say all again  ·  ⌫", self._say_again))
+        buttons.append(self._button("Next  ⏎", self._next, primary=True))
+        self._set_footer(buttons)
+        self.primary = self._next
+        self.page_results, self.page_outcomes = results, outcomes
+
+    def _fill_result(self, lay: QVBoxLayout, results: list[Answer], outcomes: list) -> None:
+        """The result page's words (_render_result), or a result looked back at drawn again."""
+        if len(results) == 1:
             self._result_word(lay, results[0], outcomes[0], single=True)
         else:
             cards = []
@@ -3008,16 +3125,6 @@ class LessonWindow(QMainWindow):
             self.audio_refs = [("word", r.word.id) for r in results]
         lay.addStretch(1)
         QTimer.singleShot(0, self._open_folds)
-        buttons = []
-        if single and self._can_accept(results[0]):
-            accept = self._button(f"{self._accept_label(results[0])}  ·  A", lambda: self.accept_meaning())
-            buttons.append(self._joined(accept, self._button("Add my meaning  ·  ⇧A", lambda: self.add_meaning()))
-                           if self._can_add(results[0]) else accept)
-        if results[0].direction == "speak":
-            buttons.append(self._button("Say again  ·  ⌫" if single else "Say all again  ·  ⌫", self._say_again))
-        buttons.append(self._button("Next  ⏎", self._next, primary=True))
-        self._set_footer(buttons)
-        self.primary = self._next
 
     def _result_word(self, lay: QVBoxLayout, r: Answer, outcome, single: bool, number: int = 1) -> None:
         """One word's result: the word, the marks for the answer, and the word's meanings, an
@@ -3068,8 +3175,14 @@ class LessonWindow(QMainWindow):
         actions = []  # in a group's card: accept this word's meaning or pronunciation, say this word again
         if not single and self._can_accept(r):
             accept = self._fitted(f"{self._accept_label(r)}  ·  {number}", lambda: self.accept_meaning(r))
-            actions.append(self._joined(accept, self._fitted("Add my meaning", lambda: self.add_meaning(r)))
-                           if self._can_add(r) else accept)
+            accept.setProperty("answer", number - 1)  # still working on the page looked back at (_inert)
+            if self._can_add(r):
+                add = self._fitted("Add my meaning", lambda: self.add_meaning(r))
+                add.setProperty("answer", number - 1)
+                add.setProperty("adds", True)
+                actions.append(self._joined(accept, add))
+            else:
+                actions.append(accept)
         if not single and r.direction == "speak":
             actions.append(self._button("Say again", lambda: self._say_word_again(number - 1)))
         marks = (self._marks_box(rows, (nxt, nxt_colour) if single else None, actions, lower_mark(r.direction))
@@ -3148,6 +3261,10 @@ class LessonWindow(QMainWindow):
                 if d.accepted:
                     read += f"<span style='color:{MUTED}'>  (accepted)</span>"
                 rows.append((name, None, read))
+            if d.untidy:  # drawn whole, failed by its strokes but read right: right, only untidy
+                rows.append(("Untidy", None, "&nbsp;&nbsp;&nbsp;&nbsp;".join(
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{UNTIDY}'>"
+                    f"{html.escape(ch)}</span>" for ch in d.untidy)))
             if len(d.chars) > 1:  # each character's own score, so that the one a word failed on shows
                 each = []
                 for ch, score in d.char_scores:
@@ -3326,6 +3443,9 @@ class LessonWindow(QMainWindow):
         """Add the meanings typed that the checker didn't mark right to the word's meanings for good
         (Store.add_meaning), and count them as right: those of the answer `r`, or (Shift+A) of the
         only one on the page they can be added to. A right meaning typed twice isn't added."""
+        if self.ahead:  # a page looked back at: its result's try (since 2026-12-08)
+            self._accept_kept(r, add=True)
+            return
         if r is None:
             addable = [a for a in self.results or [] if self._can_add(a)]
             if len(addable) != 1:
@@ -3333,13 +3453,7 @@ class LessonWindow(QMainWindow):
             r, = addable
         if not any(a is r for a in self.results or []) or not self._can_add(r):
             return
-        for box in r.boxes:
-            if box.text and box.mark < 1 and not box.again:
-                self.store.add_meaning(r.word.id, box.text.strip())
-                box.mark, box.accepted, box.added = 1.0, True, True
-        r.meaning_ok = mean_mark(r.boxes, 1.0)
-        r.accepted = True
-        r.word = self.store.word(r.word.id)  # with the meaning added, for its list of meanings
+        self._count_as_right(r, add=True)
         self._render_result()
 
     def _joined(self, *buttons: QPushButton) -> QWidget:
@@ -3359,6 +3473,9 @@ class LessonWindow(QMainWindow):
         stays wrong), a character drawn whole that reads as another as written right, or a word
         heard wrong as said right: those of the answer `r`, or (the A key) of the only one on the
         page that can be accepted. On a sentence's result it counts the English typed as right."""
+        if self.ahead:  # a page looked back at: its result's try (since 2026-12-08)
+            self._accept_kept(r, add=False)
+            return
         if r is None and self.sentence_try is not None and self.page == "lesson":
             self._accept_sentence()
             return
@@ -3369,6 +3486,23 @@ class LessonWindow(QMainWindow):
             r, = acceptable
         if not any(a is r for a in self.results or []) or not self._can_accept(r):
             return
+        self._count_as_right(r, add=False)
+        self._render_result()
+
+    def _count_as_right(self, r: Answer, add: bool) -> None:
+        """What Accept my meaning (or Add my meaning, `add`) makes of an answer: the meanings typed
+        that the checker didn't mark right count as right (added to the word's meanings for good with
+        `add`), a character drawn whole that reads as another as written right, a word heard wrong as
+        said right."""
+        if add:
+            for box in r.boxes:
+                if box.text and box.mark < 1 and not box.again:
+                    self.store.add_meaning(r.word.id, box.text.strip())
+                    box.mark, box.accepted, box.added = 1.0, True, True
+            r.meaning_ok = mean_mark(r.boxes, 1.0)
+            r.accepted = True
+            r.word = self.store.word(r.word.id)  # with the meaning added, for its list of meanings
+            return
         if self._misread(r):
             r.drawing = replace(r.drawing, accepted=True)
             r.mixed = ()  # the reader was wrong: the character asked for was written, and the try counts
@@ -3378,7 +3512,6 @@ class LessonWindow(QMainWindow):
         if r.direction != "speak":
             r.meaning_ok = mean_mark(r.boxes, 1.0)
         r.accepted = True
-        self._render_result()
 
     def _next(self) -> None:
         results = self.results
@@ -3391,10 +3524,14 @@ class LessonWindow(QMainWindow):
                 for ch, score in r.drawing.char_scores:
                     if ch in r.drawing.whole and not right(score, True) and ch not in mixed:
                         self.store.record_whole_miss(ch, self.session.day)
+        steps = list(self.session.group())
         self.session.answer_group([Attempt(r.score, r.pinyin or None, r.pinyin_ok, r.meaning or None, r.meaning_ok,
                                            r.accepted, r.ms, r.direction, r.drawing.char_scores if r.drawing else (),
                                            r.said.mistaken() if r.said and not r.accepted else (), mixed=r.mixed)
                                    for r in results])
+        for step, r in zip(steps, results):  # for Accept on the result looked back at (_accept_kept)
+            r.step = step
+            r.attempt_id = None if r.mixed else self.store.last_attempt(step.ref, self.session.day, r.direction)
         copies = self._to_copy(results)
         if copies:
             self.render_copy(copies)

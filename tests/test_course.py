@@ -334,9 +334,12 @@ def test_the_lesson_that_ends_the_round_asks_one_run_and_goes_on(app, tmp_path):
         win._pick_key(int(win.course_ask.question.answer))
         win._enter()
     assert win.page == "unit" and footer(win)[-1] == "Next  ⏎" and "Hearing  ·  H" in footer(win)
+    lesson_page = win.scroll.widget()
     win._enter()
     assert win.page == "done" and not win.session.queue
     assert len(store.course_marks("tone:1", "hear")) == crs.RUN
+    win._go_back()  # the course's lesson, the round's last page (since 2026-12-07)
+    assert win.scroll.widget() is lesson_page and footer(win) == ["Next  ⏎"]
 
 
 def test_skip_passes_the_lesson_by(app, tmp_path):

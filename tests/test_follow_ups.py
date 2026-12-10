@@ -307,7 +307,8 @@ def test_the_window_opened_after_a_gap_starts_with_the_word_to_read_again(app, e
     win.start()
     assert win.page == "lesson" and win.title.text() == "Test" and [w.id for w in win.tested] == [wid]
     win.inputs[0][0].setText(to_numbered(store.word(wid).pinyin))
-    win.inputs[0][1][0].setText(store.word(wid).meanings[0])
+    for k, box in enumerate(win.inputs[0][1]):  # two of its uses since 2026-12-10, where it has two
+        box.setText(store.word(wid).meanings[k])
     win.shown_at -= 2  # past the second in which a test can't be checked
     win._check()
     assert win.results[0].score == 1 and "Next reading test: in 30 min" in page_text(win)

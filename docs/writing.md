@@ -148,6 +148,13 @@ you can see why, the result says "Read as 末", and the word scores at most 74%,
 for right. **A** (Accept my writing) takes the cap off, as for a meaning, since the reader is
 sometimes wrong.
 
+A character drawn whole that scores under 75% by its strokes but that the reader finds at least 90%
+likely is untidy (since 10 December, at their request): it scores 75%, so that it counts as written
+right, its wrong strokes show in purple rather than red, and the result has an Untidy row with the
+character in purple. It is not written stroke by stroke again or copied. In the stroke log up to
+10 December, about 90 of 268 characters drawn whole scored under 75%, and the reader found 27 of
+those at least 90% likely, most with one or two strokes in the wrong place or too short.
+
 Measured on 2 December 2026: the reader read 99.8% of the course characters' printed strokes as
 themselves, and caught 35 of the 39 look-alikes (not 已 and 己 either way round, 叼 for 叨, or 挎 for
 垮). Of 986 characters you had drawn by hand stroke by stroke, it read 89.7% as themselves and found

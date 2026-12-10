@@ -43,7 +43,9 @@ The pinyin has a box for each syllable, each joined to a box for its tone number
 puts wo and 3 into the first syllable's boxes and men and 5 into the second's, each tone number moving
 on to the next syllable. A space or an apostrophe moves on without a tone, Backspace in an empty box
 goes back into the box before and takes its last character, and a number typed again replaces the
-tone. Letters of two syllables typed into one box (`women5`) are spread over the empty boxes after it
+tone. Backspace in an empty meaning box, or in a word's first pinyin box, moves the cursor to the end
+of the box before it, the word's pinyin or the word above's last box, and takes nothing (since 9
+December 2026, at their request). Letters of two syllables typed into one box (`women5`) are spread over the empty boxes after it
 when the tone is typed. A syllable typed in its own box counts as a syllable even when misspelt and
 without a tone. With **Tones** off there are no tone boxes, and a number moves on to the next
 syllable. The answer is checked as before, the syllables set against the word's by the best alignment.
@@ -141,8 +143,11 @@ today that are due to be read again ([memory](memory.md#reading-a-word-again-the
 
 ## Meanings and uses
 
-A word with several uses asks for more of them as it is learned: one meaning at first, two once it
-has been read right on three days, and three on six (`Store.uses_required`). Its uses are its entries
+A word with several uses asks for two of them from its first test, and for a third once it has
+been read right on six days (`Store.uses_required`; since 10 December 2026, at their request: until
+then one at first, two from the third right day and three from the sixth). A word with no uses written
+out asks for one meaning, since the dictionary's meanings it shows are often synonyms (不对: incorrect,
+wrong, amiss, abnormal). Its uses are its entries
 in `content/plain_meanings.toml` (看: to look at, to read, to visit), each with the synonyms it
 takes, and they are what its pages show as its meanings. The same file gives a word its meaning
 where the dictionary's first glosses are not the use taught at its level: 次 is "time; occasion"
