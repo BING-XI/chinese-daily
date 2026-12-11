@@ -359,6 +359,18 @@ class Status:
         return self.due + self.new_left + self.similar + self.follow
 
 
+@dataclass
+class TypedTry:
+    """What a try typed (Store.last_typed), and for a writing try not right, how its word's characters
+    were last written."""
+
+    pinyin: str  # as typed, "" if none
+    meaning: str  # what the meaning boxes held, with semicolons between them, "" if none
+    meaning_ok: float  # 1 right, ½ nearly right, 0 wrong; with several boxes, the mean of their marks
+    right: bool
+    chars: dict[str, float] = field(default_factory=dict)  # each character's own score (Store.last_typed)
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -672,7 +684,7 @@ class Store:
             return []
         out = []
         for c in dict.fromkeys(w.hanzi):
-            for wid, pos in self.db.execute("SELECT id, pos FROM c.words WHERE hanzi=?", (c,)).fetchall():
+            for wid, pos in self.db.execute("SELECT id, pos FROM c.words WHERE hanzi=? AND source<>'char'", (c,)).fetchall():
                 if not (pos and set(pos.split("/")) <= {"Aux", "Suffix", "M"}):
                     out.append(self.word(wid).answers())
         return out
@@ -1145,6 +1157,30 @@ class Store:
                             (word_id, day.isoformat(), direction)).fetchone()
         return r[0] if r else None
 
+    def last_typed(self, word_id: str, day: date, direction: str = "read") -> TypedTry | None:
+        """What the word's latest try of its own on `day` in one direction (last_attempt) typed, its
+        meaning's mark, and whether it was right. For a writing try not right, each character's own
+        score in the latest try since the word's last right one that wrote it, by the worse where the
+        word has it twice (谢谢): a character filled in on a re-test is not written in it, and keeps
+        the score it had (LessonWindow._fill_in_right)."""
+        rows = self.db.execute(
+            "SELECT pinyin, meaning, meaning_ok, right, chars FROM attempts"
+            " WHERE word_id=? AND day=? AND direction=? AND via IS NULL ORDER BY id DESC",
+            (word_id, day.isoformat(), direction)).fetchall()
+        if not rows:
+            return None
+        pinyin, meaning, meaning_ok, was_right, _ = rows[0]
+        chars: dict[str, float] = {}
+        for _, _, _, right_then, written in rows:
+            if right_then:
+                break
+            worst: dict[str, float] = {}
+            for ch, score in json.loads(written) if written else []:
+                worst[ch] = min(float(score), worst.get(ch, 1.0))
+            for ch, score in worst.items():
+                chars.setdefault(ch, score)
+        return TypedTry(pinyin or "", meaning or "", float(meaning_ok), bool(was_right), chars)
+
     def regrade_attempt(self, attempt_id: int, score: float, meaning_ok: float, accepted: bool) -> None:
         """A try on record counted again, its meaning accepted on a page looked back at
         (Session.regrade)."""
@@ -1404,6 +1440,13 @@ class Store:
         return next((g.id for g in self.similar_groups() if g.kind == "shape" and {asked, written} <= set(g.chars)
                      and not g.id.startswith(MIXUP_PREFIX)), MIXUP_PREFIX + chars)
 
+    def mixed_up(self, group: SimilarGroup) -> bool:
+        """Whether two of a look-alike group's characters were mixed up in a writing test
+        (mixup_group), so that its test is written on the pad (LessonWindow.render_similar_test)."""
+        if group.kind != "shape":
+            return False
+        return any(set(pair) <= set(group.chars) for (pair,) in self.db.execute("SELECT chars FROM mixups"))
+
     def learned_chars(self) -> set[str]:
         """The characters of the words passed by reading."""
         return set("".join(self.hanzi(w) for w in self._learned()))
@@ -1606,7 +1649,17 @@ class Store:
         return self.db.execute("SELECT count(*) FROM memory").fetchone()[0]
 
     def new_ids(self, day: date, due_count: int, new_per_day: int) -> list[str]:
-        """Words to introduce today: the next HSK words, unless the tests have piled up."""
+        """Words to introduce today: the next HSK words, unless the tests have piled up. A character
+        owed with a compound already begun (owe_companions: 喜 and 欢, owed with 喜欢 on 2026-12-11,
+        the day after 喜欢 came without them) comes without being asked for, on top of the day's new
+        words (extra_new), counted once each day it is still owed."""
+        if self.catch_up_day(day, due_count, new_per_day):
+            return []
+        late = self.late_characters(not_on=day)
+        if late:
+            self.add_extra_new(day, len(late))
+            self.db.executemany("UPDATE companions SET day=? WHERE word_id=?", [(day.isoformat(), w) for w in late])
+            self.db.commit()
         _done, _sent, extra = self._day_row(day)
         introduced = self.db.execute(
             "SELECT count(*) FROM memory WHERE introduced_on=?", (day.isoformat(),)
@@ -1614,9 +1667,19 @@ class Store:
         quota = new_per_day + extra - introduced
         if not self.known_count():
             quota = max(quota, 1)  # the first lesson has a word, even with no new words set for a day
-        if self.catch_up_day(day, due_count, new_per_day) or quota <= 0:
+        if quota <= 0:
             return []
         return self.next_new(quota)
+
+    def late_characters(self, not_on: date | None = None) -> list[str]:
+        """The characters owed with a compound already begun (owe_companions) and not begun
+        themselves, leaving out any owed or counted on the day `not_on`: 喜 and 欢, owed with 喜欢
+        the day after it came without them."""
+        rows = self.db.execute(
+            "SELECT word_id FROM companions WHERE word_id NOT IN (SELECT word_id FROM memory)"
+            " AND lead IN (SELECT word_id FROM memory) AND day <> ? ORDER BY rowid",
+            (not_on.isoformat() if not_on else "",)).fetchall()
+        return [wid for (wid,) in rows if len(self.hanzi(wid)) == 1]
 
     def next_new(self, n: int) -> list[str]:
         """The next n words to introduce. They come in course order (HSK level, then frequency),
@@ -1625,7 +1688,10 @@ class Store:
         own or in other words; 他们 once 他 and 们 are passed), at most COMBINED_REACH levels
         beyond the next word in order. So at least every other new word combines characters,
         while the course still moves on. Before them come the other readings of characters begun, at
-        the levels reached (other_readings)."""
+        the levels reached (other_readings), and then the words owed with a compound (owe_companions)
+        and not yet begun, followed by any such compound itself not yet begun: its characters come
+        before it (Session._bring_characters), and a restart between their pages and its own leaves
+        it the next word."""
         rows = self.db.execute(
             "SELECT id, hanzi, level FROM c.words WHERE source='hsk' AND id NOT IN (SELECT word_id FROM memory)"
             " ORDER BY ord").fetchall()
@@ -1639,7 +1705,9 @@ class Store:
         picked: list[str] = self.other_readings()[:n]
         owed = [wid for (wid,) in self.db.execute(  # brought with a compound, and not yet begun
             "SELECT word_id FROM companions WHERE word_id NOT IN (SELECT word_id FROM memory) ORDER BY rowid")]
-        picked += [wid for wid in owed if wid not in picked][:n - len(picked)]
+        owed += [lead for (lead,) in self.db.execute(  # a compound whose characters were brought before it
+            "SELECT lead FROM companions WHERE lead NOT IN (SELECT word_id FROM memory) ORDER BY rowid")]
+        picked += [wid for wid in dict.fromkeys(owed) if wid not in picked][:n - len(picked)]
         taken: set[str] = set(picked)
         if picked:
             combined = len(self.hanzi(picked[-1])) > 1
@@ -1656,24 +1724,49 @@ class Store:
             combined = len(pick[1]) > 1
         return picked
 
+    def characters_of(self, lead: str) -> list[str]:
+        """The words that come as new words before the compound `lead`: for each of its characters,
+        the word that is the character read as the compound reads it (_read_as), if not yet begun.
+        That is the course's own word where it has one (些, an HSK 4 word, before 这些), else the
+        character's own entry (喜 xǐ and 欢 huān before 喜欢: tools/build_content.py,
+        character_entries). A character whose word is read otherwise brings none (觉 alone is jiào,
+        to sleep; jué in 觉得). Their request of 2026-12-11, when 喜欢 came without 欢: the
+        character comes first. From 2026-12-08 until then the course's word came after the
+        compound, and a character with no word of its own in the HSK list never came."""
+        w = self.word(lead)
+        sylls = tones.syllables(w.hanzi, w.pinyin) if len(w.hanzi) > 1 else None
+        if not sylls:
+            return []
+        said: dict[str, py.Syllable] = {}
+        for ch, s in zip(w.hanzi, sylls):
+            said.setdefault(ch, s)  # a character said twice (谢谢) as first said
+        begun = {wid for (wid,) in self.db.execute("SELECT word_id FROM memory")}
+        out: list[str] = []
+        for ch, s in said.items():
+            singles = self.db.execute("SELECT id, pinyin FROM c.words WHERE source IN ('hsk', 'char') AND hanzi=?"
+                                      " ORDER BY ord", (ch,)).fetchall()
+            alone = self._read_as(singles, s)  # matched among all, so that 得 de begun keeps out 得 dé
+            if alone and alone not in begun:
+                out.append(alone)
+        return out
+
     def companions_of(self, lead: str) -> list[str]:
-        """The words that come as new words with the compound `lead`, just begun, for each of its
-        characters in no other word begun: up to COMPANIONS other course words with that character
-        whose other characters are in words begun, at most COMBINED_REACH levels beyond the
-        compound's, in course order (那些, 一些 and 有些 with 这些), and then the character's own
-        word, at any level, if one is read as the compound reads it (些, an HSK 4 word; no 觉 with 觉得,
-        since 觉 alone is jiào, to sleep). They count for no HSK level reached (_level_reached). Their
-        request of 2026-12-08: the emphasis stays on the compounds, but the character is there by
-        itself as well."""
+        """The words that come as new words after the compound `lead`, just begun, for each of its
+        characters in no other word begun (the words that came before it as its characters,
+        characters_of, aside): up to COMPANIONS other course words with that character whose other
+        characters are in words begun, at most COMBINED_REACH levels beyond the compound's, in course
+        order (那些, 一些 and 有些 with 这些). They count for no HSK level reached (_level_reached).
+        Their request of 2026-12-08: the emphasis stays on the compounds, but the character is there
+        by itself as well (characters_of, since 2026-12-11)."""
         w = self.word(lead)
         if len(w.hanzi) < 2:
             return []
         others = {c for (h,) in self.db.execute(
-            "SELECT w.hanzi FROM memory m JOIN c.words w ON w.id = m.word_id WHERE m.word_id <> ?", (lead,)) for c in h}
+            "SELECT w.hanzi FROM memory m JOIN c.words w ON w.id = m.word_id WHERE m.word_id <> ?"
+            " AND m.word_id NOT IN (SELECT word_id FROM companions WHERE lead = ?)", (lead, lead)) for c in h}
         known = others | set(w.hanzi)
-        sylls = tones.syllables(w.hanzi, w.pinyin)
         out: list[str] = []
-        for i, ch in enumerate(dict.fromkeys(w.hanzi)):
+        for ch in dict.fromkeys(w.hanzi):
             if ch in others:
                 continue
             rows = self.db.execute(
@@ -1681,12 +1774,7 @@ class Store:
                 " AND id <> ? AND level <= ? AND id NOT IN (SELECT word_id FROM memory) ORDER BY ord",
                 (ch, lead, w.level + COMBINED_REACH)).fetchall()
             out += [wid for wid, hanzi in rows if set(hanzi) <= known and wid not in out][:COMPANIONS]
-            singles = self.db.execute("SELECT id, pinyin FROM c.words WHERE source='hsk' AND hanzi=?"
-                                      " AND id NOT IN (SELECT word_id FROM memory) ORDER BY ord", (ch,)).fetchall()
-            alone = self._read_as(singles, sylls[w.hanzi.index(ch)] if sylls else None)
-            if alone:  # not one read otherwise (觉 jiào, to sleep, for 觉 jué in 觉得)
-                out.append(alone)
-        return list(dict.fromkeys(out))
+        return out
 
     @staticmethod
     def _read_as(singles: list[tuple[str, str]], said) -> str | None:

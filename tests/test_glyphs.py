@@ -128,6 +128,82 @@ def test_a_box_far_taller_in_the_font_keeps_its_top_with_its_corner(app, store, 
     assert corner[:, 1].min() < box.top() + 60
 
 
+def test_a_box_drawn_with_its_top_on_its_left_side_gives_the_top_to_its_corner_in_xi(app, store):
+    """Noto Serif draws each 口 of 喜 with its left side and top bar as one outline. 丨's line,
+    placed on all of that outline, turned towards the bar, so every split was unsound and 喜
+    kept Make Me a Hanzi's strokes on the pad (their report of 2026-12-11). Each line is now
+    placed on the pixels nearer to it than to any other line, after the other ways fail."""
+    if not has(SERIF):
+        pytest.skip(f"{SERIF} not installed")
+    raw = store.strokes("喜")
+    char, outlines = glyphs.in_font(raw, SERIF)
+    assert char != raw
+    for left, corner, bottom in ((3, 4, 5), (9, 10, 11)):
+        box = outlines[left].boundingRect().united(outlines[corner].boundingRect()).united(
+            outlines[bottom].boundingRect())
+        line = np.array(char.medians[left])
+        assert np.ptp(line[:, 0]) < 0.3 * np.ptp(line[:, 1])  # upright
+        assert outlines[left].boundingRect().width() < 0.3 * box.width()  # without the top bar
+        assert outlines[corner].boundingRect().width() > 0.8 * box.width()  # with it
+        assert np.array(char.medians[corner])[:, 1].min() < box.top() + 0.25 * box.height()  # along the top
+
+
+def test_a_line_heading_elsewhere_than_make_me_a_hanzis_for_long_is_astray():
+    """_astray matches the steps along two lines in order, so a stroke whose parts differ in
+    length between styles does not head elsewhere; 号's bar, which took the slant of 丂's ㇉
+    before the long bar, does."""
+    bar = np.array([[0, 0], [400, 0.0]])
+    assert glyphs._astray(np.array([[0, 0], [150, 0], [900, 0.0]]), bar) == 0
+    corner = np.array([[0, 0], [300, 0], [300, 300.0]])
+    assert glyphs._astray(np.array([[0, 0], [500, 0], [500, 100.0]]), corner) == 0  # 𠃍, wide and short
+    assert glyphs._astray(np.array([[0, 190], [110, 0], [500, 0.0]]), bar) > glyphs.ASTRAY
+
+
+def test_the_left_side_of_ri_in_he_runs_down_rather_than_along_the_slant_below_it(app, store):
+    """In 喝, 日's 丨 (stroke 3) used to run down the slant of 勹 below 日, which belongs to 勹's
+    丿 (stroke 7). A split is now taken first only if each line keeps heading where Make Me a
+    Hanzi's does (_astray)."""
+    if not has(SERIF):
+        pytest.skip(f"{SERIF} not installed")
+    raw = store.strokes("喝")
+    char, outlines = glyphs.in_font(raw, SERIF)
+    assert char != raw
+    side = np.array(char.medians[3])
+    assert np.ptp(side[:, 0]) < 0.3 * np.ptp(side[:, 1])  # upright
+    slant = outlines[7].boundingRect()
+    assert slant.width() > 200 and slant.height() > 200  # the whole slant
+
+
+def test_a_split_is_judged_by_where_its_lines_head_only_as_it_is_taken(app, store):
+    """Judging each attempt's lines before its serifs or legs were given back passed over sound
+    splits of 嚼, 妒 and 霞 for worse ones: the line of 寸's dot in 嚼 (stroke 19) started about
+    180 units from the dot, the end of 女's bar in 妒 (stroke 2) went to 丿, and in 霞 the second
+    bars (strokes 9 and 14) shared the right sides of the boxes above them."""
+    if not has(SERIF):
+        pytest.skip(f"{SERIF} not installed")
+    char, outlines = glyphs.in_font(store.strokes("嚼"), SERIF)
+    dot = outlines[19].boundingRect().adjusted(-40, -40, 40, 40)
+    assert dot.contains(QPointF(*char.medians[19][0]))
+    _, outlines = glyphs.in_font(store.strokes("妒"), SERIF)
+    assert outlines[2].boundingRect().right() > outlines[1].boundingRect().right()
+    _, outlines = glyphs.in_font(store.strokes("霞"), SERIF)
+    assert outlines[9].boundingRect().height() < 100 and outlines[14].boundingRect().height() < 100
+
+
+def test_the_bottom_bar_of_che_in_zhen_runs_level_and_leaves_the_lower_curve_to_its_own_stroke(app, store):
+    """In 阵, 车's bottom bar (stroke 4) used to take the lower curve of 阝's ㇌ (stroke 0) as
+    well, its line running down that curve and then along the bar."""
+    if not has(SERIF):
+        pytest.skip(f"{SERIF} not installed")
+    raw = store.strokes("阵")
+    char, outlines = glyphs.in_font(raw, SERIF)
+    assert char != raw
+    ear, side = outlines[0].boundingRect(), outlines[1].boundingRect()
+    assert ear.bottom() > side.top() + 0.6 * side.height()  # down to the lower curve
+    assert np.ptp(np.array(char.medians[4])[:, 1]) < 60
+    assert outlines[4].boundingRect().height() < 100
+
+
 @fonts
 @pytest.mark.parametrize("ch", list("呢吸"))
 def test_the_bottom_bar_of_a_box_stops_at_the_box(app, store, family, ch):

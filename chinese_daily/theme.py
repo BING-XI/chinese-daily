@@ -40,7 +40,7 @@ MUTED = "#857d71"
 ACCENT = "#b8322a"
 ACCENT_HOVER = "#9c2a23"
 
-UNTIDY = "#7a4fa8"  # a character drawn whole whose strokes fail but that reads right (drawing.py)
+UNTIDY = "#7a4fa8"  # a messy stroke of a character drawn whole, and an untidy character (drawing.py)
 ADDED = "#7a4fa8"  # meanings you added to a word yourself (Add my meaning), apart from the dictionary's
 TONE_COLOURS = {1: "#d9302c", 2: "#e07b00", 3: "#2c9a4a", 4: "#1f6fd1", 5: "#7d766b"}
 TONE_NAMES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "neutral"}

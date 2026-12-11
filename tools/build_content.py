@@ -432,7 +432,61 @@ def fold_listed_twice(words: list[dict]) -> int:
     return len(data.get("twice", []))
 
 
+def character_entries(words: list[dict], cedict: Cedict) -> list[dict]:
+    """An entry of its own for each character of an HSK word that the HSK list has as no word (欢 and 喜
+    of 喜欢, 候 of 时候), so that it can come as a new word before the first word built with it
+    (Store.characters_of). It is read as the first such word in course order reads it, where CC-CEDICT
+    has the character so read, or, where that word says it without its tone, with the same sound (欢
+    huān for the huan of 喜欢), and takes CC-CEDICT's meanings for that reading. Its id is "C-" and the
+    character, its source "char", its level 0 (no HSK level), and its place in the course (ord) that of
+    the word. A character the HSK list has as a word read otherwise gets none (觉 is jiào, to sleep; jué
+    in 觉得). Their request of 2026-12-11, when 喜欢 came without 欢."""
+    listed = {w["hanzi"] for w in words if len(w["hanzi"]) == 1}
+    out: dict[str, dict] = {}
+    for w in sorted((w for w in words if w["source"] == "hsk" and len(w["hanzi"]) > 1), key=lambda w: w["ord"]):
+        for ch, said in zip(w["hanzi"], tones.syllables(w["hanzi"], w["pinyin"]) or []):
+            if ch in listed or ch in out or said.tone is None:  # no tone: a final 儿 said as an r
+                continue
+            # A name's entries (capitalised pinyin) count only for a word that is a name, and come
+            # first for it: 汉 is "Chinese (language)" in 汉语 Hànyǔ, and otherwise "man".
+            name = w["pinyin"] != w["pinyin"].lower()
+            readings: dict[str, list[tuple[bool, list[str]]]] = defaultdict(list)  # (a name's?, senses)
+            sounds: list[tuple[py.Syllable, str]] = []
+            for _trad, _simp, pnum, defs in cedict.by_simp.get(ch, []):
+                if " " in pnum or (pnum[:1].isupper() and not name):  # more than one syllable, or a name's
+                    continue
+                marked = py.numbered_to_marked(pnum.lower())
+                try:
+                    sounds += [] if marked in readings else [(py.split_marked(marked)[0], marked)]
+                except ValueError:  # no syllable of its own (r5, the 儿 said as an r)
+                    continue
+                readings[marked].append((pnum[:1].isupper(), defs))
+            same = [r for s, r in sounds if (s.plain, s.tone) == (said.plain, said.tone)]
+            if not same and said.tone == py.NEUTRAL:
+                same = [r for s, r in sounds if s.plain == said.plain]
+            if same:
+                entries = sorted(readings[same[0]], key=lambda e: not e[0])  # a name's first
+                # not the senses of another traditional character written so in simplified, which
+                # CC-CEDICT lists as a variant ("hubbub", from 讙, a variant of 歡, for 欢)
+                entries = [e for e in entries if not any("variant of" in x for x in e[1])] or entries
+                meanings = clean_defs([x for _name, defs in entries for x in defs])
+                if not meanings:  # a name's senses alone, all surnames
+                    continue
+                out[ch] = {"id": f"C-{ch}", "hanzi": ch, "pinyin": same[0], "meanings": meanings,
+                           "pos": None, "level": 0, "source": "char", "freq": None, "ord": w["ord"], "same_hanzi": 0}
+    return list(out.values())
+
+
 # ---------------------------------------------------------------- characters
+# Make Me a Hanzi's dictionary.txt asks, under the GNU Lesser General Public License 3, that a changed
+# copy say that it was changed and when (since 2026-12-11; build_strokes.NOTICE for graphics.txt)
+CHARS_NOTICE = ("The chars table's pinyin, definition, decomposition, etym_type, etym_hint, semantic and phonetic "
+                "columns are those of Make Me a Hanzi's dictionary.txt (https://github.com/skishore/makemeahanzi). "
+                "tools/build_content.py converted them from its JSON lines into this table on {when}, joining the "
+                "readings of each character with commas, and changed nothing else. They are under the GNU Lesser "
+                "General Public License 3: licences/makemeahanzi/LGPL.")
+
+
 def load_chars() -> list[dict]:
     levels: dict[str, int] = {}
     with open(SOURCES / "hsk30" / "hsk30-chars.csv", encoding="utf-8") as f:
@@ -898,6 +952,8 @@ def main() -> None:
         w["source"] = "hsk"
     log.info("HSK 3.0: %d words", len(hsk))
     log.info("Entries listed again for an earlier one, folded into it: %d", fold_listed_twice(hsk))
+    characters = character_entries(hsk, cedict)
+    log.info("Characters of HSK words that the list has as no word, as entries of their own: %d", len(characters))
 
     chars = load_chars()
     for c in chars:
@@ -923,7 +979,7 @@ def main() -> None:
                 **w,
                 "meanings": json.dumps(w["meanings"], ensure_ascii=False),
             }
-            for w in hsk
+            for w in hsk + characters
         ],
     )
     db.executemany(
@@ -937,9 +993,10 @@ def main() -> None:
         "INSERT INTO poems VALUES (:id,:ord,:title,:title_pinyin,:title_en,:author,:dynasty,:lines,:pinyin,:translation,:note,:required_chars,:glossed)",
         poems,
     )
+    built = time.strftime("%Y-%m-%d %H:%M")
     db.executemany(
         "INSERT INTO meta VALUES (?,?)",
-        [("built_at", time.strftime("%Y-%m-%d %H:%M"))],
+        [("built_at", built), ("chars_notice", CHARS_NOTICE.format(when=built))],
     )
     db.commit()
     log.info("Stroke data: %d characters", add_strokes(db))

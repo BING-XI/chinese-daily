@@ -1,9 +1,11 @@
 """
 A character's strokes in the font used for reading, so that the writing pad looks like the page.
 
-Make Me a Hanzi draws its strokes in a Kai (brush) style; reading pages use the hanzi font setting
-(Noto Serif CJK SC or Noto Sans CJK SC). Fonts do not say which stroke is which, so each glyph of the
-font is matched to Make Me a Hanzi's strokes:
+Make Me a Hanzi draws its strokes in a Kai (brush) style, from Arphic's AR PL KaitiM GB and AR PL UKai;
+reading pages use the hanzi font setting (Noto Serif CJK SC or Noto Sans CJK SC). With the Writing pad
+setting at Brush (Settings.pad_style), the pad draws Make Me a Hanzi's outlines and nothing is split.
+Fonts do not say which stroke is which, so each glyph of the font is matched to Make Me a Hanzi's
+strokes:
 
 1. Make Me a Hanzi's centre lines are scaled onto the glyph's bounding box, and then each line is
    moved onto the pixels nearest to it. "Nearest" also weighs how far the ink runs through a pixel in
@@ -52,8 +54,21 @@ line often marks a poor split (街's first, where two lines run along 圭's bar)
 sound both before and after is taken. Failing that, the first sound before is taken as it is; failing
 that, the first sound only after (窗).
 
-A character the font lacks, or one whose splits are all unsound, keeps Make Me a Hanzi's outlines: 72
-of the course's 2,981 characters in Noto Serif. A split takes up to several seconds, so splits are kept
+A split should also keep each line heading where Make Me a Hanzi's does, step by step along its
+length (_astray), since the checks above pass a stroke that holds another stroke's ink while its line
+still points roughly the right way (in 喝, 日's 丨 took the slant of 勹; in 阵, 车's bottom bar took the
+lower curve of 阝). So the ways above are tried first with this check too, made on each split as it
+would be taken and only among the splits that pass the other checks as surely as any found (摊).
+Failing that, the whole-outline ways are tried once more, with each line placed on only the pixels
+of its outlines that are nearer to it than to any other line, and with the check, since such a line
+cannot reach ink in an outline that went to another stroke (号's bar took the slant of 丂's ㇉, which
+Noto Serif draws with the bar). This places 丨 in each 口 of 喜, which Noto Serif draws in one outline
+with 口's top bar: placed on all of that outline, 丨's line turned towards the bar. Failing that too,
+the first split sound without the check is taken, since Noto Serif draws some dots and hooks
+otherwise than Kai (火's first dot curls to the left).
+
+A character the font lacks, or one whose splits are all unsound, keeps Make Me a Hanzi's outlines: 50
+of the course's 2,971 characters in Noto Serif. A split takes up to several seconds, so splits are kept
 in data/glyphs.sqlite; tools/split_glyphs.py makes them all ahead of time.
 """
 
@@ -114,12 +129,15 @@ INK_REACH = 12  # a point of a centre line this near ink is on it
 PAPER = 40  # most of a centre line that may run over the paper (口's bottom bar in 呢 rising past 口)
 LONG = 150  # a stroke shorter than this in Make Me a Hanzi is a dot, whose direction differs between styles
 TURNED = 60  # most a stroke's line may turn from Make Me a Hanzi's, start to end
+ASKEW = np.radians(40)  # a line heading further than this from Make Me a Hanzi's, where the two match, heads elsewhere
+ASTRAY = 100  # longest stretch a line may head elsewhere in a split taken first (喝's 丨 along 勹's slant)
+COURSE_STEP = 10  # length of the steps matched between a line and Make Me a Hanzi's
 ACROSS = np.radians(45)  # a line meeting another at more than this crosses it, rather than running along it
 JOIN_STEPS = 3  # rounds of giving cut-off pieces back
 ALIKE = 0.7  # a piece at least this share of a stroke's largest may be the stroke's own, not a serif
 LENGTHENED = 1.5  # a line this many times Make Me a Hanzi's length has been lengthened over other ink
 
-VERSION = 16  # raise when the split changes, so that stored splits are made again
+VERSION = 18  # raise when the split changes, so that stored splits are made again
 CACHE_FILE = DATA / "glyphs.sqlite"
 
 Split = tuple[Character, list[QPainterPath]]  # a character's centre lines and outlines in the font
@@ -743,7 +761,8 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
     """The split, made the simple way first; if that is unsound (_sound, or a stroke with no ink),
     made again with each part fitted first (口 of 哈 is taller in Song than in Kai), first keeping
     parts apart and then not; then the same three ways again with the lines placed using whole
-    outlines. None if no split is sound."""
+    outlines; then those three again with each line placed on only the pixels nearest to it (喜).
+    None if no split is sound."""
     glyph = _glyph(char.ch, family)
     shapes = _shapes(glyph) if glyph is not None else []
     if not shapes or not char.medians:
@@ -798,9 +817,11 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
                 for k in groups[part]:
                     low[k, axis], high[k, axis] = lo[axis] - PLACE_MARGIN, hi[axis] + PLACE_MARGIN
 
-    def attempt(fit_parts: bool, keep_apart: bool, whole: bool, legs: bool = False) -> tuple[Split | None, Split | None]:
+    def attempt(fit_parts: bool, keep_apart: bool, whole: bool, nearest_only: bool = False,
+                legs: bool = False) -> tuple[Split | None, Split | None]:
         """The split without its serifs given back (_join), and with them if any were; with `legs`,
-        each stroke's leg its own alone (_leg_owner)."""
+        each stroke's leg its own alone (_leg_owner); with `whole` and `nearest_only`, each line
+        placed on only the pixels of its outlines that are nearer to it than to any other line."""
         # 1. Make Me a Hanzi's centre lines on the glyph
         lines = [_drop_entry(np.array([on_glyph(x, y) for x, y in m])) for m in char.medians]
 
@@ -879,8 +900,12 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
             for strokes in groups.values():  # 口 of 哪 is five times as tall in Noto Serif as in Make Me a Hanzi
                 fit_part(strokes, points[own(strokes)])
             cost = costs()
+            nearest_line = cost.argmin(1)
             for k in range(n):
-                mine = points[own([k])]
+                mine = own([k])
+                if nearest_only:  # Noto Serif draws 口's top bar with its left side (喜)
+                    mine &= nearest_line == k
+                mine = points[mine]
                 for _ in range(PLACE_STEPS if len(mine) >= 3 else 0):
                     lines[k] = _snap(lines[k], mine, STEP_TURN, STEP_SCALE)
         near = nearest()
@@ -944,24 +969,61 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
     # own alone, and that is taken if it is sound too. Judging attempts with legs alone would let
     # through faults that a shared leg had made unsound (号, where the bar took the slant of 丂's ㇉
     # once 𠃍 had 口's top bar).
+    #
+    # A split is also judged along each line's length (_astray), since the checks above pass a
+    # stroke that holds another stroke's ink (喝's 丨 in 日 on the slant of 勹). The first split sound
+    # by every check is taken, but only from the splits as sound by the other checks as any found:
+    # in 摊, a split sound only with its serifs given back, which gave 隹's top bar to its 丨, passed
+    # where those sound both ways did not. Only the split that would be taken is judged along its
+    # lines, without its legs alone if it fails with them, and not the attempts it was made from: in
+    # 嚼, 妒 and 霞 a line heads elsewhere only before the serifs or legs are given back. Failing all
+    # that, the lines are placed on their nearest pixels alone (喜), and failing that too, the first
+    # split sound by the other checks is taken: Noto Serif draws some dots and hooks otherwise than
+    # Kai (火's first dot curls to the left).
     def sound(plain: Split | None, split: Split | None) -> bool:
         return plain is not None and _sound(*plain, char) and (split is None or _sound(*split, char))
 
     ways = [(False, False)] + ([(True, True), (True, False)] if len(groups) > 1 else [])
-    tried = []
-    for whole in (False, True):
-        for fit_parts, keep_apart in ways:
-            plain, split = attempt(fit_parts, keep_apart, whole)
-            if sound(plain, split):
-                legs = attempt(fit_parts, keep_apart, whole, legs=True)
-                return (legs[1] or legs[0]) if sound(*legs) else (split or plain)
-            tried.append(((fit_parts, keep_apart, whole), plain, split))
-    for which in (0, 1):  # the first sound without its serifs given back, else the first sound with them
-        for ways_, *made in tried:
-            if made[which] is not None and _sound(*made[which], char):
-                legs = attempt(*ways_, legs=True)[which]
-                return legs if legs is not None and _sound(*legs, char) else made[which]
-    return None
+    made: dict[tuple[bool, ...], tuple[Split | None, Split | None]] = {}
+
+    def attempted(*way: bool, legs: bool = False) -> tuple[Split | None, Split | None]:
+        """attempt, made once for each way."""
+        if (*way, legs) not in made:
+            made[(*way, legs)] = attempt(*way, legs=legs)
+        return made[(*way, legs)]
+
+    def first_sound(passes: list[tuple[bool, bool]], along: bool) -> Split | None:
+        """The first sound split, made in each way with each pass's `whole` and `nearest_only`; with
+        `along`, the first whose lines also keep heading where Make Me a Hanzi's do, from the splits
+        as sound as any found (None if those all head elsewhere)."""
+        def taken(*choices: Split | None) -> Split | None:
+            return next((c for c in choices if c is not None and (not along or _sound(*c, char, True))), None)
+
+        tried, heads_elsewhere = [], False
+        for whole, nearest_only in passes:
+            for fit_parts, keep_apart in ways:
+                way = (fit_parts, keep_apart, whole, nearest_only)
+                plain, split = attempted(*way)
+                if sound(plain, split):
+                    legs = attempted(*way, legs=True)
+                    if found := taken((legs[1] or legs[0]) if sound(*legs) else None, split or plain):
+                        return found
+                    heads_elsewhere = True
+                tried.append((way, plain, split))
+        for which in (0, 1):  # the first sound without its serifs given back, else the first sound with them
+            if heads_elsewhere:  # a sounder split was found
+                return None
+            for way, *pair in tried:
+                if pair[which] is not None and _sound(*pair[which], char):
+                    legs = attempted(*way, legs=True)[which]
+                    if found := taken(legs if legs is not None and _sound(*legs, char) else None, pair[which]):
+                        return found
+                    heads_elsewhere = True
+        return None
+
+    plainly = [(False, False), (True, False)]
+    return (first_sound(plainly, True) or first_sound([(True, True)], True)
+            or first_sound(plainly, False))
 
 
 def _join(given: list[tuple[QPainterPath, set[int]]], lines: list[np.ndarray]) -> set[int]:
@@ -1089,18 +1151,52 @@ def _assign(cost: np.ndarray) -> np.ndarray:
     return cols
 
 
-def _sound(char: Character, outlines: list[QPainterPath], printed_char: Character | None = None) -> bool:
+def _astray(line: np.ndarray, median: np.ndarray) -> float:
+    """The longest stretch of the line that heads more than ASKEW away from Make Me a Hanzi's
+    centre line, with each step along the one matched in order to a step along the other (dynamic
+    time warping), so that a stroke whose parts are longer or shorter in the font than in Make Me a
+    Hanzi does not count as heading elsewhere."""
+    def headings(points: np.ndarray) -> np.ndarray:
+        at = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+        even = np.arange(0, at[-1] + COURSE_STEP, COURSE_STEP).clip(max=at[-1])
+        steps = np.diff(np.stack([np.interp(even, at, points[:, 0]), np.interp(even, at, points[:, 1])], 1), axis=0)
+        steps = steps[np.linalg.norm(steps, axis=1) > 1e-6]
+        return np.arctan2(steps[:, 1], steps[:, 0])
+
+    a, b = headings(line), headings(median)
+    if not len(a) or not len(b):
+        return 0.0
+    turn = np.abs((a[:, None] - b[None, :] + np.pi) % (2 * np.pi) - np.pi)
+    total = np.full((len(a) + 1, len(b) + 1), np.inf)  # the least turning of any matching up to each pair of steps
+    total[0, 0] = 0
+    for i in range(1, len(a) + 1):  # a row at once: a run of steps along the row adds up their turns
+        before = turn[i - 1] + np.minimum(total[i - 1, 1:], total[i - 1, :-1])
+        along = np.cumsum(turn[i - 1])
+        total[i, 1:] = along + np.minimum.accumulate(before - along)
+    i, j, run, longest = len(a), len(b), 0, 0
+    while i and j:  # back along the matching with least turning
+        run = run + 1 if turn[i - 1, j - 1] > ASKEW else 0
+        longest = max(longest, run)
+        i, j = min(((i - 1, j - 1), (i - 1, j), (i, j - 1)), key=lambda p: total[p])
+    return longest * COURSE_STEP
+
+
+def _sound(char: Character, outlines: list[QPainterPath], printed_char: Character | None = None,
+           along: bool = False) -> bool:
     """Whether no two strokes' lines run along each other for more than DOUBLED, no more than
     STRAY of any stroke's ink lies further than FAR from its line, no line runs over the paper
     (further than INK_REACH from any ink) for more than PAPER, and (given Make Me a Hanzi's
     strokes) no line of a stroke longer than a dot (LONG) goes from its start to its end more
-    than TURNED degrees from Make Me a Hanzi's (喜's 丨 taking the shape of 𠃍 beside it)."""
+    than TURNED degrees from Make Me a Hanzi's (喜's 丨 taking the shape of 𠃍 beside it), nor,
+    with `along`, heads elsewhere than Make Me a Hanzi's line for more than ASTRAY of its length
+    (_astray)."""
     lines = [np.array(m, float) for m in char.medians]
     for line, median in zip(lines, printed_char.medians if printed_char else ()):
         median = np.array(median, float)
         u, v = line[-1] - line[0], median[-1] - median[0]
         if (np.linalg.norm(np.diff(median, axis=0), axis=1).sum() >= LONG
-                and u @ v < np.cos(np.radians(TURNED)) * np.linalg.norm(u) * np.linalg.norm(v)):
+                and (u @ v < np.cos(np.radians(TURNED)) * np.linalg.norm(u) * np.linalg.norm(v)
+                     or along and _astray(line, _drop_entry(median)) > ASTRAY)):
             return False
     on_ink = _grown(np.any([_mask(path) for path in outlines], axis=0), INK_REACH)
     for line in lines:

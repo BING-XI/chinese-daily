@@ -16,6 +16,9 @@ A syllable can be linked to a syllable of another word's boxes (`link`): it show
 there and takes no typing or focus, and typing passes over it. A page links the syllable of a
 character that an earlier word on it has in the same reading (LessonWindow._pinyin_boxes). `fill()`
 shows an answer in all the boxes in the same way, for a word shown on a page and not tested on it.
+`give()` shows one syllable's letters in the same way, with or without its tone number: given
+without it, the syllable's tone box alone is typed into (a re-test, which fills in what the try
+before it got right: LessonWindow._fill_in_right).
 """
 
 from __future__ import annotations
@@ -67,6 +70,7 @@ class PinyinBoxes(QWidget):
         self.tones: list[_Box] = []
         self.extra = ""  # what setText() had beyond the last box
         self.linked: set[int] = set()  # syllables showing what is typed in another word's (link)
+        self.given: dict[int, bool] = {}  # syllables given (give): whether with their tone number
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -108,7 +112,8 @@ class PinyinBoxes(QWidget):
 
     def setText(self, text: str) -> None:
         """Spread an answer over the boxes: a syllable to each, its tone number in its tone box, and
-        anything beyond the last box kept with it; a linked syllable keeps what it shows."""
+        anything beyond the last box kept with it; a linked or given syllable keeps what it shows,
+        and one given without its tone takes the tone number alone."""
         for box in self.boxes():
             box.clear()
         tokens: list[tuple[str, str]] = []
@@ -126,7 +131,10 @@ class PinyinBoxes(QWidget):
                 tokens += [(p, "") for p in pieces[:-1]] + [(pieces[-1], digit)]
         n = len(self.syllables)
         for i, (letters, digit) in enumerate(tokens[:n]):
-            if i in self.linked:
+            if i in self.linked or self.given.get(i):
+                continue
+            if i in self.given:  # given without its tone
+                self.tones[i].setText(digit)
                 continue
             self.syllables[i].setText(letters)
             if self.tones:
@@ -134,24 +142,33 @@ class PinyinBoxes(QWidget):
         self.extra = " ".join(letters + digit for letters, digit in tokens[n:])
 
     def setFocus(self, *args) -> None:
-        """The first syllable's box left empty, or the first; none if every syllable is linked."""
-        typed_in = [s for i, s in enumerate(self.syllables) if i not in self.linked]
+        """The first syllable left empty where it is typed in (entries), or the first; none if no
+        syllable is typed in."""
+        typed_in = self.entries()
         target = next((s for s in typed_in if not s.text().strip()), typed_in[0] if typed_in else None)
         if target is not None:
             target.setFocus(*args)
 
+    def entries(self) -> list[_Box]:
+        """Where each syllable typed in is typed: its own box, or the tone box of a syllable given
+        without its tone; nothing of a linked syllable, or of one given with its tone."""
+        return [self.tones[i] if i in self.given else s for i, s in enumerate(self.syllables)
+                if i not in self.linked and not self.given.get(i)]
+
     def boxes(self) -> list[QLineEdit]:
-        """Every box typed into, in the order typed into: none of a linked syllable."""
+        """Every box typed into, in the order typed into: none of a linked syllable, and of a given
+        one only the tone box of one given without its tone."""
         out = []
         for i, s in enumerate(self.syllables):
-            if i not in self.linked:
-                out += [s, self.tones[i]] if self.tones else [s]
+            if i in self.linked or self.given.get(i):
+                continue
+            out += ([] if i in self.given else [s]) + ([self.tones[i]] if self.tones else [])
         return out
 
     def blank(self) -> bool:
-        """Whether no syllable is typed in the boxes typed into; False if every syllable is linked,
-        as there is nothing to type."""
-        typed_in = [s for i, s in enumerate(self.syllables) if i not in self.linked]
+        """Whether nothing is typed where the syllables are typed in (entries); False if no syllable
+        is typed in, as there is nothing to type."""
+        typed_in = self.entries()
         return bool(typed_in) and not any(s.text().strip() for s in typed_in)
 
     def keyPressEvent(self, event):
@@ -182,7 +199,29 @@ class PinyinBoxes(QWidget):
             _set(mine, "linked", True)
             mine.setText(theirs.text())
             theirs.textChanged.connect(mine.setText)
-        typed_in = [s for k, s in enumerate(self.syllables) if k not in self.linked]
+        self._refocus()
+
+    def give(self, i: int, letters: str, tone: str | None = None) -> None:
+        """Show syllable i's letters, and its tone number unless `tone` is None, as given: those
+        boxes take no typing or focus, and typing passes over them, so that a syllable given
+        without its tone has its tone box alone to type in (LessonWindow._fill_in_right)."""
+        whole = tone is not None or not self.tones
+        self.given[i] = whole
+        self.syllables[i].setText(letters)
+        shown = [self.syllables[i]]
+        if self.tones and whole:
+            self.tones[i].setText(tone)
+            shown.append(self.tones[i])
+        for box in shown:
+            box.setReadOnly(True)
+            box.setFocusPolicy(Qt.NoFocus)
+            box.setPlaceholderText("")
+            _set(box, "linked", True)
+        self._refocus()
+
+    def _refocus(self) -> None:
+        """Focus goes to the first box typed into, and to none if no box is."""
+        typed_in = self.boxes()
         self.setFocusProxy(typed_in[0] if typed_in else None)
         if not typed_in:
             self.setFocusPolicy(Qt.NoFocus)
@@ -234,8 +273,15 @@ class PinyinBoxes(QWidget):
         return boxes[k - 1] if k else None
 
     def _next_syllable(self, i: int) -> _Box | None:
-        """The next syllable after i typed into, if there is one."""
-        return next((self.syllables[k] for k in range(i + 1, len(self.syllables)) if k not in self.linked), None)
+        """Where the next syllable after i typed into is typed (its box, or the tone box of one given
+        without its tone), if there is one."""
+        return next((self.tones[k] if k in self.given else self.syllables[k] for k in range(i + 1, len(self.syllables))
+                     if k not in self.linked and not self.given.get(k)), None)
+
+    def _next_letters(self, i: int) -> _Box | None:
+        """The box of the next syllable after i whose letters are typed, if there is one."""
+        return next((self.syllables[k] for k in range(i + 1, len(self.syllables))
+                     if k not in self.linked and k not in self.given), None)
 
     def _go(self, box: QLineEdit) -> None:
         box.setFocus()
@@ -299,7 +345,11 @@ class PinyinBoxes(QWidget):
                 if nxt is not None:
                     self._go(nxt)
                 return True
-            target = nxt or self.syllables[box.index]  # letters go on into the next syllable
+            # letters go on into the next syllable's box, and are not taken where no box after this
+            # one takes letters and this syllable's are given
+            target = self._next_letters(box.index) or (None if box.index in self.given else self.syllables[box.index])
+            if target is None:
+                return True
             self._go(target)
             target.insert(text)
             self.edited.emit()

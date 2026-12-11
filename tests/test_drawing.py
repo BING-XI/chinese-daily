@@ -444,6 +444,23 @@ def test_a_wrong_pinyin_shows_only_the_right_word(app, tmp_path, monkeypatch):
     assert "Score" in text and rich("<b>✗&nbsp;15%</b>") in text  # the meaning right, the pinyin all wrong: 1 - 0.85
 
 
+def test_the_writing_pad_draws_in_a_brush_style_when_set_so(app, tmp_path, monkeypatch):
+    """Settings.pad_style "brush": Make Me a Hanzi's own outlines for every character, which the pad
+    falls back on where the font split fails, as for 号 (their request of 2026-12-11)."""
+    from chinese_daily import glyphs
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0380"], pad_style="brush")  # 我
+    box, char = win.pad.boxes[0], store.strokes("我")
+    assert win.direction == "write" and box.font is None and win._to_split == []  # nothing to split
+    assert box.char.medians == char.medians  # checked against Make Me a Hanzi's own centre lines
+    assert [p.boundingRect() for p in box.outlines] == [p.boundingRect() for p in glyphs.printed(char)]
+    for k, median in enumerate(char.medians):
+        if k not in box.given:
+            draw(win.pad, 0, median)
+    r, = win.results
+    assert r.score == pytest.approx(1, abs=1e-3)
+
+
 def test_a_word_not_yet_passed_gets_reading_tests_only(app, tmp_path, monkeypatch):
     from chinese_daily.settings import Settings
     from chinese_daily import window as window_module
@@ -639,6 +656,8 @@ def test_a_settings_file_with_neither_meaning_nor_pinyin_tested_tests_both(tmp_p
     path.write_text('{"test_meaning": false, "test_pinyin": false, "test_tones": false}', encoding="utf-8")
     s = Settings.load(path)
     assert s.test_meaning and s.test_pinyin and not s.test_tones
+    path.write_text('{"pad_style": "calligraphy"}', encoding="utf-8")
+    assert Settings.load(path).pad_style == "font"  # one it does not know: the font's
 
 
 def kept_settings(monkeypatch, tmp_path):
@@ -725,8 +744,10 @@ def test_settings_are_a_page_of_the_window_that_saves_with_enter_or_cancels(app,
     form.font.setCurrentIndex(form.font.findData("Noto Sans CJK SC"))
     form.times.setText("7:30 and 21:00")
     form.new.plus.click()
+    assert form.pad_style.currentData() == "font"
+    form.pad_style.setCurrentIndex(form.pad_style.findData("brush"))
     win.primary()  # Enter
-    assert win.page == "home" and win.settings.hanzi_font == "Noto Sans CJK SC"
+    assert win.page == "home" and win.settings.hanzi_font == "Noto Sans CJK SC" and win.settings.pad_style == "brush"
     assert win.settings.reminder_times == ["07:30", "21:00"] and win.settings.new_per_day == 1
     assert json.loads(path.read_text(encoding="utf-8"))["hanzi_font"] == "Noto Sans CJK SC"
 
@@ -1770,28 +1791,122 @@ def test_a_character_drawn_whole_that_reads_as_another_scores_under_the_mark(pad
     assert pad.results()[0].misread == () and pad.reader.asked == []
 
 
-def test_a_character_drawn_whole_that_its_strokes_fail_but_that_reads_right_is_right_only_untidy(pad, store):
-    """Their request of 2026-12-10: right, at the mark for right, with its wrong strokes in UNTIDY."""
+def test_a_character_drawn_whole_under_the_mark_with_nothing_wrong_that_reads_right_is_untidy(pad, store):
+    """Their request of 2026-12-10: right, at the mark for right. Since 2026-12-11 only with no stroke
+    outright wrong (wrong, and not only messy): one fails it however sure the reader is."""
     from chinese_daily.memory import WRITE_RIGHT
 
     char = store.strokes("未")
     misplaced = [(x + 300, y) for x, y in char.medians[0]]  # its first stroke far to the right
-    for own, untidy in ((0.95, True), (0.5, False)):
+    for own, wrong, untidy in ((0.95, 0, True), (0.5, 0, False), (0.95, 1, False)):
         pad.reader = FakeReader(own=own)
         pad.start([char], whole=[True])
-        draw(pad, 0, misplaced)
-        draw(pad, 0, char.medians[0])
-        for median in char.medians[1:3]:  # three of its five strokes, and one wrong
+        for median in char.medians[:3] + [misplaced] * wrong:  # three of its five strokes, and one wrong
             draw(pad, 0, median)
         [r] = pad.results()
-        assert r.mistakes >= 1 and not r.complete and pad.boxes[0].own_score < WRITE_RIGHT
-        assert pad.boxes[0].untidy is untidy and r.untidy == (("未",) if untidy else ())
+        box = pad.boxes[0]
+        assert r.mistakes == wrong and r.messy == 0 and not r.complete and box.own_score < WRITE_RIGHT
+        assert box.untidy is untidy and r.untidy == (("未",) if untidy else ())
         assert (r.score == WRITE_RIGHT) is untidy and r.char_scores == (("未", r.score),)
-        pad.grab()  # paints the wrong stroke in UNTIDY, or red
+        assert box.outcome == ("untidy" if untidy else "wrong")
+        pad.grab()  # paints the wrong stroke red
     pad.reader = FakeReader(own=0.95)
     pad.start([char])  # stroke by stroke: not read, and so never untidy
     draw(pad, 0, misplaced)
     assert not pad.boxes[0].untidy and pad.results()[0].untidy == ()
+
+
+# Three characters drawn whole on 2026-12-11 (data/strokes.jsonl), each stroke cut to 16 points: 现 in
+# 出现, whose 见 has its 丨 and 𠃍 drawn too tall; 在 in 现在, whose 一 lies at the top of its 丿 instead
+# of across it; and 在 in 在家, whose 丨 crosses its 丿.
+DRAWN = {
+    "现": [
+        [(254, 159), (265, 196), (272, 234), (276, 273), (277, 312), (279, 351), (280, 390), (282, 429),
+         (283, 468), (283, 508), (282, 547), (276, 585), (271, 624), (265, 662), (259, 700), (263, 729)],
+        [(468, 579), (448, 598), (428, 618), (407, 637), (385, 656), (362, 673), (339, 690), (316, 707),
+         (293, 725), (270, 742), (248, 760), (226, 779), (204, 797), (182, 815), (159, 832), (134, 845)],
+        [(107, 384), (123, 387), (140, 389), (156, 391), (173, 391), (190, 391), (206, 390), (223, 390),
+         (240, 389), (256, 388), (273, 386), (290, 386), (306, 385), (323, 384), (339, 383), (356, 382)],
+        [(597, 181), (600, 224), (601, 268), (600, 313), (596, 358), (590, 402), (586, 447), (582, 491),
+         (579, 536), (577, 581), (573, 625), (569, 670), (564, 714), (559, 759), (552, 803), (545, 847)],
+        [(585, 180), (650, 199), (724, 197), (797, 186), (870, 173), (944, 168), (971, 220), (961, 293),
+         (950, 367), (938, 440), (924, 513), (911, 586), (901, 659), (900, 734), (908, 807), (927, 879)],
+        [(731, 307), (722, 357), (719, 408), (716, 460), (710, 510), (701, 561), (689, 611), (672, 659),
+         (652, 706), (630, 753), (607, 799), (583, 844), (557, 889), (531, 933), (501, 974), (459, 1000)],
+        [(807, 460), (794, 488), (784, 532), (774, 576), (764, 621), (753, 665), (743, 709), (732, 753),
+         (720, 797), (709, 841), (703, 886), (725, 923), (766, 942), (810, 952), (856, 957), (901, 959)],
+    ],
+    "在 in 现在": [
+        [(514, 252), (516, 292), (519, 332), (521, 372), (522, 411), (519, 451), (515, 491), (510, 530),
+         (505, 570), (501, 610), (498, 650), (497, 689), (495, 729), (496, 769), (501, 809), (524, 827)],
+        [(256, 818), (297, 811), (338, 813), (379, 820), (421, 826), (462, 830), (504, 832), (546, 832),
+         (587, 832), (629, 829), (670, 825), (712, 819), (752, 810), (793, 800), (832, 787), (872, 774)],
+        [(390, 502), (394, 501), (417, 508), (441, 514), (464, 519), (488, 523), (512, 524), (537, 525),
+         (561, 525), (585, 523), (609, 521), (633, 518), (657, 514), (681, 510), (704, 506), (728, 500)],
+        [(184, 237), (175, 266), (178, 317), (181, 368), (182, 419), (180, 470), (175, 521), (169, 571),
+         (159, 621), (152, 672), (147, 723), (143, 774), (143, 825), (147, 876), (154, 926), (176, 968)],
+        [(395, 90), (385, 124), (369, 161), (347, 194), (320, 223), (293, 252), (265, 281), (238, 309),
+         (211, 338), (185, 368), (159, 398), (133, 428), (107, 458), (82, 489), (55, 518), (25, 544)],
+        [(213, 149), (256, 167), (303, 170), (350, 168), (397, 162), (444, 155), (491, 147), (538, 140),
+         (584, 131), (631, 124), (678, 117), (725, 112), (772, 107), (819, 105), (867, 104), (914, 105)],
+    ],
+    "在 in 在家": [
+        [(164, 265), (166, 301), (168, 340), (168, 378), (167, 416), (165, 455), (162, 493), (158, 531),
+         (153, 570), (148, 608), (141, 645), (134, 683), (125, 721), (116, 758), (105, 795), (104, 829)],
+        [(415, 104), (401, 136), (386, 173), (371, 209), (354, 245), (336, 280), (315, 313), (292, 345),
+         (268, 376), (242, 406), (215, 435), (186, 461), (154, 484), (119, 503), (82, 515), (43, 521)],
+        [(254, 178), (289, 179), (329, 179), (369, 177), (409, 175), (448, 172), (488, 169), (528, 167),
+         (568, 165), (608, 164), (648, 165), (688, 165), (728, 167), (768, 170), (808, 175), (847, 182)],
+        [(616, 266), (616, 307), (613, 348), (608, 389), (602, 429), (596, 470), (589, 510), (584, 551),
+         (578, 591), (574, 632), (570, 673), (568, 714), (566, 755), (567, 795), (571, 836), (580, 876)],
+        [(276, 941), (293, 940), (328, 924), (364, 910), (402, 900), (440, 892), (479, 886), (517, 883),
+         (556, 879), (595, 876), (634, 874), (673, 873), (712, 873), (751, 873), (790, 872), (814, 856)],
+        [(339, 606), (362, 586), (390, 572), (418, 561), (448, 553), (478, 546), (509, 541), (539, 537),
+         (570, 534), (601, 532), (632, 532), (663, 533), (694, 534), (724, 536), (755, 539), (785, 545)],
+    ],
+}
+
+
+def test_a_stroke_with_poor_proportions_is_messy_and_one_crossing_a_line_wrongly_is_wrong(pad, store):
+    """Their request of 2026-12-11: messy can excuse poor proportions, but not a stroke crossing another
+    where it should not. 见's 丨 and 𠃍 in 现 are messy: in UNTIDY, counted, and 现 right but untidy.
+    在's 一 at the top of its 丿, and its 丨 through the 丿, are wrong: in red, and each costs as a wrong
+    stroke does (both 在 still reach the mark)."""
+    from PySide6.QtGui import QColor
+
+    from chinese_daily import theme as t
+    from chinese_daily.memory import WRITE_RIGHT
+
+    for name, messy, mistakes, outcome in (("现", {0: [4], 1: [5]}, 0, "untidy"), ("在 in 现在", {}, 1, "right"),
+                                           ("在 in 在家", {}, 1, "right")):
+        pad.reader = FakeReader(own=0.5)
+        pad.start([store.strokes(name[0])], whole=[True], font="Noto Serif CJK SC")
+        for stroke in DRAWN[name]:
+            draw(pad, 0, stroke)
+        [r] = pad.results()
+        box = pad.boxes[0]
+        assert box.messy == messy and r.messy == len(messy) and r.mistakes == mistakes, name
+        assert box.outcome == outcome and r.score >= WRITE_RIGHT and r.untidy == ((name[0],) if messy else ()), name
+        image = pad.grab(pad._box_rects()[0].toRect()).toImage()
+        colours = {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
+        assert (QColor(t.UNTIDY).name() in colours) == bool(messy), name
+        assert (QColor(t.ACCENT).name() in colours) == bool(mistakes), name
+
+
+def test_a_dot_drawn_in_another_direction_is_messy(store):
+    """A dot may be drawn in any direction (strokes.DOT): 点's last dot drawn up to the right, across
+    its printed one, is wrong to the checker but only messy."""
+    from chinese_daily.glyphs import in_font
+    from chinese_daily.strokes import Writing
+
+    char, _ = in_font(store.strokes("点"), "Noto Serif CJK SC")
+    w = Writing(char)
+    for median in char.medians[:8]:
+        assert w.add(median).ok
+    (x0, y0), (x1, y1) = char.medians[8][0], char.medians[8][-1]
+    across = [(x0, y1), ((x0 + x1) / 2, (y0 + y1) / 2), (x1, y0)]
+    assert not w.add(across).ok and w.messy([across]) == {0: [8]}
+    assert w.messy([[(x + 400, y) for x, y in across]]) == {}  # but not far from where it belongs
 
 
 def test_an_untidy_character_counts_as_written_right_in_a_lesson(app, tmp_path, monkeypatch):
@@ -2083,7 +2198,7 @@ def test_a_character_drawn_freehand_and_not_written_right_is_copied_freehand(app
     assert win.direction == "copy" and box.judged and box.complete and box.wrong == 0
     assert win.copy_button.text() == "Next  ⏎"
     assert json.loads(stroke_log.read_text(encoding="utf-8").splitlines()[-1]) | {"at": None} == {
-        "at": None, "char": "我", "whole": True, "own": 0.5, "read": [["我", 0.5]], "copy": True}
+        "at": None, "char": "我", "whole": True, "own": 0.5, "read": [["我", 0.5]], "outcome": "right", "copy": True}
     win._enter()
     assert win.direction != "copy" and not pad.copy
 
@@ -2350,6 +2465,72 @@ def test_a_character_written_badly_that_reads_as_another_is_still_copied(app, tm
     assert r.drawing.misread == (("地", "点"),) and r.mixed == ()
     win._next()
     assert win.direction == "copy" and [b.char.ch for b in win.pad.boxes] == ["地", "地"]
+
+
+def mixed_up_comparison(app, tmp_path, monkeypatch):
+    """The lesson of mixed_up_lesson once 点 has been drawn for 地 in 地点, at the test of the two
+    characters that follows their page."""
+    store, win = mixed_up_lesson(app, tmp_path, monkeypatch)
+    for median in store.strokes("点").medians:
+        draw(win.pad, 0, median)  # 点 in 地's box
+        draw(win.pad, 1, median)  # and in its own
+    win.pad.finish_word(0)
+    win.shown_at -= 2.0
+    win._check()
+    win._next()
+    win._finish_similar()
+    while (step := win.session.current()).kind != "test" or step.direction != "similar":
+        win.session.queue.pop(0)
+    return store, win
+
+
+def test_the_test_of_two_characters_mixed_up_is_written_on_the_pad(app, tmp_path, monkeypatch):
+    """Asked for on 2026-12-11, after 家 was drawn for 爱: the two were mixed up only in how they
+    look, and the test after their page asked which of them each word has, by its meaning. Each
+    gap's character is written on the pad instead, drawn whole with no switch (Autocorrect would
+    tell which character goes in the gap), and judged as in a writing test: here 点 is written in
+    both gaps, and the reader reads it as 点 in 地's."""
+    import re
+
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    from chinese_daily.store import MIXUP_PREFIX
+
+    store, win = mixed_up_comparison(app, tmp_path, monkeypatch)
+    win.render()
+    pad = win.pad
+    assert win.gaps_written and shown(pad)
+    assert sorted(store.word(g.fits[0]).hanzi for g in win.gaps) == ["地", "点"]  # [地]点 and 地[点]
+    assert pad.words == [1, 1] and pad.whole == {0, 1} and pad._mode_rects() == []
+    assert [re.sub(r"<[^>]+>", "", lab).split("&nbsp;")[0] for lab in pad.labels] == [
+        "＿＿".join(g.example.parts()[::2]) for g in win.gaps]
+    assert not [b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "choice"]
+    win._pick_key(1)  # the number keys fill no gap
+    assert all(g.picked is None for g in win.gaps)
+    win.shown_at -= 2.0
+    win._enter()  # nothing written yet: Enter marks the boxes, as in a writing test
+    assert not win.gaps_checked and pad.unfinished == {0, 1}
+    for i in range(2):
+        for median in store.strokes("点").medians:
+            draw(pad, i, median)
+        pad.finish_word(i)  # Done: the last one checks the test
+    assert win.gaps_checked and pad.mode == "answer"
+    text = " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
+    assert "50%" in text and "Read as" in text
+    win._enter()
+    assert store.attempts(MIXUP_PREFIX + "地点", store.study_day(), direction="similar") == [0.5]
+
+
+def test_without_a_pen_display_the_test_of_two_characters_mixed_up_is_clicked(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    from chinese_daily import window as window_module
+
+    store, win = mixed_up_comparison(app, tmp_path, monkeypatch)
+    monkeypatch.setattr(window_module, "pen_display", lambda: None)
+    win.render()
+    assert not win.gaps_written and not shown(win.pad)
+    assert [b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "choice"]
 
 
 def test_a_word_written_right_has_no_copy_page(app, tmp_path, monkeypatch):

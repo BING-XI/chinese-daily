@@ -59,6 +59,21 @@ hanzi font, since the font lacks most such components. A character that is one p
 no parts shown. Once you have written a character in full without a stroke shown, on two separate
 days, it starts empty.
 
+A re-test (a writing test of a word whose last writing try that day was not right) fills in what
+that try got right, so that only what it got wrong is written or typed again
+(`LessonWindow._fill_in_right`; since 11 December 2026, at their request, as reading re-tests do).
+Each character written right in that try is filled in on the pad: all its strokes are given, in
+grey, it takes no strokes, and the pad starts at the first character left to write. Pinyin or
+meanings typed beside the writing are filled in as on a reading re-test (see
+[reading](reading.md)). A character filled in counts nothing in the score, as strokes given never
+have, so a re-test of 喜欢 with 喜 filled in is right only if 欢 is written right. It is not counted
+as written a second time either (`DrawingResult.chars`, `DrawingPad.unaided`), so it gives no more
+credit to its own word or to the days on which it was written without a stroke shown. A character
+stays filled in on each later re-test until the word is written right, and the result's Writing row
+names it (", 喜 filled in"). Nothing is filled in where that would leave nothing to write or type,
+or for a word tested beside another word that has one of its characters, since what is filled in
+could give away part of the other word's answer.
+
 ## Stroke feedback and scoring
 
 A right stroke turns into the printed one, in the same font as the reading pages and drawn at the
@@ -148,12 +163,28 @@ you can see why, the result says "Read as 末", and the word scores at most 74%,
 for right. **A** (Accept my writing) takes the cap off, as for a meaning, since the reader is
 sometimes wrong.
 
-A character drawn whole that scores under 75% by its strokes but that the reader finds at least 90%
-likely is untidy (since 10 December, at their request): it scores 75%, so that it counts as written
-right, its wrong strokes show in purple rather than red, and the result has an Untidy row with the
-character in purple. It is not written stroke by stroke again or copied. In the stroke log up to
-10 December, about 90 of 268 characters drawn whole scored under 75%, and the reader found 27 of
-those at least 90% likely, most with one or two strokes in the wrong place or too short.
+In a character that does not read as another, a wrong stroke may be only messy (since 11 December, at
+their request: messy can excuse poor proportions, but not a stroke crossing another where it should
+not). It has to have the shape of a printed stroke not yet written, or of several written in one. It may lie
+three times as far from where it belongs as a right stroke may, be from a third to three times as long
+as printed, and point up to 45° away; a dot may point any way and be as short as a fifth of its length.
+It has to meet every other stroke as print has it: a stroke that passes through another where print
+has it stop at that one or not meet it, or that stops at or misses one it crosses in print, is wrong
+(`Writing.messy` in `chinese_daily/strokes.py`). A messy stroke shows in purple, is not counted as
+wrong, and counts three quarters of a stroke for each printed stroke it is taken as. The result's
+Writing row says how many there were.
+
+A character that reaches 75% with messy strokes is untidy: it counts as written right, and the result
+has an Untidy row with the character in purple. So is one under 75% with no stroke wrong but messy
+ones that the reader finds at least 90% likely (since 10 December): it scores 75%. An untidy character
+is not written stroke by stroke again or copied. A character drawn whole is thus read as another,
+drawn wrong (under 75%), right, or untidy, and the stroke log records which (`outcome`, with its messy
+strokes as `messy`). From 10 to 11 December every character under 75% that the reader found at least
+90% likely was untidy, whatever its wrong strokes, and all its wrong strokes showed in purple. Replayed on the 493 characters
+drawn whole up to 11 December, the rule of 11 December makes 7 characters drawn wrong untidy (现 in
+出现 among them) and 6 untidy ones drawn wrong, among them 太 with its 一 not across its 丿, 要 with the
+inner strokes of 覀 through its bottom line, and 次 twice with the rising stroke of 冫 drawn as a long
+hooked upright. In 31 characters already right, it shows the one wrong stroke as messy.
 
 Measured on 2 December 2026: the reader read 99.8% of the course characters' printed strokes as
 themselves, and caught 35 of the 39 look-alikes (not 已 and 己 either way round, 叼 for 叨, or 挎 for
@@ -238,7 +269,7 @@ wrong). It is taken as the other character when all of these hold:
 The result then says **Written as 点** where it would say Read as, and **Not counted** where it would
 say whether the word comes again. The try is not recorded, the word does not come back for it in the
 round, and the character is not copied; a character drawn whole goes on being drawn whole. The page
-of the two characters follows the result instead, with their test after it
+of the two characters follows the result instead, with their test after it, written on the pad
 ([Look-alike characters](reading.md#look-alike-characters)). **Accept my writing** (A) takes the
 drawing as the character asked for after all, and the try then counts as any other does.
 
@@ -251,7 +282,8 @@ A writing test scores the share of the word's strokes written from memory, as a 
 the box, if it is closer there, for a stroke taken for where it lies in the box. A usual good stroke
 scores 97%, one at the checker's limits 94%, one at the limits of nearly right 92%, and the score
 falls ever faster the further off the stroke is. A stroke shown, or not written (the word unfinished or skipped), counts
-nothing, and each wrong stroke takes off a quarter of a stroke. Under 50% is a miss, and 75% or more
+nothing, and each wrong stroke takes off a quarter of a stroke; a messy stroke of a character drawn
+whole (see above) is not wrong, and counts three quarters of a stroke instead. Under 50% is a miss, and 75% or more
 is right: the test is to show that you know what the characters look like, not that you write them
 neatly. A few wrong strokes, or one stroke shown in a character of eight strokes or more, still pass
 it, while the score still shows how well you wrote. The last stroke (or skipping the last word left)
@@ -319,9 +351,23 @@ is three times as tall as in Make Me a Hanzi); a line running over the paper (�
 rose on past 口); or a stroke longer than a dot pointing far from where it points in Make Me a Hanzi. If that fails too,
 the lines are placed using whole outlines, since Noto Serif draws nearly every stroke as an outline
 of its own: each stroke is given the outline that fits it best (艹's outline goes to all three of its
-strokes), and its line is placed on that outline alone before the split is made again. Only if that
-fails as well does the character keep Make Me a Hanzi's strokes and get drawn in its brush style on
-the pad (72 of the course's 2,981 characters in Noto Serif).
+strokes), and its line is placed on that outline alone before the split is made again.
+
+Every split is also checked step by step along each line. A line that heads away from Make Me a
+Hanzi's for a long stretch holds another stroke's ink, even when it points roughly the right way from
+end to end: in 喝, 日's 丨 took the slant of 勹, and in 阵, 车's bottom bar took the lower curve of 阝.
+This check is made on the split as it would be taken, with its serifs back: made on the split before
+its serifs went back, it passed over sound splits of 嚼, 妒 and 霞 for worse ones. The ways above are
+tried first with this check as well, but a split that passes it is not taken over one that passes
+the other checks more surely, both before and after its serifs go back: in 摊, a split that passed
+them only after gave 隹's top bar to its 丨. Failing that, the ways are tried once more with each line
+placed on only the part of its outlines nearer to it than to any other line, since Noto Serif draws
+each 口 of 喜 with its left side and top bar as one outline; these splits need the check too (the bar
+of 号 took the slant of 丂's ㇉, which Noto Serif draws with the bar). Failing both, the first split
+that passes the other checks is taken, since Noto Serif draws some dots and hooks
+differently from Make Me a Hanzi (火's first dot curls to the left). A character with no split that
+passes the other checks keeps Make Me a Hanzi's strokes and is drawn in its brush style on the pad (50
+of the course's 2,971 characters in Noto Serif).
 
 A piece at a corner or a crossing goes to both strokes there. The split taken is then made once more
 with each long piece that only one stroke's line runs along given to that stroke alone, and kept if
@@ -332,3 +378,9 @@ while 𠃍 still had to be written in full.
 Splits are kept in `data/glyphs.sqlite`. A lesson makes the ones it needs when it opens, and
 `tools/split_glyphs.py` makes them all ahead of time, since a character that falls back can take
 several seconds while the window waits.
+
+The **Writing pad** setting, under Display, is **Same as Font** at first. Set to **Brush**, it draws
+every character on the pad in Make Me a Hanzi's own outlines, as a character that falls back is
+drawn, and the lesson splits nothing (since 11 December 2026, at their request, after 喜 was drawn
+so). Make Me a Hanzi's outlines come from two of Arphic's Kai fonts, AR PL KaitiM GB and AR PL UKai,
+and its centre lines are drawn on them, so that nothing has to be fitted.

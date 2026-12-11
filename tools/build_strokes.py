@@ -2,12 +2,18 @@
 
     venv/bin/python -I tools/build_strokes.py
 
-Reads Make Me a Hanzi's graphics.txt (data/sources/makemeahanzi/, LGPL): each character's
-strokes as SVG outlines and medians (the centre line of each stroke, in drawing order), on a
-1024-unit square with y pointing up. From its dictionary.txt it takes which part of the
-character each stroke belongs to: the top-level parts of the decomposition (亻 and 也 for 他),
-and for each stroke the number of its part, or null where Make Me a Hanzi doesn't say.
+Reads Make Me a Hanzi's graphics.txt (data/sources/makemeahanzi/): each character's strokes as
+SVG outlines and medians (the centre line of each stroke, in drawing order), on a 1024-unit
+square with y pointing up. From its dictionary.txt it takes which part of the character each
+stroke belongs to: the top-level parts of the decomposition (亻 and 也 for 他), and for each
+stroke the number of its part, or null where Make Me a Hanzi doesn't say.
 build_content.py calls this too, so a rebuild keeps them.
+
+graphics.txt is under the Arphic Public License, since Make Me a Hanzi made it from Arphic's fonts,
+and dictionary.txt under the GNU Lesser General Public License 3: both are in
+licences/makemeahanzi/. The Arphic Public License asks that a changed copy say how and when it
+was changed (its section 2a), so the meta table gets a notice (NOTICE) each time the strokes
+table is made. Until 2026-12-11 this said graphics.txt was under the LGPL.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -24,6 +31,13 @@ from chinese_daily.paths import CONTENT_DB, SOURCES  # noqa: E402
 GRAPHICS = SOURCES / "makemeahanzi" / "graphics.txt"
 DICTIONARY = SOURCES / "makemeahanzi" / "dictionary.txt"
 ARITY = {"⿲": 3, "⿳": 3, **{c: 2 for c in "⿰⿱⿴⿵⿶⿷⿸⿹⿺⿻"}}  # ideographic description characters
+NOTICE = ("The strokes table's outlines and medians are those of Make Me a Hanzi's graphics.txt "
+          "(https://github.com/skishore/makemeahanzi), which it made from Arphic's fonts AR PL KaitiM GB and "
+          "AR PL UKai, for the characters of Chinese Daily's course. tools/build_strokes.py converted them from "
+          "its JSON lines into this table on {when}, and changed nothing else. They are under the Arphic Public "
+          "License: licences/makemeahanzi/APL. The parts column comes from the decompositions and matches of "
+          "Make Me a Hanzi's dictionary.txt, which is under the GNU Lesser General Public License 3: "
+          "licences/makemeahanzi/LGPL.")
 
 
 def top_parts(decomposition: str) -> list[str]:
@@ -65,8 +79,15 @@ def stroke_parts(dictionary: Path = DICTIONARY) -> dict[str, dict]:
     return out
 
 
+def add_notice(db: sqlite3.Connection, when: str) -> None:
+    """Say in the meta table how the strokes table was made from Make Me a Hanzi's files, and when."""
+    db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
+    db.execute("INSERT OR REPLACE INTO meta VALUES ('strokes_notice', ?)", (NOTICE.format(when=when),))
+
+
 def add_strokes(db: sqlite3.Connection, graphics: Path = GRAPHICS, dictionary: Path = DICTIONARY) -> int:
-    """Replace the strokes table with the characters used by c.words; returns how many."""
+    """Replace the strokes table with the characters used by c.words, with its notice in the meta
+    table (add_notice); returns how many."""
     wanted = set("".join(r[0] for r in db.execute("SELECT hanzi FROM words")))
     parts = stroke_parts(dictionary)
     db.execute("DROP TABLE IF EXISTS strokes")
@@ -84,6 +105,7 @@ def add_strokes(db: sqlite3.Connection, graphics: Path = GRAPHICS, dictionary: P
                 rows.append((ch, json.dumps(entry["strokes"]), json.dumps(entry["medians"]),
                              json.dumps(p, ensure_ascii=False) if p else None))
     db.executemany("INSERT INTO strokes VALUES (?,?,?,?)", rows)
+    add_notice(db, time.strftime("%Y-%m-%d %H:%M"))
     db.commit()
     return len(rows)
 

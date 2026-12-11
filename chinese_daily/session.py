@@ -265,8 +265,9 @@ class Session:
         ]
         if more:
             steps += self._fillers(room - len(waiting) - len(similar), words | set(new), steps)
-        self.queue = self._alternate(steps)
-        self.queue += [Step("intro", w) for w in new]
+        late = set(s.late_characters())  # overdue: their compound is begun (喜 and 欢 of 喜欢)
+        self.queue = [Step("intro", w) for w in new if w in late] + self._alternate(steps)
+        self.queue += [Step("intro", w) for w in new if w not in late]
         self.queue += [self._similar_step(g) for g in similar]
         if more or not done:
             self.queue += self._family_steps()
@@ -411,8 +412,33 @@ class Session:
             if not self.store.is_done(self.day):
                 self.store.complete_day(self.day)
             return Step("done")
+        self._bring_characters()
         self._bring_other_readings()
         return self.queue[0]
+
+    def _bring_characters(self) -> None:
+        """Before the new-word page of a word of two or more characters, the pages of the words that
+        are its characters as it reads them, not yet begun (Store.characters_of: 喜 xǐ and 欢 huān
+        before 喜欢, 些 before 这些), on top of the day's new words (extra_new); one already waiting
+        as a new word comes forward. They are owed with the compound (Store.owe_companions), so that
+        after a restart they and then the compound are the next new words. Their request of
+        2026-12-11, when 喜欢 came without 欢: "huan5 should have come first"."""
+        if self.queue[0].kind != "intro" or len(self.store.hanzi(self.queue[0].ref)) < 2:
+            return
+        lead = self.queue[0].ref
+        words = self.store.characters_of(lead)
+        if not words:
+            return
+        waiting = [st for st in self.queue if st.kind == "intro" and st.ref in words]
+        self.queue = [st for st in self.queue if not any(st is w for w in waiting)]
+        fresh = [wid for wid in words if wid not in {st.ref for st in waiting}]
+        self.store.owe_companions(words, lead, self.day)
+        if fresh:
+            self.store.add_extra_new(self.day, len(fresh))
+            self.new_today += fresh
+            self.words_today |= set(fresh)
+        self.queue[:0] = [Step("intro", wid) for wid in words]
+        self._group = []
 
     def _bring_other_readings(self) -> None:
         """Before a page of reading tests, the new-word page of each word not begun that is
@@ -513,9 +539,9 @@ class Session:
 
     def _bring_companions(self, lead: str) -> None:
         """After the page of a compound with a character in no other word begun, the pages of the
-        words that come with it (Store.companions_of: 那些, 一些, 有些 and 些 with 这些), on top of
-        the day's new words (extra_new); one already waiting as a new word comes forward. Their
-        request of 2026-12-08."""
+        words that come with it (Store.companions_of: 那些, 一些 and 有些 with 这些), on top of the
+        day's new words (extra_new); one already waiting as a new word comes forward. Their request
+        of 2026-12-08. The character's own word comes before the compound (_bring_characters)."""
         words = self.store.companions_of(lead)
         if not words:
             return

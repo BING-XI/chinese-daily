@@ -45,6 +45,17 @@ shape to SHAPE_NEARLY, and against each printed stroke that ends in a hook (亅,
 hook. If it passes then, it is taken as nearly right, and the verdict says which check it was out on (No
 hook for a stroke written without one). It counts as written.
 
+In a character drawn whole (drawing.py), a wrong stroke may be messy rather than wrong (their request,
+2026-12-11: messy can excuse poor proportions, but not a stroke crossing another where it should not).
+Writing.messy takes each wrong stroke as printed strokes not yet written: one, or several written in one
+as above, each of its shape within SHAPE_NEARLY. With the whole character fitted, each must lie within
+MESSY_PLACE of its printed stroke, MESSY_LENGTH of its length and MESSY_ANGLE of its direction, and must
+meet every other stroke as print has it. A stroke that passes through another where print has it stop at
+that one or not meet it, or that stops at or misses one that it crosses in print, is wrong. A dot (a
+short slanting printed stroke: DOT, DOT_SLANT) may be drawn in any direction, and as short as DOT_SHORT
+of its length. Of the ways of taking the wrong strokes that pass, the one that excuses the most strokes
+is kept, then the one that covers the most printed strokes, then the one that lies nearest print.
+
 Before a test, some strokes of the character can be given (strokes_to_give): they are drawn for you, and
 count as written, so that the rest has to fit with them.
 
@@ -91,6 +102,18 @@ MOST_CORNERS = 3  # the corners, the sharpest, at which a stroke as drawn may be
 POINTS = 16  # points compared along each stroke
 BEAM = 24  # assignments kept while relabelling
 GIVE_SHARE = 1 / 3  # the share of a character's strokes drawn for you before a writing test
+# a messy stroke (Writing.messy): a wrong stroke of a character drawn whole, taken as a printed stroke
+MESSY_PLACE = 3 * PLACE  # how far it may lie from its printed stroke, after the fit
+MESSY_LENGTH = (1 / 3, 3.0)  # drawn ÷ printed length, after the fit (with 40 units' grace, as LENGTH)
+MESSY_ANGLE = 45  # degrees by which its start-to-end direction may differ
+DOT = 330  # a printed stroke whose ends lie less than this apart,
+DOT_SLANT = (20, 80)  # slanting this many degrees from the horizontal, is a dot: drawn in any direction,
+DOT_SHORT = 0.2  # and as short as this share of its length (instead of MESSY_LENGTH's)
+CROSSED = (0.2, 60)  # a line goes through a junction at least this share of its length, and this many units, from its nearer end,
+THROUGH = 100  # or this many units whatever its length;
+APART = (0.15, 40)  # it stops there if less than this share, or this many units, from its end (between, either way)
+MESSY_READINGS = 4  # the most ways of taking one wrong stroke as printed strokes that are tried
+MESSY_TRIES = 4000  # the most sets of ways of taking the wrong strokes that are tried together
 
 @dataclass
 class Character:
@@ -396,6 +419,98 @@ def fit_frame(drawn: np.ndarray, printed: np.ndarray, weights: np.ndarray | None
 def undo_frame(points: np.ndarray, frame: Frame) -> np.ndarray:
     sx, sy, dx, dy = frame
     return (points - (dx, dy)) / (sx, sy)
+
+
+# ---------------------------------------------------------------- crossings (Writing.messy)
+Spot = tuple[float, float]  # where a junction lies along a line: the share of its length, and the units, from its nearer end
+
+
+def _line(points, n: int = 32) -> np.ndarray:
+    return np.array(_resample([(float(x), float(y)) for x, y in points], n), dtype=float)
+
+
+def _walked(line: np.ndarray) -> np.ndarray:
+    """How far along the line each of its points lies."""
+    return np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+
+
+def crossing(p: np.ndarray, q: np.ndarray) -> tuple[Spot, Spot] | None:
+    """Where two lines cross, on each: at their deepest crossing (the one furthest from an end of
+    either), or None if they do not cross."""
+    lp, lq = _walked(p), _walked(q)
+    if lp[-1] <= 0 or lq[-1] <= 0:
+        return None
+    best, deepest = None, -1.0
+    r, s = p[1:] - p[:-1], q[1:] - q[:-1]
+    for i in range(len(r)):
+        den = r[i, 0] * s[:, 1] - r[i, 1] * s[:, 0]
+        qp = q[:-1] - p[i]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (qp[:, 0] * s[:, 1] - qp[:, 1] * s[:, 0]) / den
+            u = (qp[:, 0] * r[i, 1] - qp[:, 1] * r[i, 0]) / den
+        for j in np.nonzero((np.abs(den) > 1e-9) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1))[0]:
+            a = lp[i] + t[j] * np.linalg.norm(r[i])
+            b = lq[j] + u[j] * np.linalg.norm(s[j])
+            a, b = min(a, lp[-1] - a), min(b, lq[-1] - b)
+            if min(a / lp[-1], b / lq[-1]) > deepest:
+                best, deepest = ((a / lp[-1], a), (b / lq[-1], b)), min(a / lp[-1], b / lq[-1])
+    return best
+
+
+def junction(p: np.ndarray, q: np.ndarray) -> tuple[Spot, Spot] | None:
+    """Where two printed strokes meet, on each: where they cross, or else where an end of one comes
+    within JOIN of the other (the centre lines of strokes that touch often stop short of each other)."""
+    found = crossing(p, q)
+    if found:
+        return found
+    best, gap = None, JOIN
+    for x, y, flip in ((p, q, False), (q, p, True)):
+        for end in (x[0], x[-1]):
+            g, along, length = _nearest(end, y)
+            if g <= gap and length > 0:
+                spot = (min(along, length - along) / length, min(along, length - along))
+                best, gap = ((spot, (0.0, 0.0)) if flip else ((0.0, 0.0), spot)), g
+    return best
+
+
+def _through(spot: Spot) -> bool:
+    """Whether a line goes on well past a junction (CROSSED, THROUGH)."""
+    return (spot[0] >= CROSSED[0] and spot[1] >= CROSSED[1]) or spot[1] >= THROUGH
+
+
+def _stops(spot: Spot) -> bool:
+    """Whether a line stops at a junction, or barely goes past it (APART)."""
+    return not _through(spot) and (spot[0] < APART[0] or spot[1] < APART[1])
+
+
+def clash(printed: tuple[Spot, Spot] | None, drawn: tuple[Spot, Spot] | None) -> bool:
+    """Whether two strokes meet as drawn where print has them otherwise: one passes through the
+    other (which goes on past it too) where in print it stops at that one or the two do not meet, or
+    they cross in print and as drawn one stops at the other or they do not meet."""
+    if drawn:
+        for i in (0, 1):
+            if _through(drawn[i]) and not _stops(drawn[1 - i]) and (printed is None or _stops(printed[i])):
+                return True
+    return bool(printed) and all(_through(spot) for spot in printed) and (not drawn or any(_stops(spot) for spot in drawn))
+
+
+def _ends_meet(a: list[Point], b: list[Point]) -> bool:
+    """Whether two printed strokes meet near an end: an end of one within JOIN of the other, no
+    further from that one's end than REACH allows (as Writing._meet, at whichever end)."""
+    for x, y in ((a, b), (b, a)):
+        line = np.asarray(y, dtype=float)
+        for end in (np.asarray(x[0], dtype=float), np.asarray(x[-1], dtype=float)):
+            gap, along, length = _nearest(end, line)
+            if gap <= JOIN and min(along, length - along) <= min(REACH[1], REACH[0] * length):
+                return True
+    return False
+
+
+def _is_dot(median: list[Point]) -> bool:
+    """Whether a printed stroke counts as a dot for a messy stroke: short and slanting (DOT,
+    DOT_SLANT), as 丶 is, and short 丿 and 提 strokes too."""
+    dx, dy = abs(median[-1][0] - median[0][0]), abs(median[-1][1] - median[0][1])
+    return math.hypot(dx, dy) < DOT and DOT_SLANT[0] <= math.degrees(math.atan2(dy, dx)) <= DOT_SLANT[1]
 
 
 # ---------------------------------------------------------------- writing
@@ -881,3 +996,102 @@ class Writing:
         k = min(candidates, key=lambda k: stroke.fits[k][2])
         fault = self._fault(self.strokes + [stroke], self.labels + [k])[0]
         return {"short": "Too short", "long": "Too long", "angle": "Wrong angle"}.get(fault, "Wrong place")
+
+    def messy(self, wrong: list[list[Point]]) -> dict[int, list[int]]:
+        """Which of the wrong strokes (as drawn, in the order drawn) are messy: each one's index in
+        `wrong`, and the printed strokes it is taken as (several for strokes written in one). See
+        the top of this file."""
+        owners = self.owners()
+        free = [k for k in range(len(self.char.medians)) if k not in owners]  # not written, whole or in part
+        if not free or not wrong:
+            return {}
+        dots = {k for k in free if _is_dot(self.char.medians[k])}
+
+        def taken_as(pts: list[Point]) -> list[tuple[float, np.ndarray, float, int]]:
+            """The free printed strokes a stroke as drawn may be: its shape distance from each, its
+            points running the way that stroke runs, its length, and the stroke."""
+            pts = smooth(pts)
+            stroke = self._stroke(pts, SHAPE_NEARLY)
+            out = [(stroke.fits[k][2], stroke.fits[k][0], stroke.fits[k][1], k) for k in free if k in stroke.fits]
+            line = np.array(_resample(pts, POINTS), dtype=float)
+            here = undo_frame(line, self.frame)
+            for k in dots - stroke.fits.keys():  # a dot of another shape
+                printed = self._printed[k]
+                way = line if np.dot(here[-1] - here[0], printed[-1] - printed[0]) >= 0 else line[::-1]
+                out.append((SHAPE_NEARLY, way, _length(pts), k))
+            return out
+
+        # each wrong stroke's readings: as a printed stroke, or cut at its corners into printed strokes
+        # written in one that meet in print; those that take it as the most strokes, then of the
+        # closest shape, first
+        readings: list[list[list[tuple[np.ndarray, float, int]]]] = []
+        for pts in wrong:
+            pts = _strip_duplicates([(float(x), float(y)) for x, y in pts])
+            if len(pts) < 2 or _length(pts) < TAP:
+                readings.append([])
+                continue
+            found = [(d, [(line, length, k)]) for d, line, length, k in taken_as(pts)]
+            corners = drawn_corners(pts)
+            for n in range(1, len(corners) + 1):
+                for cuts in itertools.combinations(corners, n):
+                    pieces = _pieces(pts, cuts)
+                    if any(len(p) < 2 or _length(p) < TAP for p in pieces):
+                        continue
+                    for pick in itertools.product(*(taken_as(p) for p in pieces)):
+                        ks = [k for *_rest, k in pick]
+                        if len(set(ks)) == len(ks) and all(
+                                _ends_meet(self.char.medians[a], self.char.medians[b]) for a, b in zip(ks, ks[1:])):
+                            found.append((max(d for d, *_rest in pick), [(line, length, k) for _d, line, length, k in pick]))
+            found.sort(key=lambda f: (-len(f[1]), f[0]))
+            readings.append([pieces for _d, pieces in found[:MESSY_READINGS]])
+
+        written = [(s.fits[k][0], s.fits[k][1], k, self._target(s, k)) for s, k in zip(self.strokes, self.labels)]
+
+        def failing(chosen: dict[int, list[tuple[np.ndarray, float, int]]]) -> tuple[set[int], float]:
+            """Those of the chosen wrong strokes that fail, taken with every stroke written, and how far
+            the chosen ones lie from print in all."""
+            rows = [(line, length, k, target, None) for line, length, k, target in written]
+            for i, pieces in chosen.items():
+                rows += [(line, length, k, (self._printed[k], self._lengths[k]), i) for line, length, k in pieces]
+            frame, misplaced = self._fit([r[0] for r in rows], [r[3][0] for r in rows])
+            scale = math.sqrt(frame[0] * frame[1])
+            drawn = [_line(undo_frame(r[0], frame)) for r in rows]
+            printed = [_line(self._medians[r[2]]) for r in rows]
+            failed: set[int] = set()
+            for pos, (line, length, k, (m, printed_length), i) in enumerate(rows):
+                if i is None or i in failed:
+                    continue
+                ratio = (length / scale + 40) / (printed_length + 40)
+                u = undo_frame(line, frame)
+                if (misplaced[pos] > MESSY_PLACE
+                        or not (DOT_SHORT if k in dots else MESSY_LENGTH[0]) <= ratio <= MESSY_LENGTH[1]
+                        or (k not in dots and _angle(u[-1] - u[0], m[-1] - m[0]) > MESSY_ANGLE)):
+                    failed.add(i)
+                    continue
+                for other, row in enumerate(rows):
+                    if other != pos and clash(junction(printed[pos], printed[other]), crossing(drawn[pos], drawn[other])):
+                        failed |= {i} if row[4] is None else {i, row[4]}
+                        break
+            return failed, float(sum(misplaced[pos] for pos, r in enumerate(rows) if r[4] is not None))
+
+        alone = {i: [pieces for pieces in found if not failing({i: pieces})[0]] for i, found in enumerate(readings)}
+        ids = [i for i in sorted(alone) if alone[i]]
+
+        def sets():  # the most wrong strokes first
+            for size in range(len(ids), 0, -1):
+                for group in itertools.combinations(ids, size):
+                    for pick in itertools.product(*(alone[i] for i in group)):
+                        yield size, dict(zip(group, pick))
+
+        best: dict[int, list[tuple[np.ndarray, float, int]]] = {}
+        best_size, best_cover, best_off = 0, 0, math.inf
+        for size, chosen in itertools.islice(sets(), MESSY_TRIES):
+            if size < best_size:
+                break
+            ks = [k for pieces in chosen.values() for *_rest, k in pieces]
+            if len(set(ks)) < len(ks) or len(ks) < best_cover:
+                continue
+            failed, off = failing(chosen)
+            if not failed and (len(ks) > best_cover or off < best_off):
+                best, best_size, best_cover, best_off = chosen, size, len(ks), off
+        return {i: [k for *_rest, k in pieces] for i, pieces in sorted(best.items())}

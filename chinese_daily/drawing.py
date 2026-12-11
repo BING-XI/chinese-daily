@@ -32,6 +32,12 @@ LessonWindow and strokes.strokes_to_give): they look like your own, the rest has
 they do not count towards the score. After two misses in a row in a box, the pad shows its next stroke
 in pale red.
 
+On a re-test (a writing test of a word whose last writing try that day was not right), each character
+written right in that try is filled in (start with `filled`; LessonWindow._fill_in_right; their
+request of 2026-12-11): its strokes are all given, in grey, so that it takes no strokes and counts
+nothing in the score, and it is left out of the characters written (DrawingResult.chars, unaided), so
+that it is not counted as written a second time that day.
+
 A character written reliably (LessonWindow._drawn_whole: in full, with no stroke shown, on two days)
 is drawn whole, whatever the other characters of its word: its strokes
 are not checked as the pen lifts but stay as drawn, in ink, with no hint, no given strokes and nothing
@@ -46,10 +52,16 @@ character is complete is wrong too. Each character is then read as a reader woul
 that reads as another (末 drawn for 未, 不 with its vertical through the top line, read as 木) shows that
 character in red in its box's corner, with your strokes as drawn over the printed ones in pale red,
 and its word scores at most MISREAD_SCORE, just under the mark
-for right, unless you accept your writing (A in the lesson window). One that scores under the mark
-for right by its strokes but that the reader reads right (recognise.SURE) is untidy: it scores the
-mark for right (WRITE_RIGHT), and its wrong strokes show in UNTIDY rather than red (their request of
-2026-12-10, after 59 of 268 characters drawn whole had a wrong stroke and read right).
+for right, unless you accept your writing (A in the lesson window). In one that does not, a wrong
+stroke may be only messy (strokes.Writing.messy): the right stroke with poor proportions, but not
+crossing another where it should not (their request of 2026-12-11, after 现 in 出现 failed on 见's 丨
+and 𠃍, drawn too tall). A messy stroke shows in UNTIDY rather than red, is no mistake, and counts
+MESSY_WORTH for each printed stroke it is taken as. A character right with messy strokes is untidy,
+and so is one under the mark for right with no stroke wrong but messy ones that the reader reads
+right (recognise.SURE), which scores the mark (WRITE_RIGHT; their request of 2026-12-10, after 59 of
+268 characters drawn whole had a wrong stroke and read right; until 2026-12-11 whatever its wrong
+strokes, which all showed in UNTIDY). So a character drawn whole is read as another, drawn wrong
+(under the mark), right, or untidy, and the stroke log says which (`_Box.outcome`).
 
 Each box has a switch above it, **Autocorrect | Freehand**, while its character is not yet
 finished, which puts that character into one way or the other for this test, whichever the lesson
@@ -71,6 +83,12 @@ strokes given, with an empty box beside it to draw it in whole, judged with Done
 the evening of 2026-12-05; that morning only a character drawn whole in the test was). Each pair is
 a word of its own on the pad, whose label names the character copied (since 2026-12-06). A copy has
 no switch and no score, and its strokes are logged as copied.
+
+The test of characters mixed up in a writing test is written on the pad too
+(LessonWindow.render_similar_test; start without `switches`; their request of 2026-12-11): each
+gap of its words is a box of its own, labelled with its word and that word's meaning, and drawn
+whole, with no switch, since strokes checked as the pen lifts would tell which character goes in
+the gap.
 
 A word scores the share of its strokes written from memory, each stroke counting by how close it came
 to the printed one: 1 for a perfect stroke, 0.97 for a usual good one (at 0.7 of the checker's limits),
@@ -106,6 +124,7 @@ from .strokes import TAP, Character, Point, Writing, _cut, _length
 HINT_AFTER = 2  # misses in a row before the pad shows a stroke
 MISTAKE_COST = 0.25  # strokes' worth of the score each wrong stroke takes off
 MISREAD_SCORE = WRITE_RIGHT - 0.01  # a character drawn whole that reads as another scores at most this
+MESSY_WORTH = 0.75  # what a messy stroke counts for, for each printed stroke it is taken as (a right one up to 1)
 STROKE_HALF = 3.5  # a stroke this many times its checker's limits off counts half (stroke_worth)
 FADE_MS = 600
 PART_CORNER = 60  # how far round a corner, in box units, a part's share of the printed stroke goes
@@ -169,18 +188,20 @@ def stroke_worth(closeness: float) -> float:
 class DrawingResult:
     strokes: int  # strokes in the word, besides those given
     drawn: int  # strokes drawn right, besides those given
-    mistakes: int  # wrong strokes
+    mistakes: int  # wrong strokes, besides messy ones
     hinted: int  # strokes the pad had to show
     given: int = 0  # strokes drawn for you before the test
     nearly: int = 0  # strokes taken as only nearly right
     skipped: bool = False  # the word was skipped on the pad
-    recalled: float | None = None  # what the strokes drawn without being shown count for (stroke_worth);
-    # all those drawn, at 1 each, if None
+    recalled: float | None = None  # what the strokes drawn without being shown count for (stroke_worth,
+    # and MESSY_WORTH for a messy one); all those drawn, at 1 each, if None
     chars: tuple[tuple[str, float], ...] = ()  # each character and its own score, in order, as its strokes go
     misread: tuple[tuple[str, str], ...] = ()  # each character drawn whole that reads as another, and that one
-    untidy: tuple[str, ...] = ()  # each character drawn whole that its strokes fail but the reader reads right
+    untidy: tuple[str, ...] = ()  # each character drawn whole that counts as right but is messy (_Box.untidy)
+    messy: int = 0  # wrong strokes of characters drawn whole that are only messy (strokes.Writing.messy)
     accepted: bool = False  # the writing was accepted as right although a character reads as another
     whole: tuple[str, ...] = ()  # the characters drawn whole, in order
+    filled: tuple[str, ...] = ()  # the characters filled in on a re-test (_Box.filled), in order: none in `chars`
 
     @property
     def complete(self) -> bool:
@@ -215,9 +236,13 @@ class _Box:
     hinted: set[int] = field(default_factory=set)
     font: str | None = None  # the hanzi font to draw strokes in; Make Me a Hanzi's own if None
     whole: bool = False  # drawn whole: judged all at once (judge), not stroke by stroke
+    filled: bool = False  # filled in on a re-test, as written right in the try before: every stroke given (start)
     judged: bool = False  # drawn whole and judged
     inked: list[list[Point]] = field(default_factory=list)  # drawn whole: the strokes as drawn, in box units
     wrong_ink: list[list[Point]] = field(default_factory=list)  # drawn whole: those judged wrong
+    # drawn whole: the wrong strokes that are only messy, by their place in wrong_ink, and the printed
+    # strokes each is taken as (strokes.Writing.messy)
+    messy: dict[int, list[int]] = field(default_factory=dict)
     reading: recognise.Reading | None = None  # drawn whole: how the drawing reads (recognise.py)
     checked: bool = False  # switched to freehand after strokes were checked: not read as a reader would
     writing: Writing | None = None
@@ -228,6 +253,8 @@ class _Box:
         self.offered = set(self.given)
         if self.char:
             self.char, self.outlines = in_font(self.char, self.font)
+            if self.filled:  # its strokes as the font has them
+                self.given = set(range(len(self.char.medians)))
             self.writing = Writing(self.char, given=frozenset(self.given))
 
     @property
@@ -244,34 +271,53 @@ class _Box:
         return len(self.drawn) == self.total
 
     @property
+    def outright(self) -> int:
+        """The wrong strokes that are not only messy."""
+        return self.wrong - len(self.messy)
+
+    @property
     def recalled(self) -> float:
-        """What the strokes drawn without being shown count for."""
+        """What the strokes drawn without being shown count for: each right one by how close it came
+        (stroke_worth), and each messy one MESSY_WORTH for each printed stroke it is taken as."""
         if not self.writing:
             return 0.0
         w = self.writing  # a part of a turning stroke counts for its share of the stroke
         return float(sum(stroke_worth(x) * share for k, x, share in zip(w.owners(), w.closeness(), w.shares())
-                         if k not in self.hinted and k not in self.given))
+                         if k not in self.hinted and k not in self.given)
+                     + MESSY_WORTH * sum(len(ks) for ks in self.messy.values()))
 
     @property
     def own_score(self) -> float:
         """The character's score by its strokes alone (as DrawingResult.score)."""
         strokes = self.total - len(self.given)
-        return max(0.0, self.recalled - MISTAKE_COST * self.wrong) / strokes if strokes else 1.0
+        return max(0.0, self.recalled - MISTAKE_COST * self.outright) / strokes if strokes else 1.0
 
     @property
     def untidy(self) -> bool:
-        """Drawn whole and judged, under the mark for right by its strokes, but read right by the
-        reader (recognise.Reading.read_right)."""
-        return (self.judged and self.reading is not None and self.reading.read_right
-                and self.own_score < WRITE_RIGHT)
+        """Drawn whole, judged and not read as another, and right by its strokes with messy ones; or
+        under the mark for right with no stroke wrong but messy ones, and read right by the reader
+        (recognise.Reading.read_right)."""
+        if not self.judged or (self.reading is not None and self.reading.misread):
+            return False
+        if self.own_score >= WRITE_RIGHT:
+            return bool(self.messy)
+        return not self.outright and self.reading is not None and self.reading.read_right
 
     @property
     def credited(self) -> float:
-        """What the strokes count for in the score (recalled): for an untidy character, as much as
-        makes its own score the mark for right."""
-        if self.untidy:
-            return WRITE_RIGHT * (self.total - len(self.given)) + MISTAKE_COST * self.wrong
+        """What the strokes count for in the score (recalled): for an untidy character under the mark,
+        as much as makes its own score the mark."""
+        if self.untidy and self.own_score < WRITE_RIGHT:
+            return WRITE_RIGHT * (self.total - len(self.given)) + MISTAKE_COST * self.outright
         return self.recalled
+
+    @property
+    def outcome(self) -> str:
+        """For a character drawn whole and judged: "misread" (read as another), "untidy", "right" or
+        "wrong" (drawn wrong: under the mark for right)."""
+        if self.reading is not None and self.reading.misread:
+            return "misread"
+        return "untidy" if self.untidy else "right" if self.own_score >= WRITE_RIGHT else "wrong"
 
     @property
     def next_stroke(self) -> int:
@@ -329,6 +375,7 @@ class DrawingPad(QWidget):
         self.skipped: set[int] = set()  # words skipped
         self.whole: set[int] = set()  # the boxes drawn whole (judged all at once)
         self.copy = False  # characters copied from the printed ones beside them, after a test (start)
+        self.switches = True  # each box has an Autocorrect | Freehand switch (start)
         self.inked_order: list[int] = []  # the boxes of the strokes drawn whole, in the order drawn
         self.undone: list[tuple[int, list[Point]]] = []  # strokes drawn whole taken back (undo), with their boxes
         self.unfinished: set[int] = set()  # boxes outlined as not yet written (mark_unfinished)
@@ -343,24 +390,30 @@ class DrawingPad(QWidget):
     def start(self, chars: list[Character | None], words: list[int] | None = None,
               given: list[set[int]] | None = None, font: str | None = None,
               labels: list[str] | None = None, explain: bool = False, whole: list[bool] | None = None,
-              copy: bool = False, short_labels: list[str] | None = None) -> None:
+              copy: bool = False, short_labels: list[str] | None = None, switches: bool = True,
+              filled: list[bool] | None = None) -> None:
         """Boxes for the characters of one or more words; `words` gives each word's length,
         `given` the strokes of each character drawn for you, `font` the hanzi font to draw
         strokes in, `labels` each word's label (HTML), `short_labels` each one with its first meaning
         alone, for a label too long for its room, `explain` whether to leave room under
-        each word for the parts written (set_notes), and `whole` whether each character is drawn
-        whole (judged at the end, with no strokes given). With `copy` the boxes are for copying
-        characters after a test: a box given every stroke is the printed character to copy, and
-        the pad has no Autocorrect | Freehand switch."""
+        each word for the parts written (set_notes), `whole` whether each character is drawn
+        whole (judged at the end, with no strokes given), and `filled` whether each is filled in on a
+        re-test (every stroke given, in grey, and nothing to write: see the top of this file). With
+        `copy` the boxes are for copying characters after a test: a box given every stroke is the
+        printed character to copy, and the pad has no Autocorrect | Freehand switch; without
+        `switches` it has none either."""
         self.mode = "write"
         self.copy = copy
+        self.switches = switches and not copy
         self.words = words or [len(chars)]
         assert sum(self.words) == len(chars)
-        self.whole = {i for i, on in enumerate(whole or []) if on and i < len(chars) and chars[i]}
+        filled = [bool(c) and bool(filled and i < len(filled) and filled[i]) for i, c in enumerate(chars)]
+        self.whole = {i for i, on in enumerate(whole or []) if on and i < len(chars) and chars[i] and not filled[i]}
         if self.whole:
             self.reader.warm()
         given = given or [set()] * len(chars)
-        self.boxes = [_Box(c, set(g) if c and i not in self.whole else set(), font=font, whole=i in self.whole)
+        self.boxes = [_Box(c, set(g) if c and i not in self.whole else set(), font=font, whole=i in self.whole,
+                           filled=filled[i])
                       for i, (c, g) in enumerate(zip(chars, given))]
         self.inked_order = []
         self.undone = []
@@ -413,23 +466,26 @@ class DrawingPad(QWidget):
             out.append(dataclasses.replace(
                 self._result(boxes), skipped=w in self.skipped,
                 whole=tuple(b.char.ch for b in boxes if b.char and b.whole),
-                chars=tuple((b.char.ch, self._result([b]).score) for b in boxes if b.char),
+                chars=tuple((b.char.ch, self._result([b]).score) for b in boxes if b.char and not b.filled),
                 misread=tuple((b.char.ch, b.reading.read_as) for b in boxes if b.char and b.reading
                               and b.reading.misread),
-                untidy=tuple(b.char.ch for b in boxes if b.char and b.untidy)))
+                untidy=tuple(b.char.ch for b in boxes if b.char and b.untidy),
+                filled=tuple(b.char.ch for b in boxes if b.char and b.filled)))
         return out
 
     @staticmethod
     def _result(boxes: list[_Box]) -> DrawingResult:
-        given = sum(len(b.given) for b in boxes)
+        given = sum(len(b.given) for b in boxes)  # every stroke of a character filled in too, which counts nothing
+        filled = sum(b.total for b in boxes if b.filled)
         return DrawingResult(sum(b.total for b in boxes) - given, sum(len(b.drawn) for b in boxes) - given,
-                             sum(b.wrong for b in boxes), sum(len(b.hinted) for b in boxes), given,
+                             sum(b.outright for b in boxes), sum(len(b.hinted) for b in boxes), given - filled,
                              sum(b.writing.nearly_right for b in boxes if b.writing),
-                             recalled=sum(b.credited for b in boxes))
+                             recalled=sum(b.credited for b in boxes), messy=sum(len(b.messy) for b in boxes))
 
     def unaided(self) -> list[str]:
-        """The characters written in full without a stroke shown (given strokes allowed)."""
-        return [b.char.ch for b in self.boxes if b.char and b.complete and not b.hinted]
+        """The characters written in full without a stroke shown (given strokes allowed): not one
+        filled in, which was not written."""
+        return [b.char.ch for b in self.boxes if b.char and b.complete and not b.hinted and not b.filled]
 
     def _word_boxes(self, word: int) -> range:
         start = sum(self.words[:word])
@@ -460,7 +516,8 @@ class DrawingPad(QWidget):
         only those with a stroke drawn), in the order drawn: each as the pen would have had it
         lift, except that a wrong one stays (wrong_ink) and one drawn once the character is
         complete is wrong; then read each character as a reader would (recognise.py), to catch one
-        that reads as another. Whether there was one to judge."""
+        that reads as another, and in one that does not, find the wrong strokes that are only messy
+        (strokes.Writing.messy). Whether there was one to judge."""
         judged = False
         for i in sorted(self.whole):
             if word is None or i in self._word_boxes(word):
@@ -470,9 +527,11 @@ class DrawingPad(QWidget):
                 judged = True
                 self._check_inked(box, keep_wrong=True)
                 box.reading = self.reader.read(box.inked, box.char.ch) if box.inked and not box.checked else None
+                if box.wrong_ink and not (box.reading is not None and box.reading.misread):
+                    box.messy = box.writing.messy(box.wrong_ink)
+                box.judged = True
                 if box.reading is not None:
                     self._log_reading(box)
-                box.judged = True
         self.inked_order = [i for i in self.inked_order if not self.boxes[i].judged]
         self.update()
         return judged
@@ -524,8 +583,8 @@ class DrawingPad(QWidget):
 
     def _mode_rects(self) -> list[tuple[int, str, QRectF]]:
         """The halves of each box's switch, as (box, way, place), for each box whose character is
-        not yet finished; none in a copy."""
-        if self.mode != "write" or self.copy:
+        not yet finished; none in a copy, or without switches (start)."""
+        if self.mode != "write" or not self.switches:
             return []
         out = []
         for i, rect in enumerate(self._layout().switches):
@@ -641,8 +700,9 @@ class DrawingPad(QWidget):
                 + WORD_GAP * (len(row) - 1))
 
     def _switch_band(self) -> float:
-        """The height above each row of boxes for their switches: none in a copy."""
-        return 0.0 if self.copy else MODE_HEIGHT + LINE_GAP
+        """The height above each row of boxes for their switches: none in a copy, or without
+        switches (start)."""
+        return MODE_HEIGHT + LINE_GAP if self.switches else 0.0
 
     @staticmethod
     def _switch_over(box: QRectF) -> QRectF:
@@ -916,13 +976,16 @@ class DrawingPad(QWidget):
             pass
 
     def _log_reading(self, box: _Box) -> None:
-        """How a character drawn whole reads, logged after its strokes."""
+        """How a character drawn whole reads, logged after its strokes, with its messy strokes (by their
+        place among the wrong ones, and the printed strokes each is taken as) and its outcome."""
         r = box.reading
         try:
             with open(STROKE_LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "char": box.char.ch,
                                     "whole": True, "own": round(r.own, 4),
                                     "read": [[c, round(p, 4)] for c, p in r.likeliest],
+                                    **({"messy": [[i, ks] for i, ks in box.messy.items()]} if box.messy else {}),
+                                    "outcome": box.outcome,
                                     **({"copy": True} if self.copy else {})}, ensure_ascii=False) + "\n")
         except OSError:
             pass
@@ -958,7 +1021,7 @@ class DrawingPad(QWidget):
                 self.mode == "answer" or (self._open(i) and n == box.next_stroke and n in box.hinted))]
             # a character drawn whole that reads as another: your strokes as drawn, over the printed ones in pale red
             misread = box.judged and box.reading is not None and box.reading.misread
-            written = QColor(t.MUTED) if skipped else hint if misread else ink
+            written = QColor(t.MUTED) if skipped or box.filled else hint if misread else ink
             for brush, strokes in ((hint, shown), (written, sorted(box.drawn))):  # drawn strokes (given too) on top
                 p.setBrush(brush)
                 for n in strokes:
@@ -966,8 +1029,10 @@ class DrawingPad(QWidget):
             for n, line, rest in box.writing.part_lines():  # the parts written of a turning stroke not yet whole
                 p.drawPath(part_outline(box.outlines[n], line, rest))
             p.setBrush(Qt.NoBrush)
-            wrong = QColor(t.UNTIDY) if box.untidy else red
-            for colour, strokes in ((ink, box.inked if misread or not box.judged else []), (wrong, box.wrong_ink)):
+            wrong = [s for n, s in enumerate(box.wrong_ink) if n not in box.messy]
+            messy = [s for n, s in enumerate(box.wrong_ink) if n in box.messy]
+            for colour, strokes in ((ink, box.inked if misread or not box.judged else []), (red, wrong),
+                                    (QColor(t.UNTIDY), messy)):
                 p.setPen(QPen(colour, 30, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))  # in box units
                 for drawn in strokes:
                     path = QPainterPath(QPointF(*drawn[0]))

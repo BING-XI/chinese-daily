@@ -29,7 +29,7 @@ files have a page of their own: [Icons](icons.md).
 | `data/glyphs.sqlite` | characters split into the hanzi font's strokes; deleting it only means splitting them again |
 | `data/hare-icons/` | everything icon-related, in a private git repository of its own since 6 December 2026: `implemented-hare-icons/` (the 36 icons in use), `chinese-daily.png` and `launcher-hare.txt` (written by the app at each start), `hare-candidates/` (the raw pictures, only ever read) and `hare-workspace/` (the cut-outs, plate, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/` and `retired/`). How they are made, and how to get them, is in [Icons](icons.md) |
 | `data/sources/` | downloaded word lists, dictionary and sentences; `lingua-libre/` holds the 420 recordings of native speakers the tone classifier was trained on, with their authors and licences in `index.json` |
-| `licences/` | the licences of the two HSK word lists (MIT), which `data/content.sqlite` holds, and of PaddleOCR (Apache 2.0), whose model is in `data/paddleocr/` ([Sources and licences](licences.md)) |
+| `licences/` | the licences of the two HSK word lists (MIT) and of Make Me a Hanzi (`makemeahanzi/`: LGPL 3 and the Arphic Public License), which `data/content.sqlite` holds, and of PaddleOCR (Apache 2.0), whose model is in `data/paddleocr/` ([Sources and licences](licences.md)) |
 | `venv/` | Python 3.12 environment (`uv sync`) |
 
 The project's git repository, public since 6 December 2026, keeps two things from `data/`, both

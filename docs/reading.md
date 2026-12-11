@@ -55,6 +55,18 @@ later word's boxes for it show what is typed there, greyed, and take no typing (
 their request, after 最后 and 最 on one page each asked for zuì). Each word is still checked on its
 whole pinyin, so a wrong syllable counts against both.
 
+A re-test (a reading test of a word whose last reading try that day was not right) fills in what
+that try got right, greyed, in boxes that take no typing, so that only what it got wrong is typed
+again (`LessonWindow._fill_in_right`; since 11 December 2026, at their request, after they typed 小
+as xiao4 five times in a row, each time typing its meanings first and taking the test as passed).
+Each syllable typed with its letters right shows them, with its tone number too if that was right,
+so that a wrong tone leaves the tone box alone to type, and the cursor starts there. Each meaning
+box whose meaning was right shows it as typed. What is filled in counts as typed, so the try is
+scored on what is typed again. Nothing is filled in where that would leave nothing to type, and a
+word tested beside another word that has one of its characters (小 beside 小时) is asked in full,
+since what is filled in could give away part of the other word's answer. Writing re-tests fill in
+the same way ([writing](writing.md)).
+
 If a syllable of the pinyin has no tone number, the first press of Enter or Check does not check it.
 It outlines that syllable's tone box in ink, puts the cursor in it and turns the button into Check anyway.
 The next press checks the answer as typed, with that syllable in the neutral tone. A writing test
@@ -243,6 +255,17 @@ one of [characters that sound alike](#characters-that-sound-alike), has both, wh
 result at once, once a day for each pair, and its test follows the page; after that the pair's own
 memory brings its test back, as any group's does. Such a group is never one of the day's new groups,
 so it takes no room from those of the file.
+
+The test of a group that has two characters mixed up in a writing test, whichever group teaches
+them, is written on the pad (since 11 December 2026, at their request: 家 drawn for 爱 brought a
+test of which of the two each word has, by its meaning, though the two were mixed up only in how
+they look). The page shows the words with their gaps as before, with no buttons, and the pad has a
+box for each gap, under its word with the gap and the word's meaning. Each character is drawn
+whole and judged as in a writing test ([Drawing a character whole](writing.md#drawing-a-character-whole)), and a box has no
+Autocorrect | Freehand switch, since strokes checked as the pen lifts would tell which character
+goes in the gap. The last **Done** on the pad checks the test, as Enter does. A gap written wrong
+says what the writing reads as, where it reads as another character, or else the writing's score.
+Without a pen display, the test is clicked as any other.
 
 On these pages each character has the reading it has in most of the words you have learned that
 have it, with that reading's meanings (since 6 December 2026). Until then it had Make Me a Hanzi's

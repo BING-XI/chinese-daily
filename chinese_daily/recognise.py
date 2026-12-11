@@ -10,8 +10,9 @@ each step along the image, how likely each of its characters is. Summed over the
 characters only (it also reads Latin letters and digits, and took one 了 for a 7), that is how likely
 the drawing is each character (`Reading`). A character the model finds less than LEAST likely is
 taken as read as another, and one it finds SURE likely or more as read right, so that a character
-drawn whole that fails the stroke checks but is read right counts as right, only untidy (drawing.py;
-their request of 2026-12-10).
+drawn whole that scores under the mark by its strokes, with no stroke wrong but messy ones
+(strokes.Writing.messy), and that is read right counts as right, only untidy (drawing.py; their
+request of 2026-12-10, and since 2026-12-11 only with no stroke outright wrong).
 
 Measured on 2026-12-02 with this rendering:
 - of the printed strokes of the 2,971 course characters, it read 99.8% as themselves;

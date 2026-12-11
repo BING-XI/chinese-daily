@@ -389,6 +389,18 @@ def test_a_pair_of_characters_mixed_up_becomes_a_look_alike_group_of_its_own(sto
     assert store.db.execute("SELECT chars, times FROM mixups").fetchall() == [("地点", 2)]
 
 
+def test_a_group_that_teaches_two_characters_mixed_up_in_writing_is_tested_in_writing(store):
+    """Their request of 2026-12-11 (LessonWindow.render_similar_test): a pair's own group, and a group
+    of content/lookalikes.toml that has the pair."""
+    learn(store, "L1-0070", days_ago=3)  # 地点
+    day = store.study_day()
+    assert not store.mixed_up(store.similar_group("shape-未末"))
+    for asked, written in (("地", "点"), ("末", "未")):
+        assert store.mixed_up(store.similar_group(store.mixup_group(asked, written, day)))
+    assert not store.mixed_up(store.similar_group("shape-大太犬"))
+    assert not store.mixed_up(store.similar_group("really"))  # a group of similar words
+
+
 def test_a_pair_mixed_up_that_a_look_alike_group_has_is_taught_by_that_group(store):
     from chinese_daily.store import MIXUP_PREFIX
 

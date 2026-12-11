@@ -129,7 +129,7 @@ lesson's page **H** asks its questions and **Backspace** has you say its words; 
 tone); **K** starts another round (from the done
 page); **S** opens the settings page (from the home, done and word-list pages, where Enter saves);
 **G** opens the guide; **F1** opens the pinyin guide; **Esc** hides the window; and **1** to **9** fill the first empty gap
-of a comparison with that word. Keys typed while the writing pad has the focus go to the lesson
+of a comparison with that word, unless the comparison is written on the pad. Keys typed while the writing pad has the focus go to the lesson
 window.
 
 ## The pinyin guide
@@ -141,6 +141,7 @@ tones with drawn pitch shapes and audio, and how to type tones as numbers.
 
 Settings are a page of the lesson window, opened from the home, done and word-list pages or the tray
 menu. Characters are shown in a book-style (serif) font, and Settings can switch to the screen-style
-(sans) one. Settings also choose the voice, the sound output and the microphone, each by its
+(sans) one. **Writing pad** draws the characters on the pen display in that font, or in a brush
+style (see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). Settings also choose the voice, the sound output and the microphone, each by its
 PipeWire name, so that Speakers or Headphones stay chosen; the volume; and which pages play their
 sound of their own accord: new words, writing tests, answers, and sentences and poems.

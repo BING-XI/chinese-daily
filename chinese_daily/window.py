@@ -406,11 +406,14 @@ class KeptPage:
 
 @dataclass
 class Gap:
-    """One sentence of a test of similar words: the words that fill its gap and the one picked."""
+    """One sentence of a test of similar words: the words that fill its gap and the one picked; in a
+    test written on the pad, the one written right, if it was."""
 
     example: Example
     fits: list[str]  # word ids
     picked: str | None = None
+    drawing: DrawingResult | None = None  # written on the pad: how its character was written
+    read_as: str = ""  # written on the pad: the character the writing reads as, where that is another
 
     @property
     def right(self) -> bool:
@@ -593,6 +596,7 @@ class LessonWindow(QMainWindow):
         self.choices: list[Word] = []  # the words that may fill them
         self.gap_views: list[tuple[QLabel, QLabel, list[QPushButton]]] = []  # each sentence's text, pinyin and buttons
         self.gaps_checked = False
+        self.gaps_written = False  # the test of similar words is written on the pad (render_similar_test)
         self.gap_ms = 0  # how long the test of similar words took
         self.tone: ToneAsk | None = None  # a tone question on the page
         self._to_split: list[str] = []  # characters still to split into the hanzi font's strokes
@@ -705,19 +709,21 @@ class LessonWindow(QMainWindow):
         """Whether writing tests can be given: drawing is switched on and a pen display is connected."""
         return self.settings.drawing and pen_display() is not None
 
-    def _show_pad(self, words: list[Word], given: list[set[int]] | None = None) -> bool:
+    def _show_pad(self, words: list[Word], given: list[set[int]] | None = None,
+                  filled: list[bool] | None = None) -> bool:
         """Boxes on the pad for writing words, each with its given strokes drawn and labelled with
-        what this window shows of the word (_pad_label); False if there is no pad or no stroke
-        data. Where this window explains the parts, the pad shows them too (_show_drawn_parts)."""
+        what this window shows of the word (_pad_label), and the characters `filled` in on a
+        re-test given whole (_fill_in_right); False if there is no pad or no stroke data. Where
+        this window explains the parts, the pad shows them too (_show_drawn_parts)."""
         pad = self._pad()
         chars = [self.store.strokes(c) for w in words for c in w.hanzi]
         if pad is None or not any(chars):
             self._hide_pad()
             return False
-        pad.start(chars, [len(w.hanzi) for w in words], given or [set() for _ in chars], font=self.hanzi_font,
+        pad.start(chars, [len(w.hanzi) for w in words], given or [set() for _ in chars], font=self.pad_font,
                   labels=[self._pad_label(w) for w in words], explain=self.prompt == "both",
                   whole=[self._drawn_whole(c) for w in words for c in w.hanzi],
-                  short_labels=[self._pad_label(w, short=True) for w in words])
+                  short_labels=[self._pad_label(w, short=True) for w in words], filled=filled)
         if not self.quiet:
             pad.show_on(pen_display())
         return True
@@ -869,9 +875,14 @@ class LessonWindow(QMainWindow):
     def _drawing_finished(self) -> None:
         """The last stroke of a writing test: check it, once every box is filled in too, unless
         the pinyin typed has a syllable without a tone number (_unfinished). On the copy page, a copy
-        drawn whole has been judged (Done on the pad)."""
+        drawn whole has been judged (Done on the pad); in a comparison written on the pad, every
+        gap's character has (render_similar_test)."""
         if self.copying:
             self._copy_judged()
+            return
+        if self.page == "lesson" and self.direction == "similar":
+            if self.gaps_written:
+                self._check()
             return
         if (self.page == "lesson" and self.results is None and self.direction == "write"
                 and all(f.text().strip() for f in self._fields())):
@@ -963,7 +974,7 @@ class LessonWindow(QMainWindow):
         self.speech.prefetch([("word", st.ref) for st in steps])
         if self.session.speaking and not self.quiet:  # load the speech model before the first word is said
             self.hearing.warm()
-        if self.settings.drawing:  # split the characters that may be written into the hanzi font's strokes
+        if self.settings.drawing and self.pad_font:  # split the characters that may be written into the font's strokes
             words = (self.store.word(st.ref) for st in steps if st.kind == "test")
             self._to_split = list(dict.fromkeys(c for w in words if w for c in w.hanzi))
             QTimer.singleShot(0, self._split_next)
@@ -973,8 +984,8 @@ class LessonWindow(QMainWindow):
         if not self._to_split:
             return
         char = self.store.strokes(self._to_split.pop(0))
-        if char is not None:
-            glyphs.in_font(char, self.hanzi_font)
+        if char is not None and self.pad_font:
+            glyphs.in_font(char, self.pad_font)
         QTimer.singleShot(0, self._split_next)
 
     def pinyin_help_dialog(self) -> PinyinHelp:
@@ -997,6 +1008,12 @@ class LessonWindow(QMainWindow):
     @property
     def hanzi_font(self) -> str:
         return self.settings.hanzi_font
+
+    @property
+    def pad_font(self) -> str | None:
+        """The font the writing pad draws its printed characters in: the hanzi font, or None for
+        Make Me a Hanzi's own outlines, in a brush style (Settings.pad_style)."""
+        return None if self.settings.pad_style == "brush" else self.hanzi_font
 
     def _top(self, title: str, right: str = "", progress: float | None = None) -> None:
         """The header: the page's title, the text across from it, and the bar under them, filled to
@@ -1726,6 +1743,7 @@ class LessonWindow(QMainWindow):
         self.results = None
         self.gaps = []
         self.gaps_checked = False
+        self.gaps_written = False
         self.tone = None
         self.hear_run = None
         self.page = "lesson"
@@ -1913,6 +1931,10 @@ class LessonWindow(QMainWindow):
         return panes
 
     def _level_text(self, w: Word) -> str:
+        """The word's HSK level, or "Character" for a character the HSK list has as no word (level 0:
+        欢, Store.characters_of)."""
+        if not w.level:
+            return "Character"
         return f"HSK {w.level if w.level < 7 else '7–9'}"
 
     def _slang_html(self, s) -> str:
@@ -2081,6 +2103,7 @@ class LessonWindow(QMainWindow):
                 lay.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
             lay.addSpacing(22)
             pinyin, meanings = self._answer_boxes(w, 400)
+            self._fill_in_right(w, pinyin, meanings)
             for box in (pinyin, *meanings):
                 if box is not None:
                     self._centred(lay, box)
@@ -2100,6 +2123,10 @@ class LessonWindow(QMainWindow):
                 grid.addLayout(cell, i, 0)
                 boxes = self._answer_boxes if i < len(words) else self._filled_boxes
                 pinyin, meanings = boxes(w, 260, least=160, pinyin_width=pinyin_width)
+                # a re-test fills in what its last try got right, unless another word tested on
+                # the page has one of its characters, which what is filled in might give away
+                if i < len(words) and not any(set(w.hanzi) & set(o.hanzi) for j, o in enumerate(words) if j != i):
+                    self._fill_in_right(w, pinyin, meanings)
                 if pinyin is not None:  # level with the first meaning box
                     grid.addWidget(pinyin, i, 1, Qt.AlignTop if len(meanings) > 1 else Qt.Alignment())
                 if len(meanings) == 1:
@@ -2123,7 +2150,7 @@ class LessonWindow(QMainWindow):
         lay.addStretch(3)
         self.primary = self._enter_on_test
         self._set_footer([self._check_button()])
-        fields[0].setFocus()
+        self._first_to_type(fields).setFocus()
 
     def _can_write(self, words: list[Word]) -> bool:
         """Whether a writing test is possible: a pen display, stroke data, and every word passed before."""
@@ -2140,7 +2167,8 @@ class LessonWindow(QMainWindow):
         well learned (Session._prompt), from the pinyin alone, typing the meaning too, or from the
         meanings alone, typing the pinyin too. Only with both shown are the parts explained as they
         appear on the pad, and with the meanings alone there is no sound, since either would give
-        away part of the answer."""
+        away part of the answer. A re-test fills in what its last try got right, characters written
+        right among it (_fill_in_right), unless another word on the page has one of its characters."""
         prompt = self.prompt
         self._card_top(f"{what}  ·  " + {"both": "writing", "pinyin": "writing from the pinyin",
                                          "meaning": "writing from the meaning"}[prompt])
@@ -2148,6 +2176,7 @@ class LessonWindow(QMainWindow):
         lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if single else WIDE)
         lay.addStretch(2)
         given: list[set[int]] = []
+        filled: list[bool] = []  # each character filled in on a re-test
         self.explainers = []  # (label, the word's boxes on the pad, size of its parts)
         size = 26 if single else 20
         tall = QFont(self.hanzi_font)
@@ -2171,16 +2200,21 @@ class LessonWindow(QMainWindow):
                 for k, m in enumerate(w.meanings):
                     wl.addWidget(label(f"<span style='color:{MUTED}'>{k + 1}</span>&nbsp;&nbsp;{html.escape(m)}",
                                        15 if single else 13, align=Qt.AlignCenter))
+            pinyin, meanings = None, []
             if prompt != "both":
                 wl.addSpacing(10 if single else 4)
                 if prompt == "pinyin":
-                    boxes = self._meaning_boxes(w, 400 if single else 300)
+                    boxes = meanings = self._meaning_boxes(w, 400 if single else 300)
                     self.inputs.append((None, boxes))
                 else:
-                    boxes = [self._pinyin_boxes(w, 400 if single else 300)]
+                    boxes = [pinyin := self._pinyin_boxes(w, 400 if single else 300)]
                     self.inputs.append((boxes[0], []))
                 for box in boxes:
                     self._centred(wl, box)
+            # what was filled in for a word that shares a character with another on the page might
+            # give away part of that word's answer
+            alone = not any(set(w.hanzi) & set(o.hanzi) for o in words if o is not w)
+            kept = self._fill_in_right(w, pinyin, meanings, "write") if alone else set()
             wl.addSpacing(14 if single else 8)
             if prompt == "both":
                 explainer = label("", 13 if single else 11.5, align=Qt.AlignCenter)
@@ -2190,7 +2224,8 @@ class LessonWindow(QMainWindow):
             if not single:
                 wl.addStretch(1)
             for c in w.hanzi:  # the strokes drawn for you in each character still helped with, unless drawn whole
-                given.append(set() if self._drawn_whole(c) else self._given_strokes(self.store.strokes(c)))
+                given.append(set() if self._drawn_whole(c) or c in kept else self._given_strokes(self.store.strokes(c)))
+                filled.append(c in kept)
         if cells:
             lay.addWidget(t.Columns(cells, min_width=400, most=3, spacing=(14, 14), even=True))
         if not single and prompt != "meaning":
@@ -2205,12 +2240,12 @@ class LessonWindow(QMainWindow):
                 box.installEventFilter(self)
         self.primary = self._enter_on_writing
         self._set_footer([self._check_button()])
-        self._show_pad(words, given)
+        self._show_pad(words, given, filled)
         self._show_drawn_parts()
         if prompt != "meaning":
             self._autoplay_tested("play_writing_tests")
         if fields:
-            fields[0].setFocus()
+            self._first_to_type(fields).setFocus()
 
     # ------------------------------------------------------------ speaking test
     def speaking_possible(self) -> bool:
@@ -2474,9 +2509,13 @@ class LessonWindow(QMainWindow):
             self._say_again()
 
     def _writing(self) -> bool:
-        """Whether a writing test not yet checked, or a copy, is on the pad."""
-        return (self.page == "lesson" and self.direction in ("write", "copy") and self.results is None
-                and self.pad is not None)
+        """Whether a writing test not yet checked, a copy, or a comparison written on the pad and not
+        yet checked is on the pad."""
+        if self.page != "lesson" or self.pad is None:
+            return False
+        if self.direction == "similar":
+            return self.gaps_written and not self.gaps_checked
+        return self.direction in ("write", "copy") and self.results is None
 
     def _undo(self) -> None:
         """Ctrl+Z, as the Undo buttons: in a writing test, take back the last stroke of a character
@@ -2792,19 +2831,79 @@ class LessonWindow(QMainWindow):
         if self.settings.test_meaning and mn.senses(w.answers()):
             for k in range(self.store.uses_required(w)):
                 box = self._answer_box("", width, least)
-                box.setText(w.meanings[k] if k < len(w.meanings) else "")
-                box.setCursorPosition(0)
-                box.setReadOnly(True)
-                box.setFocusPolicy(Qt.NoFocus)
-                box.setProperty("linked", True)
-                box.style().unpolish(box)
-                box.style().polish(box)
+                self._show_filled(box, w.meanings[k] if k < len(w.meanings) else "")
                 meanings.append(box)
         pinyin = None
         if self.settings.test_pinyin or not meanings:
             pinyin = PinyinBoxes(self._syllables(w), self.settings.test_tones, pinyin_width or width)
             pinyin.fill(py.to_numbered(w.pinyin))
         return pinyin, meanings
+
+    @staticmethod
+    def _show_filled(box: QLineEdit, text: str) -> None:
+        """Show text in a meaning box, greyed, that from then on takes no typing or focus."""
+        box.setText(text)
+        box.setCursorPosition(0)
+        box.setReadOnly(True)
+        box.setFocusPolicy(Qt.NoFocus)
+        box.setProperty("linked", True)
+        box.style().unpolish(box)
+        box.style().polish(box)
+
+    @staticmethod
+    def _first_to_type(fields: list[QWidget]) -> QWidget:
+        """The first of a test's fields with a box to type in (none of what a re-test fills in:
+        _fill_in_right), or the first field if none has."""
+        return next((f for f in fields if (f.entries() if isinstance(f, PinyinBoxes) else not f.isReadOnly())),
+                    fields[0])
+
+    def _fill_in_right(self, w: Word, pinyin: PinyinBoxes | None, meanings: list[QLineEdit],
+                       direction: str = "read") -> set[str]:
+        """On a re-test of a word (a test after a try at it today in the same direction that was not
+        right), fill in what that try got right, so that only what it got wrong is typed or written
+        again: each syllable typed with its letters right, with its tone number if that was right
+        too, each meaning box whose meaning was right, and in a writing test each character written
+        right, which the pad fills in (returned; DrawingPad.start). Nothing is filled in where that
+        would leave nothing to type or write. Their request of 2026-12-11: they kept getting the
+        tone of 小 xiǎo wrong, and on each re-test typed its meaning first and took the test as
+        passed; writing re-tests followed the same day. What is filled in counts as typed, and a
+        character filled in counts nothing in the writing's score, as strokes given never have."""
+        last = self.store.last_typed(w.id, self.session.day, direction)
+        if last is None or last.right:
+            return set()
+        given: list[tuple[int, str, str | None]] = []  # syllables: (place, letters, tone number if right too)
+        if isinstance(pinyin, PinyinBoxes) and last.pinyin:
+            res = py.check(w.pinyin, last.pinyin, self.settings.test_tones)
+            try:
+                spans = [text for text, tone in py.numbered_spans(w.pinyin) if tone is not None]
+            except ValueError:
+                spans = []
+            if res.readable and len(spans) == len(pinyin.syllables):
+                for i, sc in enumerate(res.syllables[:len(spans)]):
+                    if sc.sound_ok and i not in pinyin.linked:
+                        letters, tone = re.sub(r"\d", "", spans[i]), re.sub(r"\D", "", spans[i])
+                        given.append((i, letters, tone if sc.tone_ok else None))
+        shown: list[tuple[QLineEdit, str]] = []  # meaning boxes: (box, meaning)
+        if meanings and last.meaning:
+            # the meanings typed, one to a box as recorded (Answer.meaning), boxes left empty left out
+            typed = [last.meaning] if len(meanings) == 1 else last.meaning.split("; ")
+            if len(typed) <= len(meanings):
+                marks = ([1.0] * len(typed) if last.meaning_ok >= 1 and len(typed) == len(meanings)
+                         else [b.mark for b in self._grade_meanings(w, typed)])
+                shown = [(box, text) for box, text, mark in zip(meanings, typed, marks) if mark >= 1]
+        chars = {ch for ch, score in last.chars.items() if right(score, True)} if direction == "write" else set()
+        if isinstance(pinyin, PinyinBoxes):  # the syllables left to type, or their tone numbers
+            typing = len(pinyin.entries()) - sum(tone is not None or not pinyin.tones for _, _, tone in given)
+        else:
+            typing = int(pinyin is not None)
+        writing = sum(1 for ch in w.hanzi if ch not in chars and self.store.strokes(ch)) if direction == "write" else 0
+        if not typing and len(shown) == len(meanings) and not writing:
+            return set()  # every part was right: asked in full
+        for i, letters, tone in given:
+            pinyin.give(i, letters, tone)
+        for box, text in shown:
+            self._show_filled(box, text)
+        return chars
 
     def _pinyin_boxes(self, w: Word, width: int) -> PinyinBoxes:
         """The boxes for a word's pinyin: one for each syllable, each with a box for its tone number
@@ -2832,9 +2931,10 @@ class LessonWindow(QMainWindow):
         return field.blank() if isinstance(field, PinyinBoxes) else not field.text().strip()
 
     def _chain_tabs(self, fields: list[QWidget]) -> None:
-        """Tab goes through the boxes in order, a word's pinyin boxes one by one; Backspace in an
-        empty box goes back to the end of the box before (eventFilter)."""
-        boxes = [b for f in fields for b in (f.boxes() if isinstance(f, PinyinBoxes) else [f])]
+        """Tab goes through the boxes typed into in order, a word's pinyin boxes one by one (none
+        filled in on a re-test: _fill_in_right); Backspace in an empty box goes back to the end of
+        the box before (eventFilter)."""
+        boxes = [b for f in fields for b in (f.boxes() if isinstance(f, PinyinBoxes) else [f] if not f.isReadOnly() else [])]
         for a, b in zip(boxes, boxes[1:]):
             QWidget.setTabOrder(a, b)
         self.box_order = boxes
@@ -2922,7 +3022,7 @@ class LessonWindow(QMainWindow):
                 missing = res.readable and any(sc.sound_ok and sc.typed.tone is None for sc in res.syllables)
                 self._mark(box, missing)
                 found = found or missing
-        if self.direction == "write" and self.pad is not None and self.pad.mark_unfinished():
+        if (self.direction == "write" or self.gaps_written) and self.pad is not None and self.pad.mark_unfinished():
             found = True
         if self.direction == "speak" and any(heard is None for heard in self.spoken):
             found = True  # a word not said yet
@@ -3235,15 +3335,20 @@ class LessonWindow(QMainWindow):
             rows.append(("Score", r.score, ""))
         if r.drawing:
             d = r.drawing
-            text = f"{d.drawn} of {plural(d.strokes, 'stroke')}"
+            text = f"{d.drawn} of {plural(d.strokes, 'stroke')}" if d.strokes or not d.filled else ""
             if d.nearly:
                 text += f", {d.nearly} nearly right"
             if d.mistakes:
                 text += f", {d.mistakes} wrong"
+            if d.messy:  # wrong strokes of characters drawn whole that are only messy (drawing.py)
+                text += f", {d.messy} messy"
             if d.hinted:
                 text += f", {d.hinted} shown"
             if d.given:
                 text += f", {d.given} given"
+            if d.filled:  # characters filled in on a re-test (_fill_in_right)
+                chars = f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(''.join(d.filled))}</span>"
+                text += f"{', ' if text else ''}{chars} filled in"
             if d.skipped:
                 text += ", skipped"
             rows.append(("Writing", d.score, text))
@@ -3261,7 +3366,7 @@ class LessonWindow(QMainWindow):
                 if d.accepted:
                     read += f"<span style='color:{MUTED}'>  (accepted)</span>"
                 rows.append((name, None, read))
-            if d.untidy:  # drawn whole, failed by its strokes but read right: right, only untidy
+            if d.untidy:  # drawn whole, and right only with messy strokes (drawing.py _Box.untidy)
                 rows.append(("Untidy", None, "&nbsp;&nbsp;&nbsp;&nbsp;".join(
                     f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{UNTIDY}'>"
                     f"{html.escape(ch)}</span>" for ch in d.untidy)))
@@ -3619,7 +3724,7 @@ class LessonWindow(QMainWindow):
         boxes = [c for c in copied for _ in range(2)]  # the printed character, and the box to copy it in
         given = [set(range(len(c.medians))) if k % 2 == 0 else set() for k, c in enumerate(boxes)]
         freehand = [k % 2 == 1 for k in range(len(boxes))]
-        self.pad.start(boxes, [2] * len(chars), given, font=self.hanzi_font,
+        self.pad.start(boxes, [2] * len(chars), given, font=self.pad_font,
                        labels=[self._copy_label(r, m) for r, m in named], whole=freehand, copy=True,
                        short_labels=[self._copy_label(r, m, short=True) for r, m in named])
         if not self.quiet:
@@ -3848,16 +3953,23 @@ class LessonWindow(QMainWindow):
     def render_similar_test(self, step: Step) -> None:
         """A test of a group of similar words: sentences, each with its English, and a gap to fill
         with one of the group's learned words, by clicking it or typing its number (for the first
-        empty gap)."""
-        self._hide_pad()
+        empty gap). A group of look-alikes two of whose characters were mixed up in a writing test
+        (Store.mixed_up) is tested on the pad instead, where there is one (_show_gap_pad): the
+        character of each gap is written there, and judged as in a writing test (_judge_gaps). Asked
+        for on 2026-12-11, after 家 was drawn for 爱: the two were mixed up only in how they look, and
+        the test asked which of them each word has, by its meaning."""
         self.direction = "similar"
         self.tested = []
         self.inputs = []
         self.shown_at = time.monotonic()
+        self.warned = False  # for the boxes on the pad (_unfinished)
         self.choices = [self.store.word(wid) for wid in self.store.similar_words(step.ref)]
         self.gaps = [Gap(ex, fits) for ex, fits in self.session.gaps(step.ref)]
         group = self.store.similar_group(step.ref)
         shapes = group.kind == "shape"
+        self.gaps_written = self.store.mixed_up(group) and self._show_gap_pad()
+        if not self.gaps_written:
+            self._hide_pad()
         if not self.quiet:  # the sentences are read out once checked
             self.speech.prefetch([self._clip(gap, wid) for gap in self.gaps for wid in gap.fits])
         self._card_top(("First comparison" if step.first_test else "Comparison")
@@ -3872,10 +3984,14 @@ class LessonWindow(QMainWindow):
             pin = label("", 11.5)
             bl.addWidget(zh)
             bl.addWidget(pin)
+            buttons = []
+            if self.gaps_written:  # no buttons: the gap is written on the pad
+                lay.addWidget(box)
+                self.gap_views.append((zh, pin, buttons))
+                continue
             bl.addSpacing(4)
             row = QHBoxLayout()
             row.setSpacing(8)
-            buttons = []
             for n, w in enumerate(self.choices, 1):
                 # a look-alike character by its shape alone: its reading would give it away
                 b = QPushButton(f"{n}   {w.hanzi}" if shapes else f"{n}   {w.hanzi}  {w.pinyin}")
@@ -3903,9 +4019,10 @@ class LessonWindow(QMainWindow):
 
     def _show_gaps(self) -> None:
         """Each sentence with the word picked in its gap, in ink, bold and underlined; the first empty
-        gap, which the number keys fill, in the accent colour, as a cursor. Until 5 December 2026 a
-        word picked was in the accent colour too, which beside the tone colours reads as the first tone."""
-        current = next((i for i, g in enumerate(self.gaps) if g.picked is None), None)
+        gap, which the number keys fill, in the accent colour, as a cursor (none in a test written
+        on the pad). Until 5 December 2026 a word picked was in the accent colour too, which beside the
+        tone colours reads as the first tone."""
+        current = None if self.gaps_written else next((i for i, g in enumerate(self.gaps) if g.picked is None), None)
         for i, (gap, (zh, pin, buttons)) in enumerate(zip(self.gaps, self.gap_views)):
             colour = ACCENT if i == current else INK if gap.picked else MUTED
             text, reading = self._sentence_html(gap.example, gap.picked, colour)
@@ -3915,9 +4032,44 @@ class LessonWindow(QMainWindow):
                 b.setChecked(w.id == gap.picked)
 
     def _pick(self, i: int, word_id: str) -> None:
-        if not self.gaps_checked and i < len(self.gaps):
+        if not self.gaps_checked and not self.gaps_written and i < len(self.gaps):
             self.gaps[i].picked = word_id
             self._show_gaps()
+
+    def _show_gap_pad(self) -> bool:
+        """For a comparison written on the pad, a box there for the character of each gap, drawn
+        whole with no switch (DrawingPad.start), under its word with the gap and the word's meaning
+        (_gap_label); False if there is no pad, or a gap's character has no strokes."""
+        pad = self._pad()
+        hanzi = [self.store.word(gap.fits[0]).hanzi for gap in self.gaps]
+        chars = [self.store.strokes(h) if len(h) == 1 else None for h in hanzi]
+        if pad is None or not chars or not all(chars):
+            return False
+        pad.start(chars, [1] * len(chars), font=self.pad_font, labels=[self._gap_label(g) for g in self.gaps],
+                  whole=[True] * len(chars), switches=False)
+        if not self.quiet:
+            pad.show_on(pen_display())
+        return True
+
+    def _gap_label(self, gap: Gap) -> str:
+        """A gap's label on the pad (HTML, one line): its word with the gap, as the test's page has
+        it, and the word's meaning, in the sizes of a copy's label (_copy_label)."""
+        before, _fits, after = gap.example.parts()
+        pieces = [f"<span style='font-family:\"{self.hanzi_font}\";font-size:{PAD_READING_PT}pt'>"
+                  f"{html.escape(before)}＿＿{html.escape(after)}</span>"]
+        if gap.example.en:
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape(gap.example.en)}</span>")
+        return PIECE_GAP.join(pieces)
+
+    def _judge_gaps(self) -> None:
+        """A comparison written on the pad: the character of each gap judged as one drawn whole in
+        a writing test (DrawingResult.score, which a character read as another fails), and the
+        answers shown on the pad."""
+        for gap, d, box in zip(self.gaps, self.pad.results(), self.pad.boxes):
+            gap.drawing = d
+            gap.read_as = box.reading.read_as if box.reading is not None and box.reading.misread else ""
+            gap.picked = gap.fits[0] if right(d.score, True) else None
+        self.pad.show_answer()
 
     # ------------------------------------------------------------ tones
     def _word_head(self, lay: QVBoxLayout, w: Word, audio: tuple[str, str] | None = None) -> None:
@@ -4191,15 +4343,17 @@ class LessonWindow(QMainWindow):
             if n <= len(self.results):
                 self.accept_meaning(self.results[n - 1])
             return
-        if self.page != "lesson" or self.direction != "similar" or self.gaps_checked or n > len(self.choices):
+        if (self.page != "lesson" or self.direction != "similar" or self.gaps_checked or self.gaps_written
+                or n > len(self.choices)):
             return
         empty = next((i for i, g in enumerate(self.gaps) if g.picked is None), None)
         if empty is not None:
             self._pick(empty, self.choices[n - 1].id)
 
     def _enter_on_gaps(self) -> None:
-        """Enter checks once every gap is filled (the Check button checks regardless)."""
-        if all(g.picked for g in self.gaps):
+        """Enter checks once every gap is filled (the Check button checks regardless); in a test
+        written on the pad, as in a writing test (_check_by_hand)."""
+        if self.gaps_written or all(g.picked for g in self.gaps):
             self._check_by_hand()
 
     def _gaps_score(self) -> float:
@@ -4208,6 +4362,8 @@ class LessonWindow(QMainWindow):
     def _check_gaps(self) -> None:
         self.gaps_checked = True
         self.gap_ms = int((time.monotonic() - self.shown_at) * 1000)
+        if self.gaps_written and self.pad is not None:
+            self._judge_gaps()
         step = self.session.group()[0]
         group = self.store.similar_group(step.ref)
         score = self._gaps_score()
@@ -4228,7 +4384,13 @@ class LessonWindow(QMainWindow):
             bl.addLayout(row)
             bl.addWidget(label(pin, 11))
             bl.addWidget(label(html.escape(gap.example.en), 11.5, MUTED))
-            if not gap.right:
+            if not gap.right and gap.drawing is not None:  # written: what it reads as, or else its score
+                d = gap.drawing
+                name, answer = (("Read as", f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(gap.read_as)}</span>")
+                                if gap.read_as else
+                                ("Writing", f"{score_mark(d.score, True)}&nbsp;{math.floor(100 * d.score + 1e-9)}%"))
+                bl.addWidget(label(f"<span style='color:{MUTED}'>{name}</span>&nbsp;&nbsp;{answer}", 11.5))
+            elif not gap.right:
                 picked = self.store.word(gap.picked) if gap.picked else None
                 answer = (f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(picked.hanzi)}</span> "
                           f"{pinyin_html(picked.pinyin)}" if picked else "—")
@@ -4260,7 +4422,7 @@ class LessonWindow(QMainWindow):
     def _next_gaps(self) -> None:
         if not self.gaps_checked:
             return
-        picks = " ".join(self.store.word(g.picked).hanzi if g.picked else "—" for g in self.gaps)
+        picks = " ".join(self.store.word(g.picked).hanzi if g.picked else g.read_as or "—" for g in self.gaps)
         score = self._gaps_score()
         self.session.answer_group([Attempt(score, meaning=picks, meaning_ok=right(score), duration_ms=self.gap_ms,
                                            direction="similar")])

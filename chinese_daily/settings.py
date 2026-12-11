@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .paths import SETTINGS_FILE
 
+PAD_STYLES = ("font", "brush")  # Settings.pad_style
+
 
 @dataclass
 class Settings:
@@ -24,6 +26,11 @@ class Settings:
     play_writing_tests: bool = True
     play_sentences: bool = True  # sentences and poems, once their meaning is shown
     hanzi_font: str = "Noto Serif CJK SC"  # book style; Noto Sans CJK SC is screen style
+    # the writing pad's printed characters: "font", the hanzi font's glyphs split into strokes
+    # (glyphs.py); "brush", Make Me a Hanzi's own outlines, in a Kai (brush) style, which the pad
+    # falls back on where the split fails, as for 号 ("Writing pad" in Settings; their request of
+    # 2026-12-11)
+    pad_style: str = "font"
     drawing: bool = True  # writing tests on the pen display, when one is connected ("Characters" in Settings)
     # what reading tests ask for: the meaning, the pinyin, and the pinyin's tones (at least one of
     # the first two; tones also decide the tone explainers and questions)
@@ -54,6 +61,8 @@ class Settings:
         s.new_per_day = max(0, min(50, int(s.new_per_day)))
         s.words_per_day = max(1, min(200, int(s.words_per_day)))
         s.sentences_per_day = max(0, min(20, int(s.sentences_per_day)))
+        if s.pad_style not in PAD_STYLES:
+            s.pad_style = "font"
         if not (s.test_meaning or s.test_pinyin):  # a reading test has to ask for something
             s.test_meaning = s.test_pinyin = True
         return s

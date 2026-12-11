@@ -31,6 +31,11 @@ FONTS = [
     ("Noto Sans CJK SC", "Sans serif"),
 ]
 
+PAD_STYLES = [  # the writing pad's printed characters (Settings.pad_style)
+    ("font", "Same as Font"),
+    ("brush", "Brush"),
+]
+
 AUTOPLAY = [
     ("play_new_words", "New words"),
     ("play_writing_tests", "Writing tests"),
@@ -72,6 +77,8 @@ class SettingsForm(QWidget):
         grid = self._section(lay, "Display")
         self.font = self._combo(FONTS, settings.hanzi_font)
         self._row(grid, "Font", self.font)
+        self.pad_style = self._combo(PAD_STYLES, settings.pad_style)
+        self._row(grid, "Writing pad", self.pad_style)
 
         grid = self._section(lay, "Sound")
         self.voice = self._combo(VOICES, settings.voice)
@@ -180,6 +187,7 @@ class SettingsForm(QWidget):
             hm if len(hm) == 5 else "0" + hm for hm in re.findall(r"\b\d{1,2}:\d{2}\b", self.times.text())
         )
         s.hanzi_font = self.font.currentData()
+        s.pad_style = self.pad_style.currentData()
         s.voice = self.voice.currentData()
         s.audio_output = self.output.currentData()
         s.microphone = self.microphone.currentData()
