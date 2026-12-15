@@ -2,12 +2,14 @@
 (LessonWindow.render_sentence, Session.finish_sentence)."""
 
 import html
+import math
 import os
 from datetime import timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+from PySide6.QtCore import QObject, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from chinese_daily import meaning as mn  # noqa: E402
@@ -15,6 +17,7 @@ from chinese_daily.paths import CONTENT_DB  # noqa: E402
 from chinese_daily.session import Session, Step  # noqa: E402
 from chinese_daily.settings import Settings  # noqa: E402
 from chinese_daily.store import Store  # noqa: E402
+from chinese_daily.theme import rich  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
@@ -110,6 +113,7 @@ def test_a_sentences_page_asks_for_its_english_and_marks_it(app, store):
     win.shown_at -= 2
     win._enter()
     assert win.sentence_try.mark == 1.0 and "Your English" in page_text(win)
+    assert rich("<b>✓&nbsp;100%</b>") in page_text(win)  # the share of its content words (their request of 2026-12-15)
     assert page_text(win).count(html.escape(sent.en)) == 2  # the sentence's own, and yours
     credit = win._sentence_credit()
     assert credit == shown_words(store, sent)
@@ -128,12 +132,118 @@ def test_an_answer_not_marked_right_can_be_accepted(app, store):
     win.shown_at -= 2
     win._enter()
     assert win.sentence_try.mark == 0.0 and win._sentence_credit() == []
+    assert rich("<b>✗&nbsp;0%</b>") in page_text(win)
     from PySide6.QtWidgets import QPushButton
     assert "Accept my answer  ·  A" in [b.text() for b in win.footer.findChildren(QPushButton)]
     win.accept_meaning()  # the A key
     assert win.sentence_try.mark == 1.0 and win.sentence_try.accepted
+    assert rich("<b>✓&nbsp;0%</b>") in page_text(win)  # accepted, as the grader rated it
     win._enter()
     assert store.db.execute("SELECT typed, mark, accepted FROM sentence_tries").fetchall() == [("zzz", 1.0, 1)]
+
+
+def test_an_answer_with_some_of_the_sentences_content_words_shows_their_share(app, store):
+    win = window(app, store)
+    sent = a_sentence(store)
+    win.session.queue = [Step("sentence", sent.id)]
+    win.render()
+    content = [w for w in mn.sentence_words(sent.en) if w not in mn.STOP]
+    typed = content[0]
+    share = mn.sentence_share(sent.en, typed)
+    assert 0 < share < 1, sent.en
+    win.sentence_box.setText(typed)
+    win.shown_at -= 2
+    win._enter()
+    assert win.sentence_try.score == share and win.sentence_try.grader == "words"
+    assert rich(f"&nbsp;{math.floor(100 * share + 1e-9)}%</b>&nbsp;&nbsp;{typed}") in page_text(win)
+
+
+class Marker(QObject):
+    """The grading process, as the window sees it (translation.Marker): grades come when a test sends them."""
+
+    graded = Signal(int, object)
+
+    def __init__(self):
+        super().__init__()
+        self.prepared, self.asked = [], []
+
+    def available(self):
+        return True
+
+    def prepare(self, zh, en):
+        self.prepared.append((zh, en))
+
+    def ask(self, zh, en, typed):
+        self.asked.append((zh, en, typed))
+        return len(self.asked)
+
+
+def footer_buttons(win) -> dict[str, bool]:
+    from PySide6.QtWidgets import QPushButton
+
+    return {b.text(): b.isEnabled() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)}
+
+
+def test_an_answer_waits_for_its_grade_from_the_grading_process_then_shows_and_records_it(app, store):
+    from chinese_daily import translation
+    from chinese_daily import window as window_module
+
+    marker = Marker()
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=3, drawing=False, speech=False),
+                                     Speech(), marker=marker)
+    win.resize(900, 900)
+    win.open()
+    win.start()
+    sent = a_sentence(store)
+    win.session.queue = [Step("sentence", sent.id)]
+    win.render()
+    assert marker.prepared == [(sent.zh, sent.en)]  # the grader is got ready while the English is typed
+    win.sentence_box.setText(sent.en)
+    win.shown_at -= 2
+    win._enter()
+    assert marker.asked == [(sent.zh, sent.en, sent.en)]
+    assert rich(f"<b>⋯</b>&nbsp;&nbsp;{html.escape(sent.en)}") in page_text(win)
+    assert footer_buttons(win) == {"Next  ⏎": False}  # no Back or Accept my answer either
+    win._enter()  # Next waits for the grade
+    win.accept_meaning()  # and so does A
+    assert store.sentences_done(store.study_day()) == 0 and not win.sentence_try.accepted
+    marker.graded.emit(2, translation.Grade(0.0, 0.0, translation.MODEL))  # not this answer's
+    assert win.sentence_try.asked == 1
+    marker.graded.emit(1, translation.Grade(0.75, 1.0, translation.MODEL))
+    assert rich("<b>✓&nbsp;75%</b>") in page_text(win)
+    assert footer_buttons(win) == {"Next  ⏎": True}
+    credit = win._sentence_credit()
+    assert credit == shown_words(store, sent)
+    win._enter()
+    assert store.db.execute("SELECT typed, mark, accepted, score, grader FROM sentence_tries").fetchall() == [
+        (sent.en, 1.0, 0, 0.75, translation.MODEL)]
+    assert {r[0] for r in store.db.execute("SELECT word_id FROM attempts WHERE via LIKE 'sentence:%'")} == {
+        w for w in credit if store.memory(w).learned}
+
+
+def test_an_answer_graded_nearly_right_can_be_accepted_and_keeps_its_percentage(app, store):
+    from chinese_daily import translation
+    from chinese_daily import window as window_module
+
+    marker = Marker()
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=3, drawing=False, speech=False),
+                                     Speech(), marker=marker)
+    win.open()
+    win.start()
+    sent = a_sentence(store)
+    win.session.queue = [Step("sentence", sent.id)]
+    win.render()
+    win.sentence_box.setText("something close")
+    win.shown_at -= 2
+    win._enter()
+    marker.graded.emit(1, translation.Grade(0.5, 0.5, translation.NLI_MODEL))
+    assert rich("<b>≈&nbsp;50%</b>") in page_text(win)
+    assert footer_buttons(win) == {"Accept my answer  ·  A": True, "Next  ⏎": True}
+    win.accept_meaning()
+    assert rich("<b>✓&nbsp;50%</b>") in page_text(win)
+    win._enter()
+    assert store.db.execute("SELECT mark, accepted, score, grader FROM sentence_tries").fetchall() == [
+        (1.0, 1, 0.5, translation.NLI_MODEL)]
 
 
 def test_with_meanings_not_tested_a_sentence_is_only_shown(app, store):

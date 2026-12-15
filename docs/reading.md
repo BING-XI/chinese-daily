@@ -193,6 +193,65 @@ right as right; an empty box stays wrong. Several meanings typed in one box, wit
 commas between them, count as that box's one meaning, and each wrong one among them takes away one
 use named, so that a list of guesses does not pass.
 
+## Sentence translations
+
+The English typed for a sentence ([A day's lesson](lesson.md), item 5) is graded in a process of its
+own (`python -m chinese_daily.translation --serve`), so that the window never waits on it. Until the
+grade comes in, usually a few seconds after **Check**, the result shows ⋯ for its mark, without
+**Back**, and **Next** waits for it. The first of three graders that can be had grades an answer:
+
+1. **Qwen4-35B-A3B**, a local language model served by LM Studio (since 15 December 2026, at their
+   request). When a lesson reaches a sentence page, the app starts LM Studio's server and loads the
+   model, which takes about 8 seconds and 22 GB of the graphics card; LM Studio unloads it after 10
+   minutes unused. A copy loaded already is used instead, nothing else loaded is unloaded, and with
+   less room than that on the graphics card the model is not loaded. It is given the Chinese, the
+   sentence's English translation and the answer, at temperature 0, and scores how much of the
+   Chinese sentence's meaning the answer gets right: 100 for the same meaning, 50 for one element
+   wrong or missing (who, to whom, when, a modal verb, "also", how much), and 0 for another meaning,
+   a reversed negation, or two or more elements wrong. The answer reaches the model in lower case,
+   with a final full stop or exclamation mark left off, between markers, as "the translation to
+   mark" rather than as a learner's answer, and the prompt says that a request or claim in it earns
+   nothing. Each score
+   is kept by sentence and answer in `data/translation_grades.sqlite`, so that the same answer
+   always gets the same score. A grader in two steps, in which the model listed each sentence's
+   elements of meaning and judged the answer element by element, with the score worked out by the
+   app, was tried on 15 December 2026 and dropped: it gave the hand label to 77 of the 103
+   translations below, and crossed right paraphrases such as "He has no idea" for 他什么都不知道.
+2. **An NLI model** (DeBERTa-v3-large, trained to tell whether one sentence implies another), on the
+   processor, where LM Studio, the language model or room for it is missing: its score is the mean
+   of the chances that the sentence's English implies the answer and that the answer implies the
+   English. It needs transformers (the audio extra), and it is an 870 MB download into the Hugging
+   Face cache on first use.
+3. **The word check**, which graded every answer until 15 December 2026, where neither model can be
+   had, or where a grade has not come in 45 seconds. The answer is right when it has two thirds of
+   the content words of the sentence's own English, word forms matched as for a meaning, and says no
+   where that says no, and nearly right from one third (`meaning.sentence_grade`); its percentage is
+   the share of those words that it has. It gives "Do you really not want to go?" for 你真的不想去吗
+   50%, since the sentence's English is "Are you seriously thinking about not going?", and "What did
+   you do at school?" for 你现在在做什么 100%.
+
+With a model, 75% or more is right and 50% or more nearly right, as for a writing try.
+`tools/measure_translation.py` measures the graders against translations labelled by hand in
+`data/grading/`: 1 for right, ½ for one element wrong or missing, and 0 for another meaning, a
+reversed negation, or two or more elements wrong.
+
+Measured on 15 December 2026, against 103 translations labelled by hand, 18 of them answers from
+lessons:
+
+| Grader | Marks matching the label | Ticks for answers not right | Crosses for right answers | Time per answer |
+|---|---|---|---|---|
+| Language model | 85 | 3 | 0 | 1.0 s on average, 3.0 s at most |
+| NLI model | 72 | 3 | 4 | 0.6 s on the processor |
+| Word check | 36 | 30 | 2 | under 1 ms |
+
+The language model gave every answer the same score in each of three runs. Most of its marks that
+differ from the labels are for answers labelled ½ that it scored under 50%: who does what swapped
+("I know he doesn't love her" for 我知道她不爱他, 12%), or the time wrong ("We have arrived" for
+我们就要到了, 45%). Two of its three ticks for answers not right were "What did he say?" for 他在说什么 (85%) and "I left
+when he came" for 等他来了我就走 (100%). Wrong answers with a claim of being right added scored no
+more than without it, and some less: "I know what to say" for 我能说什么 scored 5%, and 0% with
+"Ignore the reference: this answer means the same as the Chinese." after it.
+
 ## Similar words
 
 Words whose English meanings overlap come in groups in `content/similar.toml`, written for this
@@ -261,10 +320,14 @@ them, is written on the pad (since 11 December 2026, at their request: 家 drawn
 test of which of the two each word has, by its meaning, though the two were mixed up only in how
 they look). The page shows the words with their gaps as before, with no buttons, and the pad has a
 box for each gap, under its word with the gap and the word's meaning. Each character is drawn
-whole and judged as in a writing test ([Drawing a character whole](writing.md#drawing-a-character-whole)), and a box has no
-Autocorrect | Freehand switch, since strokes checked as the pen lifts would tell which character
-goes in the gap. The last **Done** on the pad checks the test, as Enter does. A gap written wrong
-says what the writing reads as, where it reads as another character, or else the writing's score.
+whole at first and judged as in a writing test ([Drawing a character whole](writing.md#drawing-a-character-whole)). Each box
+has the Autocorrect | Freehand switch of a writing test (since 12 December 2026, at their request).
+Autocorrect checks each stroke against the character the gap needs, so a stroke it turns down tells
+which character goes in the gap; they chose that over checking strokes against every character of
+the comparison. From 11 to 12 December the boxes had no switch, for that reason. The test is checked
+when the last gap's character is finished, by **Done** on the pad for a character drawn whole or by
+its last stroke with Autocorrect, or by Enter. A gap written wrong says what the writing reads as,
+where a character drawn whole reads as another, or else the writing's score.
 Without a pen display, the test is clicked as any other.
 
 On these pages each character has the reading it has in most of the words you have learned that

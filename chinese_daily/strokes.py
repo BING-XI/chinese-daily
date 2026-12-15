@@ -51,7 +51,8 @@ Writing.messy takes each wrong stroke as printed strokes not yet written: one, o
 as above, each of its shape within SHAPE_NEARLY. With the whole character fitted, each must lie within
 MESSY_PLACE of its printed stroke, MESSY_LENGTH of its length and MESSY_ANGLE of its direction, and must
 meet every other stroke as print has it. A stroke that passes through another where print has it stop at
-that one or not meet it, or that stops at or misses one that it crosses in print, is wrong. A dot (a
+that one or not meet it, or that stops at or misses one that it crosses in print, is wrong. A line stops
+at another if it ends within 40 units of it, or within 15% of its length up to 60 units (APART). A dot (a
 short slanting printed stroke: DOT, DOT_SLANT) may be drawn in any direction, and as short as DOT_SHORT
 of its length. Of the ways of taking the wrong strokes that pass, the one that excuses the most strokes
 is kept, then the one that covers the most printed strokes, then the one that lies nearest print.
@@ -86,7 +87,8 @@ LENGTH = (0.5, 2.0)  # drawn ÷ printed length, after the fit (with 40 units' gr
 SCALE = (0.5, 1.25)  # the size of your writing relative to the printed character
 ASPECT = 1.4  # how much narrower or wider than printed your writing may be (width ÷ height)
 SPILL = 100  # how far the fitted character may stick out of the box
-TAP = 12  # strokes shorter than this are taken as the pen touching down by accident
+TAP = 25  # a stroke smaller than this across is taken as the pen touching down by accident (is_tap)
+PIECE = 12  # a piece of a stroke cut at its corners shorter than this is no stroke
 NEARLY = 1.25  # a stroke within this many times the limits of place, angle and length is nearly right
 # (1.5 until 2026-11-30, when he found the checker too generous)
 SHAPE_NEARLY = 0.585  # the shape distance a nearly right stroke may have (0.62 until 2026-11-30)
@@ -111,7 +113,8 @@ DOT_SLANT = (20, 80)  # slanting this many degrees from the horizontal, is a dot
 DOT_SHORT = 0.2  # and as short as this share of its length (instead of MESSY_LENGTH's)
 CROSSED = (0.2, 60)  # a line goes through a junction at least this share of its length, and this many units, from its nearer end,
 THROUGH = 100  # or this many units whatever its length;
-APART = (0.15, 40)  # it stops there if less than this share, or this many units, from its end (between, either way)
+APART = (0.15, 40)  # it stops there if less than this share of its length, or this many units, from its end,
+APART_MOST = 60  # the share counting up to this many units (between stopping and going through, either way)
 MESSY_READINGS = 4  # the most ways of taking one wrong stroke as printed strokes that are tried
 MESSY_TRIES = 4000  # the most sets of ways of taking the wrong strokes that are tried together
 
@@ -169,6 +172,18 @@ def _dist(a: Point, b: Point) -> float:
 
 def _length(points: list[Point]) -> float:
     return sum(_dist(a, b) for a, b in zip(points, points[1:]))
+
+
+def is_tap(points: list[Point]) -> bool:
+    """Whether a stroke is the pen touching down by accident: smaller than TAP across, however far
+    the pen wandered while it was down. Their request of 2026-12-13, after a dot 13 units across,
+    drawn where 他's 丿 begins, counted as a wrong stroke: until then a stroke was a tap only if its
+    path was shorter than 12, which a pen held still for a moment outruns (that dot's was 15.5).
+    No stroke smaller than 58 across had been taken as right."""
+    if len(points) < 2:
+        return True
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return math.hypot(max(xs) - min(xs), max(ys) - min(ys)) < TAP
 
 
 def _strip_duplicates(points: list[Point]) -> list[Point]:
@@ -479,8 +494,11 @@ def _through(spot: Spot) -> bool:
 
 
 def _stops(spot: Spot) -> bool:
-    """Whether a line stops at a junction, or barely goes past it (APART)."""
-    return not _through(spot) and (spot[0] < APART[0] or spot[1] < APART[1])
+    """Whether a line stops at a junction, or barely goes past it: less than APART's share of its
+    length from its end, up to APART_MOST units, or less than APART's units. Their request of
+    2026-12-13, after 地's 乚 went red: 也's 𠃌 began 96 units left of it (180 in print), and the share
+    had no cap, so that for the 𠃌, 1,100 units long, anything under 164 units was stopping."""
+    return not _through(spot) and ((spot[0] < APART[0] and spot[1] < APART_MOST) or spot[1] < APART[1])
 
 
 def clash(printed: tuple[Spot, Spot] | None, drawn: tuple[Spot, Spot] | None) -> bool:
@@ -685,7 +703,7 @@ class Writing:
 
     def add(self, points: list[Point]) -> Verdict:
         pts = _strip_duplicates(points)
-        if len(pts) < 2 or _length(pts) < TAP:
+        if is_tap(pts):
             return Verdict(False, tap=True)
         self._seen = {}
         # a part of a turning stroke only for a stroke that is no whole stroke, or strokes, any way
@@ -750,7 +768,7 @@ class Writing:
         for n in range(1, len(corners) + 1):
             for cuts in itertools.combinations(corners, n):
                 pieces = _pieces(pts, cuts)
-                if any(len(p) < 2 or _length(p) < TAP for p in pieces):
+                if any(len(p) < 2 or _length(p) < PIECE for p in pieces):
                     continue
                 if any(not self._open(self._stroke(smooth(p), SHAPE_NEARLY).fits, self._parts) for p in pieces):
                     continue  # a piece like no stroke not yet written
@@ -1027,7 +1045,7 @@ class Writing:
         readings: list[list[list[tuple[np.ndarray, float, int]]]] = []
         for pts in wrong:
             pts = _strip_duplicates([(float(x), float(y)) for x, y in pts])
-            if len(pts) < 2 or _length(pts) < TAP:
+            if is_tap(pts):
                 readings.append([])
                 continue
             found = [(d, [(line, length, k)]) for d, line, length, k in taken_as(pts)]
@@ -1035,7 +1053,7 @@ class Writing:
             for n in range(1, len(corners) + 1):
                 for cuts in itertools.combinations(corners, n):
                     pieces = _pieces(pts, cuts)
-                    if any(len(p) < 2 or _length(p) < TAP for p in pieces):
+                    if any(len(p) < 2 or _length(p) < PIECE for p in pieces):
                         continue
                     for pick in itertools.product(*(taken_as(p) for p in pieces)):
                         ks = [k for *_rest, k in pick]

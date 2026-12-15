@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import badge, icons, theme
 from .audio import Speech
 from .microphone import Hearing, Microphone
+from .translation import Marker
 from .paths import APP_ID, APP_NAME, DATA, LOG_FILE, PROJECT, WINDOWS
 from .settings import Settings
 from .store import Store
@@ -47,7 +48,8 @@ class TrayApp:
         self.another_hare()  # before the window is made, so that it shows this icon
         self.mic = Microphone(self.settings.microphone)
         self.hearing = Hearing()
-        self.window = LessonWindow(self.store, self.settings, self.speech, self.mic, self.hearing)
+        self.marker = Marker()
+        self.window = LessonWindow(self.store, self.settings, self.speech, self.mic, self.hearing, self.marker)
         self.window.status_changed.connect(self.refresh)
 
         self.tray = QSystemTrayIcon(self.icon_dot)
@@ -93,6 +95,7 @@ class TrayApp:
         self.speech.shutdown()
         self.mic.stop()
         self.hearing.shutdown()
+        self.marker.shutdown()
         self.tray.hide()
         self.app.quit()
 

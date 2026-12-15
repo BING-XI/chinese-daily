@@ -137,6 +137,16 @@ def test_a_tap_is_ignored_and_a_scribble_fails(store):
     assert not v.ok and not v.tap and v.reason
 
 
+def test_a_dot_smaller_than_a_tap_across_is_a_tap_however_long_its_path(store):
+    """Their request of 2026-12-13 (strokes.is_tap): this dot, drawn where 他's 丿 begins, is 8 by 11
+    units across, but the pen's jitter made its path 15.5 long, and it counted as a wrong stroke."""
+    dot = [(275, 86), (275, 86), (275, 85), (275, 85), (275, 84), (274, 84), (274, 84), (274, 84), (274, 84),
+           (274, 83), (274, 83), (274, 83), (275, 82), (276, 81), (277, 80), (278, 78), (280, 77), (282, 75)]
+    w = Writing(store.strokes("他"))
+    assert w.add(dot).tap and not w.strokes
+    assert not w.add([(275, 86), (275, 116)]).tap  # 30 units: too short for a stroke, but no tap
+
+
 def test_the_same_stroke_twice_is_already_written(store):
     char = store.strokes("大")
     w = Writing(char)

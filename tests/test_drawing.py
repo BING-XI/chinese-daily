@@ -1864,21 +1864,37 @@ DRAWN = {
         [(339, 606), (362, 586), (390, 572), (418, 561), (448, 553), (478, 546), (509, 541), (539, 537),
          (570, 534), (601, 532), (632, 532), (663, 533), (694, 534), (724, 536), (755, 539), (785, 545)],
     ],
+    "地 in 地点": [
+        [(181, 103), (168, 137), (169, 188), (175, 238), (178, 289), (177, 340), (172, 390), (166, 440),
+         (161, 491), (159, 541), (161, 592), (166, 642), (166, 693), (160, 743), (153, 794), (149, 842)],
+        [(341, 645), (310, 659), (280, 678), (253, 700), (228, 725), (204, 750), (181, 776), (158, 803),
+         (136, 830), (115, 858), (93, 886), (71, 912), (48, 939), (23, 963), (-3, 986), (-33, 1003)],
+        [(17, 491), (33, 483), (50, 478), (68, 473), (85, 469), (103, 466), (121, 463), (139, 460), (157, 459),
+         (175, 457), (193, 456), (211, 455), (230, 455), (248, 455), (266, 455), (284, 455)],
+        [(477, 135), (471, 217), (458, 298), (448, 379), (444, 461), (438, 543), (426, 624), (407, 703),
+         (387, 783), (380, 864), (439, 915), (521, 919), (603, 915), (685, 914), (767, 915), (848, 910)],
+        [(623, 241), (619, 278), (614, 316), (610, 355), (604, 393), (599, 431), (591, 469), (582, 506),
+         (573, 544), (564, 581), (556, 619), (550, 657), (546, 695), (544, 734), (545, 772), (553, 810)],
+        [(355, 476), (427, 453), (497, 423), (568, 396), (640, 372), (713, 350), (786, 330), (860, 311),
+         (904, 359), (904, 435), (894, 510), (887, 586), (875, 661), (856, 734), (800, 756), (724, 757)],
+    ],
 }
 
 
 def test_a_stroke_with_poor_proportions_is_messy_and_one_crossing_a_line_wrongly_is_wrong(pad, store):
     """Their request of 2026-12-11: messy can excuse poor proportions, but not a stroke crossing another
     where it should not. 见's 丨 and 𠃍 in 现 are messy: in UNTIDY, counted, and 现 right but untidy.
-    在's 一 at the top of its 丿, and its 丨 through the 丿, are wrong: in red, and each costs as a wrong
-    stroke does (both 在 still reach the mark)."""
+    在's 丨 through its 丿 is wrong: in red, and it costs as a wrong stroke does (在 still reaches the
+    mark). Since their request of 2026-12-13 (strokes._stops), 地's 乚, with 也's 𠃌 begun 96 units left
+    of it (180 in print), is messy, and so is 在's 一, crossing its 丿 85 units below the 丿's top (217 in
+    print): until then each counted as stopping at the other stroke, and was wrong."""
     from PySide6.QtGui import QColor
 
     from chinese_daily import theme as t
     from chinese_daily.memory import WRITE_RIGHT
 
-    for name, messy, mistakes, outcome in (("现", {0: [4], 1: [5]}, 0, "untidy"), ("在 in 现在", {}, 1, "right"),
-                                           ("在 in 在家", {}, 1, "right")):
+    for name, messy, mistakes, outcome in (("现", {0: [4], 1: [5]}, 0, "untidy"), ("在 in 现在", {0: [0]}, 0, "untidy"),
+                                           ("在 in 在家", {}, 1, "right"), ("地 in 地点", {0: [5]}, 0, "untidy")):
         pad.reader = FakeReader(own=0.5)
         pad.start([store.strokes(name[0])], whole=[True], font="Noto Serif CJK SC")
         for stroke in DRAWN[name]:
@@ -2487,9 +2503,9 @@ def mixed_up_comparison(app, tmp_path, monkeypatch):
 def test_the_test_of_two_characters_mixed_up_is_written_on_the_pad(app, tmp_path, monkeypatch):
     """Asked for on 2026-12-11, after 家 was drawn for 爱: the two were mixed up only in how they
     look, and the test after their page asked which of them each word has, by its meaning. Each
-    gap's character is written on the pad instead, drawn whole with no switch (Autocorrect would
-    tell which character goes in the gap), and judged as in a writing test: here 点 is written in
-    both gaps, and the reader reads it as 点 in 地's."""
+    gap's character is written on the pad instead, drawn whole at first, with the switch of a
+    writing test (since 2026-12-12: the next test), and judged as in a writing test: here 点 is
+    written in both gaps, and the reader reads it as 点 in 地's."""
     import re
 
     from PySide6.QtWidgets import QLabel, QPushButton
@@ -2501,7 +2517,7 @@ def test_the_test_of_two_characters_mixed_up_is_written_on_the_pad(app, tmp_path
     pad = win.pad
     assert win.gaps_written and shown(pad)
     assert sorted(store.word(g.fits[0]).hanzi for g in win.gaps) == ["地", "点"]  # [地]点 and 地[点]
-    assert pad.words == [1, 1] and pad.whole == {0, 1} and pad._mode_rects() == []
+    assert pad.words == [1, 1] and pad.whole == {0, 1} and {i for i, _way, _place in pad._mode_rects()} == {0, 1}
     assert [re.sub(r"<[^>]+>", "", lab).split("&nbsp;")[0] for lab in pad.labels] == [
         "＿＿".join(g.example.parts()[::2]) for g in win.gaps]
     assert not [b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "choice"]
@@ -2519,6 +2535,33 @@ def test_the_test_of_two_characters_mixed_up_is_written_on_the_pad(app, tmp_path
     assert "50%" in text and "Read as" in text
     win._enter()
     assert store.attempts(MIXUP_PREFIX + "地点", store.study_day(), direction="similar") == [0.5]
+
+
+def test_a_box_of_the_test_of_two_characters_mixed_up_can_be_switched_to_autocorrect(app, tmp_path, monkeypatch):
+    """Their request of 2026-12-12 (LessonWindow._show_gap_pad): the boxes came without the
+    Autocorrect | Freehand switch on 2026-12-11, since Autocorrect turns down strokes of the other
+    character and so tells which goes in the gap; they chose to have it all the same."""
+    store, win = mixed_up_comparison(app, tmp_path, monkeypatch)
+    win.render()
+    pad = win.pad
+    assert win.gaps_written and pad.whole == {0, 1}  # drawn whole at first
+    halves = pad._mode_rects()
+    assert sorted((i, way) for i, way, _place in halves) == [
+        (0, "Autocorrect"), (0, "Freehand"), (1, "Autocorrect"), (1, "Freehand")]
+    # the gaps come in either order: 地's is switched, since the reader reads what is drawn whole there as 点
+    di = next(i for i, g in enumerate(win.gaps) if store.word(g.fits[0]).hanzi == "地")
+    other = 1 - di
+    autocorrect = next(place for i, way, place in halves if i == di and way == "Autocorrect")
+    QTest.mouseClick(pad, Qt.LeftButton, Qt.NoModifier, autocorrect.center().toPoint())
+    assert pad.whole == {other} and not pad.boxes[di].given  # no strokes drawn for you in a comparison
+    win.shown_at -= 2.0
+    for median in pad.boxes[di].char.medians:  # checked stroke by stroke against the gap's character
+        draw(pad, di, median)
+    assert pad.boxes[di].complete and not win.gaps_checked  # the other gap is still to write
+    for median in pad.boxes[other].char.medians:
+        draw(pad, other, median)
+    pad.finish_word(other)  # its Done: the last one checks the test
+    assert win.gaps_checked and all(g.right for g in win.gaps)
 
 
 def test_without_a_pen_display_the_test_of_two_characters_mixed_up_is_clicked(app, tmp_path, monkeypatch):
@@ -2591,3 +2634,4 @@ def test_the_copy_page_reads_its_character_out_as_it_opens(app, tmp_path, monkey
         win.speech = type("Said", (SilentSpeech,), {"play_all": lambda self, items: said.append(list(items))})()
         win._next()
         assert win.direction == "copy" and said == [clips]
+

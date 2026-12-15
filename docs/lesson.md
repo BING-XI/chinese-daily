@@ -102,15 +102,18 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
 5. **Two or three sentences** from Tatoeba, in which you already know every word. The home page
    counts only the sentences there are to read, so a first lesson, of one word, promises none.
    With Meaning on, a sentence asks for its English in one box (since 4 December 2026; until then
-   it was only shown, and nothing recorded whether it was understood). The check is loose, since
-   a sentence can be put in many ways: the answer is right when it has two thirds of the content
-   words of the sentence's own English, word forms matched as for a meaning, and says no where
-   that says no; it is nearly right from one third (`meaning.sentence_grade`). **A** accepts an
-   answer not marked right. Each word whose meaning a right answer has in it (`meaning.shows`),
+   it was only shown, and nothing recorded whether it was understood). Since 15 December 2026 a
+   local language model grades it, element by element, and the result shows its mark and its
+   score as a percentage a few seconds after **Check** ([Sentence
+   translations](reading.md#sentence-translations)). Until then a word check graded it, which
+   counted the content words of the sentence's own English that the answer has. **A** accepts an
+   answer not marked right, which changes its mark but not its percentage. Each word whose meaning
+   a right answer has in it (`meaning.shows`),
    ticked in the list of words under the sentence, counts as a practice reading try of that word,
    right, so a word due is passed for the day by being read in a sentence. An answer not right
    counts against no word, since it does not say which word was not known. The answers are kept
-   in `sentence_tries`, and the credited tries in `attempts` with `via` "sentence:<id>".
+   in `sentence_tries`, with their marks, scores and graders, and the credited tries in `attempts`
+   with `via` "sentence:<id>".
 6. **Poems** unlock when you know 75% of their characters; the rest are explained.
 7. **The course's current lesson** ends the day's round (since 4 December 2026), with Tones on and
    clips to ask about: the page of the first lesson of the [course](speaking.md#the-course-in-tones-and-sounds)

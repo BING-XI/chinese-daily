@@ -49,6 +49,7 @@ from . import sounds as snd
 from . import speaking
 from . import theme as t
 from . import tones
+from . import translation
 from .audio import Speech
 from .drawing import LABEL_PT as PAD_LABEL_PT, PART_PT as PAD_PART_PT, PIECE_GAP, READING_PT as PAD_READING_PT
 from .drawing import DrawingPad, DrawingResult, pen_display
@@ -377,8 +378,11 @@ class SentenceTry:
     """The English typed for the sentence on the page, once checked."""
 
     typed: str
-    mark: float  # 1 right, ½ nearly right, 0 wrong (meaning.sentence_grade)
+    mark: float  # 1 right, ½ nearly right, 0 wrong (translation.py)
     accepted: bool = False  # counted as right with Accept my answer
+    score: float = 0.0  # from 0 to 1, shown as a percentage (their request of 2026-12-15)
+    grader: str = translation.WORDS  # what gave the score (translation.Grade)
+    asked: int | None = None  # the grading process's request for it, until its grade comes in (translation.Marker)
 
 
 @dataclass
@@ -492,13 +496,15 @@ class LessonWindow(QMainWindow):
     status_changed = Signal()
 
     def __init__(self, store: Store, settings: Settings, speech: Speech,
-                 mic: microphone.Microphone | None = None, hearing: microphone.Hearing | None = None):
+                 mic: microphone.Microphone | None = None, hearing: microphone.Hearing | None = None,
+                 marker: translation.Marker | None = None):
         super().__init__()
         self.store = store
         self.settings = settings
         self.speech = speech
         self.mic = mic  # with `hearing`, what speaking tests need; without them there are none
         self.hearing = hearing
+        self.marker = marker  # grades the English typed for a sentence; without it the word check does
         self.deaf = False  # the listening process failed: no more speaking tests in this run
         self.spoken: list[tuple[speaking.Heard, str] | None] = []  # a speaking test: what was heard of each word, and its recording
         self.utterances: list = []  # utterances not yet judged
@@ -559,6 +565,8 @@ class LessonWindow(QMainWindow):
             mic.level.connect(self._on_level)
             hearing.heard.connect(self._on_heard)
             hearing.failed.connect(self._on_failed)
+        if marker is not None:
+            marker.graded.connect(self._sentence_graded)
         self.session: Session | None = None
         self.revealed = False
         self.shown_at = 0.0
@@ -1134,8 +1142,13 @@ class LessonWindow(QMainWindow):
         """Whether Back can leave the page shown for the page of the round before it: wherever there is
         one and the page has Back (_backable). Since 2026-12-07, at their request, a test waiting for
         its answer has Back too, though the page before may show the answer; until then it had none,
-        nor had the home and done pages or the course's lesson in a round."""
-        return bool(self.kept) and self._backable()
+        nor had the home and done pages or the course's lesson in a round. A sentence's result has
+        none while its grade is still to come (_sentence_graded)."""
+        return bool(self.kept) and self._backable() and not self._grading()
+
+    def _grading(self) -> bool:
+        """Whether the English typed for the sentence on the page waits for its grade."""
+        return self.sentence_try is not None and self.sentence_try.asked is not None
 
     def _backable(self) -> bool:
         """Whether the page shown has Back, and takes the pages kept along: a page of a round, the
@@ -4037,16 +4050,18 @@ class LessonWindow(QMainWindow):
             self._show_gaps()
 
     def _show_gap_pad(self) -> bool:
-        """For a comparison written on the pad, a box there for the character of each gap, drawn
-        whole with no switch (DrawingPad.start), under its word with the gap and the word's meaning
-        (_gap_label); False if there is no pad, or a gap's character has no strokes."""
+        """For a comparison written on the pad, a box there for the character of each gap, under its
+        word with the gap and the word's meaning (_gap_label), drawn whole at first, with the
+        Autocorrect | Freehand switch of a writing test (DrawingPad.start; their request of
+        2026-12-12, the day after the boxes came with no switch); False if there is no pad, or a
+        gap's character has no strokes."""
         pad = self._pad()
         hanzi = [self.store.word(gap.fits[0]).hanzi for gap in self.gaps]
         chars = [self.store.strokes(h) if len(h) == 1 else None for h in hanzi]
         if pad is None or not chars or not all(chars):
             return False
         pad.start(chars, [1] * len(chars), font=self.pad_font, labels=[self._gap_label(g) for g in self.gaps],
-                  whole=[True] * len(chars), switches=False)
+                  whole=[True] * len(chars))
         if not self.quiet:
             pad.show_on(pen_display())
         return True
@@ -4062,9 +4077,9 @@ class LessonWindow(QMainWindow):
         return PIECE_GAP.join(pieces)
 
     def _judge_gaps(self) -> None:
-        """A comparison written on the pad: the character of each gap judged as one drawn whole in
-        a writing test (DrawingResult.score, which a character read as another fails), and the
-        answers shown on the pad."""
+        """A comparison written on the pad: the character of each gap judged as in a writing test,
+        drawn whole or with Autocorrect (DrawingResult.score, which a character drawn whole and read
+        as another fails), and the answers shown on the pad."""
         for gap, d, box in zip(self.gaps, self.pad.results(), self.pad.boxes):
             gap.drawing = d
             gap.read_as = box.reading.read_as if box.reading is not None and box.reading.misread else ""
@@ -4438,6 +4453,8 @@ class LessonWindow(QMainWindow):
         done = self.store.sentences_done(self.session.day)
         self._top("Sentence", f"{done + 1} of {self.settings.sentences_per_day}")
         self.speech.request("sentence", sent.id, urgent=True)
+        if self.settings.test_meaning and self._marking():
+            self.marker.prepare(sent.zh, sent.en)
         self.sentence, self.sentence_try, self.sentence_box = sent, None, None
         lay = self._page()
         lay.addStretch(2)
@@ -4457,16 +4474,34 @@ class LessonWindow(QMainWindow):
         self._set_footer([self._button(CHECK, self._check_sentence, primary=True)])
         self.sentence_box.setFocus()
 
+    def _marking(self) -> bool:
+        """Whether the English typed for a sentence goes to the grading process (translation.py)."""
+        return self.marker is not None and self.marker.available()
+
     def _check_sentence(self) -> None:
-        """Enter or Check on a sentence's test: mark the English typed (meaning.sentence_grade), an
-        empty box as wrong; not within TEST_PAUSE of the page appearing, so that a second press of
-        Enter meant for the page before cannot answer it empty."""
+        """Enter or Check on a sentence's test: send the English typed to be graded (translation.py),
+        and show the sentence in full while the grade is to come; an empty box is wrong. Without the
+        grading process the word check grades it at once. Not within TEST_PAUSE of the page
+        appearing, so that a second press of Enter meant for the page before cannot answer it empty."""
         if (self.sentence is None or self.sentence_try is not None or self.sentence_box is None
                 or time.monotonic() - self.shown_at < TEST_PAUSE):
             return
         typed = self.sentence_box.text().strip()
-        self.sentence_try = SentenceTry(typed, mn.sentence_grade(self.sentence.en, typed) if typed else 0.0)
+        if typed and self._marking():
+            self.sentence_try = SentenceTry(typed, 0.0, asked=self.marker.ask(self.sentence.zh, self.sentence.en, typed))
+        else:
+            grade = translation.word_grade(self.sentence.en, typed)
+            self.sentence_try = SentenceTry(typed, grade.mark, score=grade.score, grader=grade.grader)
         self._show_sentence()
+
+    def _sentence_graded(self, n: int, grade: translation.Grade) -> None:
+        """A grade come in from the grading process: shown, if it is for the English typed for the
+        sentence on the page."""
+        st = self.sentence_try
+        if st is None or st.asked != n or self.sentence is None:
+            return
+        st.asked, st.mark, st.score, st.grader = None, grade.mark, grade.score, grade.grader
+        self._show_sentence(play=False)
 
     def _sentence_credit(self) -> list[str]:
         """The sentence's words that its English, typed right, counts for: those whose meaning the
@@ -4481,7 +4516,9 @@ class LessonWindow(QMainWindow):
         """The sentence in full: its pinyin, its English and its words. After its test, the English
         typed with its mark above them, a tick by each word the answer counts for
         (Session.finish_sentence), and Accept my answer (A) for an answer not marked right, since a
-        sentence can be put into English in many ways."""
+        sentence can be put into English in many ways. The mark has the answer's score as a
+        percentage (translation.py; their request of 2026-12-15), which accepting the answer leaves
+        as it was. Until the grade comes in, the mark is ⋯ and Next waits."""
         sent, st = self.sentence, self.sentence_try
         if sent is None:
             return
@@ -4496,7 +4533,12 @@ class LessonWindow(QMainWindow):
         if st is not None:
             lay.addSpacing(6)
             typed = html.escape(st.typed) if st.typed else "—"
-            lay.addWidget(self._marks_box([("Your English", None, f"{self._meaning_mark(st.mark)}&nbsp;&nbsp;{typed}")], None))
+            if st.asked is not None:
+                mark = "<b>⋯</b>"
+            else:
+                symbol = "✓" if st.mark >= 1 else "≈" if st.mark else "✗"
+                mark = f"<b>{symbol}&nbsp;{math.floor(100 * st.score + 1e-9)}%</b>"
+            lay.addWidget(self._marks_box([("Your English", None, f"{mark}&nbsp;&nbsp;{typed}")], None))
         lay.addSpacing(10)
         lay.addWidget(t.section("Words"))
         credit = set(self._sentence_credit())
@@ -4519,9 +4561,10 @@ class LessonWindow(QMainWindow):
         lay.addLayout(grid)
         lay.addStretch(1)
         buttons = []
-        if st is not None and st.typed and st.mark < 1:
+        if st is not None and st.typed and st.asked is None and st.mark < 1:
             buttons.append(self._button("Accept my answer  ·  A", self._accept_sentence))
         buttons.append(self._button("Next  ⏎", self._next_sentence, primary=True))
+        buttons[-1].setEnabled(not self._grading())
         self.primary = self._next_sentence
         self._set_footer(buttons)
         if play:
@@ -4530,7 +4573,7 @@ class LessonWindow(QMainWindow):
     def _accept_sentence(self) -> None:
         """Count the English typed for the sentence as right (the A key)."""
         st = self.sentence_try
-        if self.sentence is None or st is None or not st.typed or st.mark >= 1:
+        if self.sentence is None or st is None or not st.typed or st.asked is not None or st.mark >= 1:
             return
         st.mark, st.accepted = 1.0, True
         self._show_sentence(play=False)
@@ -4539,8 +4582,11 @@ class LessonWindow(QMainWindow):
         st = self.sentence_try
         if st is None:
             self.session.finish_sentence()
+        elif st.asked is not None:  # its grade is still to come
+            return
         else:
-            self.session.finish_sentence(st.typed, st.mark, st.accepted, tuple(self._sentence_credit()))
+            self.session.finish_sentence(st.typed, st.mark, st.accepted, tuple(self._sentence_credit()),
+                                         st.score, st.grader)
         self.sentence, self.sentence_try = None, None
         self.render()
 

@@ -13,7 +13,8 @@ dependencies = [
 # Only needed to rebuild data/content.sqlite from the downloaded sources.
 build = ["jieba>=0.42", "pypinyin>=0.55"]
 # Local Mandarin speech (Kokoro v1.1-zh), generated in a background process, and the speech
-# model that hears spoken words (Charsiu, through transformers), in another.
+# model that hears spoken words (Charsiu, through transformers), in another; transformers also runs
+# the NLI model that grades a sentence's English where LM Studio's language model can't (translation.py).
 audio = [
     "kokoro>=0.9.4",
     "misaki[zh]>=0.9.4",

@@ -81,6 +81,12 @@ printed size and place in the box, however large or small you write (as are hint
 wrong one shows red and fades, and the top of the pad says why (Wrong place, Wrong shape, Wrong
 angle, Too short, Too long, Already written).
 
+A mark less than 25 units across (the box is 1024), such as the pen touching down by accident,
+disappears as the pen lifts and counts nothing, in a character drawn whole too (since 13 December,
+at their request, after a dot 13 units across, drawn where 他's 丿 begins, counted as a wrong stroke).
+Until then only a mark whose path was shorter than 12 units did, and a pen held still for a moment
+jitters further than that. No stroke smaller than 58 units across had been taken as right.
+
 Strokes that meet at a corner may be written in one, without lifting the pen (their rule, 6 December
 2026: the test is of memory and recognition, not of calligraphy): 女's 撇 and the short stroke under it
 as a ㇇, 口 as one loop. The stroke is cut at its corners, each piece has to be right as a stroke by
@@ -170,7 +176,13 @@ three times as far from where it belongs as a right stroke may, be from a third 
 as printed, and point up to 45° away; a dot may point any way and be as short as a fifth of its length.
 It has to meet every other stroke as print has it: a stroke that passes through another where print
 has it stop at that one or not meet it, or that stops at or misses one it crosses in print, is wrong
-(`Writing.messy` in `chinese_daily/strokes.py`). A messy stroke shows in purple, is not counted as
+(`Writing.messy` in `chinese_daily/strokes.py`). A stroke stops at another if it ends within 40 units
+of it, or within 15% of its own length but no more than 60 units (since 13 December, at their
+request: 地's 乚 had gone red because 也's 𠃌 began 96 units left of it, where print has 180, and
+with no cap on the share, anything under 164 units of the 1,100-unit 𠃌 counted as stopping).
+Replayed on the 665 characters drawn whole up to 13 December, the cap turns two wrong strokes messy:
+that 乚, and the 一 of 在 in 现在 of 11 December, which crosses its 丿 85 units below the 丿's top
+(217 in print). A messy stroke shows in purple, is not counted as
 wrong, and counts three quarters of a stroke for each printed stroke it is taken as. The result's
 Writing row says how many there were.
 

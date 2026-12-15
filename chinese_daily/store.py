@@ -70,11 +70,13 @@ CREATE TABLE IF NOT EXISTS added_meanings(
     word_id TEXT NOT NULL, text TEXT NOT NULL, added_on TEXT NOT NULL, PRIMARY KEY(word_id, text));
 CREATE TABLE IF NOT EXISTS sentence_tries(
     id INTEGER PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, sentence_id INTEGER NOT NULL, typed TEXT NOT NULL,
-    mark REAL NOT NULL, accepted INTEGER NOT NULL DEFAULT 0);
+    mark REAL NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, score REAL, grader TEXT);
 """
 # sentence_tries holds the English typed for each sentence read (LessonWindow.render_sentence): its
-# mark (1 right, ½ nearly right, 0 wrong: meaning.sentence_grade) and whether it was accepted as
-# right. An attempt with `via` "sentence:<id>" is a word whose meaning that English showed, counted
+# mark (1 right, ½ nearly right, 0 wrong), its score from 0 to 1, the grader that gave them
+# (translation.Grade: a model, or "words" for the word check) and whether it was accepted as right.
+# Tries from before 2026-12-15 have no score or grader; their mark is the word check's
+# (meaning.sentence_grade). An attempt with `via` "sentence:<id>" is a word whose meaning that English showed, counted
 # as a practice reading try of the word (Session.finish_sentence).
 # A writing attempt's `chars` holds each character written and its own stroke score, as JSON
 # ([["现", 0.61], ["在", 0.97]]), so that the character a word failed on is on record
@@ -418,6 +420,10 @@ class Store:
         if "chars" not in cols:
             self.db.execute("ALTER TABLE attempts ADD COLUMN chars TEXT")
         self.db.execute("CREATE INDEX IF NOT EXISTS attempts_word ON attempts(word_id, direction, day)")
+        sentence_cols = {r[1] for r in self.db.execute("PRAGMA table_info(sentence_tries)")}
+        for col in ("score REAL", "grader TEXT"):
+            if col.split()[0] not in sentence_cols:
+                self.db.execute(f"ALTER TABLE sentence_tries ADD COLUMN {col}")
         tone_cols = {r[1] for r in self.db.execute("PRAGMA table_info(tone_tries)")}
         if "voice" not in tone_cols:
             self.db.execute("ALTER TABLE tone_tries ADD COLUMN voice TEXT")
@@ -1869,10 +1875,13 @@ class Store:
         ).fetchall()
         return self._sentence(random.choice(rows)[0]) if rows else None
 
-    def record_sentence_try(self, sid: int, day: date, typed: str, mark: float, accepted: bool) -> None:
+    def record_sentence_try(self, sid: int, day: date, typed: str, mark: float, accepted: bool,
+                            score: float | None = None, grader: str | None = None) -> None:
         """The English typed for a sentence (sentence_tries in SCHEMA)."""
-        self.db.execute("INSERT INTO sentence_tries(at, day, sentence_id, typed, mark, accepted) VALUES (?,?,?,?,?,?)",
-                        (self.now().isoformat(), day.isoformat(), sid, typed, float(mark), int(accepted)))
+        self.db.execute("INSERT INTO sentence_tries(at, day, sentence_id, typed, mark, accepted, score, grader)"
+                        " VALUES (?,?,?,?,?,?,?,?)",
+                        (self.now().isoformat(), day.isoformat(), sid, typed, float(mark), int(accepted),
+                         None if score is None else float(score), grader))
 
     def mark_sentence_seen(self, sid: int, day: date) -> None:
         self._day_row(day)

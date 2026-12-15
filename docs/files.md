@@ -27,6 +27,8 @@ files have a page of their own: [Icons](icons.md).
 | `data/audio/hearing/` | the words of the questions on hearing tones, and the syllables said alone of the course, in several voices, with `index.json` listing them, each voice's speaker and licence, how likely the judge found each tone in each clip, and each clip's pitch as measured; made by `tools/make_hearing_clips.py` |
 | `data/paddleocr/` | the model that reads a character drawn whole (PP-OCRv5, as ONNX, 84 MB) and its list of characters, made by `tools/make_reader.py` from the PaddleX download in `$AI_MODELS_DIR/paddlex/`; without it, or without onnxruntime, characters drawn whole are judged by their strokes alone. Until 7 December 2026 it was in `$AI_MODELS_DIR/paddleocr/` |
 | `data/glyphs.sqlite` | characters split into the hanzi font's strokes; deleting it only means splitting them again |
+| `data/translation_grades.sqlite` | the language model's score for each answer to a sentence, kept so that an answer always gets the same grade ([Sentence translations](reading.md#sentence-translations)); deleting it only means grading them again |
+| `data/grading/` | translations labelled by hand, and what `tools/measure_translation.py` made of them with each grader; some of the answers come from lessons, so the repository leaves it out like the rest of `data/` |
 | `data/hare-icons/` | everything icon-related, in a private git repository of its own since 6 December 2026: `implemented-hare-icons/` (the 36 icons in use), `chinese-daily.png` and `launcher-hare.txt` (written by the app at each start), `hare-candidates/` (the raw pictures, only ever read) and `hare-workspace/` (the cut-outs, plate, `compose.sh`, `psd/`, `psd-build/`, `brick-fur/` and `retired/`). How they are made, and how to get them, is in [Icons](icons.md) |
 | `data/sources/` | downloaded word lists, dictionary and sentences; `lingua-libre/` holds the 420 recordings of native speakers the tone classifier was trained on, with their authors and licences in `index.json` |
 | `licences/` | the licences of the two HSK word lists (MIT) and of Make Me a Hanzi (`makemeahanzi/`: LGPL 3 and the Arphic Public License), which `data/content.sqlite` holds, and of PaddleOCR (Apache 2.0), whose model is in `data/paddleocr/` ([Sources and licences](licences.md)) |
@@ -49,5 +51,7 @@ downloaded, and `.gitignore` leaves it out.
 On Windows they are shortcuts named Chinese Daily in the Start menu's Programs folder and in its
 Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`), with the icon in
 `data/hare-icons/chinese-daily.ico` (since 7 December 2026; `tools/install_desktop.py` makes all three).
-The speech models are in the Hugging Face cache: `HF_HUB_CACHE`, else `HF_HOME`'s `hub` folder, else
-`~/.cache/huggingface/hub`.
+The speech models, and the NLI model that grades a sentence's English where the language model
+can't, are in the Hugging Face cache: `HF_HUB_CACHE`, else `HF_HOME`'s `hub` folder, else
+`~/.cache/huggingface/hub`. The language model itself, `qwen/qwen4-35b-a3b`, is in LM Studio's
+models folder.

@@ -1152,10 +1152,11 @@ class Session:
                                           duration_ms)])[0]
 
     def finish_sentence(self, typed: str | None = None, mark: float = 0.0, accepted: bool = False,
-                        credit: tuple[str, ...] = ()) -> None:
+                        credit: tuple[str, ...] = (), score: float = 0.0, grader: str = "words") -> None:
         """The sentence at the front of the queue is read. `typed` is the English given for it, if
-        it was asked for, with its `mark` (meaning.sentence_grade) and whether it was `accepted` as
-        right; `credit` the words whose meaning a right answer showed (meaning.shows). Each of
+        it was asked for, with its `mark`, its `score` and the `grader` that gave them
+        (translation.Grade), and whether it was `accepted` as right; `credit` the words whose
+        meaning a right answer showed (meaning.shows). Each of
         those counts as a practice reading try of the word, right, as a word written in a longer
         one counts for its character (_credit), so a word due is passed by being read in a
         sentence. A word is counted only if it was passed by reading before; an answer not right
@@ -1163,7 +1164,7 @@ class Session:
         step = self.queue[0]
         self.store.mark_sentence_seen(step.ref, self.day)
         if typed is not None:
-            self.store.record_sentence_try(step.ref, self.day, typed, mark, accepted)
+            self.store.record_sentence_try(step.ref, self.day, typed, mark, accepted, score, grader)
         for wid in dict.fromkeys(credit):
             mem = self.store.memory(wid)
             if mem is None or not mem.learned:

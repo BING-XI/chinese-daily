@@ -85,10 +85,11 @@ a word of its own on the pad, whose label names the character copied (since 2026
 no switch and no score, and its strokes are logged as copied.
 
 The test of characters mixed up in a writing test is written on the pad too
-(LessonWindow.render_similar_test; start without `switches`; their request of 2026-12-11): each
-gap of its words is a box of its own, labelled with its word and that word's meaning, and drawn
-whole, with no switch, since strokes checked as the pen lifts would tell which character goes in
-the gap.
+(LessonWindow.render_similar_test; their request of 2026-12-11): each gap of its words is a box of
+its own, labelled with its word and that word's meaning, drawn whole at first. Each box has the
+switch (their request of 2026-12-12): Autocorrect checks strokes against the gap's character, so a
+stroke it turns down tells which character goes in the gap. For that reason the boxes had no switch
+on 2026-12-11; they chose this over checking strokes against every character of the comparison.
 
 A word scores the share of its strokes written from memory, each stroke counting by how close it came
 to the printed one: 1 for a perfect stroke, 0.97 for a usual good one (at 0.7 of the checker's limits),
@@ -119,7 +120,7 @@ from . import theme as t
 from .memory import WRITE_RIGHT
 from .paths import DATA
 from .glyphs import in_font, svg_path  # noqa: F401 (svg_path for the tests)
-from .strokes import TAP, Character, Point, Writing, _cut, _length
+from .strokes import Character, Point, Writing, _cut, _length, is_tap
 
 HINT_AFTER = 2  # misses in a row before the pad shows a stroke
 MISTAKE_COST = 0.25  # strokes' worth of the score each wrong stroke takes off
@@ -375,7 +376,6 @@ class DrawingPad(QWidget):
         self.skipped: set[int] = set()  # words skipped
         self.whole: set[int] = set()  # the boxes drawn whole (judged all at once)
         self.copy = False  # characters copied from the printed ones beside them, after a test (start)
-        self.switches = True  # each box has an Autocorrect | Freehand switch (start)
         self.inked_order: list[int] = []  # the boxes of the strokes drawn whole, in the order drawn
         self.undone: list[tuple[int, list[Point]]] = []  # strokes drawn whole taken back (undo), with their boxes
         self.unfinished: set[int] = set()  # boxes outlined as not yet written (mark_unfinished)
@@ -390,7 +390,7 @@ class DrawingPad(QWidget):
     def start(self, chars: list[Character | None], words: list[int] | None = None,
               given: list[set[int]] | None = None, font: str | None = None,
               labels: list[str] | None = None, explain: bool = False, whole: list[bool] | None = None,
-              copy: bool = False, short_labels: list[str] | None = None, switches: bool = True,
+              copy: bool = False, short_labels: list[str] | None = None,
               filled: list[bool] | None = None) -> None:
         """Boxes for the characters of one or more words; `words` gives each word's length,
         `given` the strokes of each character drawn for you, `font` the hanzi font to draw
@@ -400,11 +400,9 @@ class DrawingPad(QWidget):
         whole (judged at the end, with no strokes given), and `filled` whether each is filled in on a
         re-test (every stroke given, in grey, and nothing to write: see the top of this file). With
         `copy` the boxes are for copying characters after a test: a box given every stroke is the
-        printed character to copy, and the pad has no Autocorrect | Freehand switch; without
-        `switches` it has none either."""
+        printed character to copy, and the pad has no Autocorrect | Freehand switch."""
         self.mode = "write"
         self.copy = copy
-        self.switches = switches and not copy
         self.words = words or [len(chars)]
         assert sum(self.words) == len(chars)
         filled = [bool(c) and bool(filled and i < len(filled) and filled[i]) for i, c in enumerate(chars)]
@@ -583,8 +581,8 @@ class DrawingPad(QWidget):
 
     def _mode_rects(self) -> list[tuple[int, str, QRectF]]:
         """The halves of each box's switch, as (box, way, place), for each box whose character is
-        not yet finished; none in a copy, or without switches (start)."""
-        if self.mode != "write" or not self.switches:
+        not yet finished; none in a copy."""
+        if self.mode != "write" or self.copy:
             return []
         out = []
         for i, rect in enumerate(self._layout().switches):
@@ -700,9 +698,8 @@ class DrawingPad(QWidget):
                 + WORD_GAP * (len(row) - 1))
 
     def _switch_band(self) -> float:
-        """The height above each row of boxes for their switches: none in a copy, or without
-        switches (start)."""
-        return MODE_HEIGHT + LINE_GAP if self.switches else 0.0
+        """The height above each row of boxes for their switches: none in a copy."""
+        return 0.0 if self.copy else MODE_HEIGHT + LINE_GAP
 
     @staticmethod
     def _switch_over(box: QRectF) -> QRectF:
@@ -877,7 +874,7 @@ class DrawingPad(QWidget):
         rect = self._box_rects()[at]
         drawn = [self._to_char(p, rect) for p in points]
         if not self._open(at):  # written already, or skipped: the stroke fades, uncounted
-            if _length(drawn) >= TAP:
+            if not is_tap(drawn):
                 self.message = "Skipped" if self._word_of(at) in self.skipped else "Already written"
                 self.message_nearly = False
                 self.message_timer.start(MESSAGE_MS)
@@ -886,7 +883,7 @@ class DrawingPad(QWidget):
             return
         self.current = at
         if box.whole:  # kept as drawn, to be judged with the rest (judge)
-            if len(drawn) >= 2 and _length(drawn) >= TAP:
+            if not is_tap(drawn):
                 box.inked.append(drawn)
                 self.inked_order.append(at)
                 self.undone = []
