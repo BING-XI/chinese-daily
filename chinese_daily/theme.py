@@ -62,6 +62,8 @@ def substitute_fonts() -> None:
     for family, standins in FONT_STANDINS.items():
         QFont.insertSubstitutions(family, standins)
 
+PLAY = 24  # the width and height of a play button with no words on it (the word list's, since 2026-12-15)
+
 STYLE = f"""
 QMainWindow, QDialog {{ background: {BG}; }}
 QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {BG}; }}
@@ -119,6 +121,12 @@ QPushButton#step {{
 }}
 QPushButton#step:hover {{ background: #efe4d4; }}
 QPushButton#step:disabled {{ color: #cfc6b8; }}
+QPushButton#play {{
+    background: {TINT}; color: {ACCENT}; border: none; border-radius: {PLAY // 2}px;
+    padding: 0 0 0 2px;  /* the triangle 1 px right of the middle, where it looks in the middle */
+    min-width: {PLAY - 2}px; max-width: {PLAY - 2}px; min-height: {PLAY}px; max-height: {PLAY}px;
+}}
+QPushButton#play:hover {{ background: #efe4d4; }}
 QComboBox#field QAbstractItemView {{
     background: {SURFACE}; color: {INK}; border: 1px solid {LINE}; outline: none;
     selection-background-color: {TINT}; selection-color: {INK};

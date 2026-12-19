@@ -4,10 +4,13 @@ it (their request of 2026-12-03, after the syllables of answers typed in one box
 wrong ones). Typing goes on as in one box: letters go into the syllable's box, a tone number (0 to 5)
 into its tone box and on to the next syllable, a space or an apostrophe on to the next syllable
 without a tone, and Backspace in an empty box back into the box before it, taking its last
-character. Letters typed into a tone box go on into the next syllable's box. A syllable's box that
-holds the letters of several syllables when its tone is typed ("zuihao" then 3) has them spread over
-the empty boxes after it, the tone going with the last. With tones not tested there are no tone
-boxes, and a number moves on to the next syllable.
+character. Letters typed into a tone box go on into the next syllable's box, and from the last
+syllable's tone box into the word's meaning box (`after`; their request of 2026-12-18, when they
+went back into the last syllable's box). An r typed there after the tone number of a word that ends
+in an erhua r (na3r for 哪儿 nǎr) joins the syllable. A syllable's box that holds the letters of
+several syllables when its tone is typed ("zuihao" then 3) has them spread over the empty boxes after
+it, the tone going with the last. With tones not tested there are no tone boxes, and a number moves
+on to the next syllable.
 
 `text()` gives what was typed as one answer ("zui4 hao3"), which is checked as one box's answer was
 (pinyin.check), and `setText()` spreads an answer over the boxes.
@@ -63,14 +66,17 @@ class PinyinBoxes(QWidget):
     edited = Signal()  # anything typed or taken back
     passing = False  # a key sent to the whole is being passed to a box (keyPressEvent)
 
-    def __init__(self, syllables: int, tones: bool = True, width: int = 400, placeholder: str = "pinyin"):
+    def __init__(self, syllables: int, tones: bool = True, width: int = 400, placeholder: str = "pinyin",
+                 erhua: bool = False):
         super().__init__()
         self.tested_tones = tones
+        self.erhua = erhua  # the last syllable ends in an erhua r (哪儿 nǎr)
         self.syllables: list[_Box] = []
         self.tones: list[_Box] = []
         self.extra = ""  # what setText() had beyond the last box
         self.linked: set[int] = set()  # syllables showing what is typed in another word's (link)
         self.given: dict[int, bool] = {}  # syllables given (give): whether with their tone number
+        self.after: QLineEdit | None = None  # the word's meaning box (LessonWindow._chain_tabs)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -345,14 +351,21 @@ class PinyinBoxes(QWidget):
                 if nxt is not None:
                     self._go(nxt)
                 return True
-            # letters go on into the next syllable's box, and are not taken where no box after this
-            # one takes letters and this syllable's are given
-            target = self._next_letters(box.index) or (None if box.index in self.given else self.syllables[box.index])
+            letters = self.syllables[box.index]
+            if (self.erhua and text.lower() == "r" and box.index == len(self.syllables) - 1
+                    and box.index not in self.given and not letters.text().strip().lower().endswith("r")):
+                letters.end(False)
+                letters.insert(text)  # na3r; the cursor stays, so that the meaning goes on into its box
+                self.edited.emit()
+                return True
+            # letters go on into the next syllable's box, after the last into the word's meaning box,
+            # and with neither back into this syllable's box, unless its letters are given, where
+            # they are not taken
+            target = self._next_letters(box.index) or self.after or (None if box.index in self.given else letters)
             if target is None:
                 return True
             self._go(target)
-            target.insert(text)
-            self.edited.emit()
+            QApplication.sendEvent(target, event)  # typed there
             return True
         if text.isdigit():
             if self.tones and text in TONES:

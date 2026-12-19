@@ -13,7 +13,9 @@ PAD_STYLES = ("font", "brush")  # Settings.pad_style
 
 @dataclass
 class Settings:
-    words_per_day: int = 20  # the words a round tests ("Words in a round"); the day's round finishes the day
+    # the words a round tests ("Words in a round"; 20 until their request of 2026-12-15); the day's round
+    # comes back store.ROUND_GAP after it was finished, while words due that day are left
+    words_per_day: int = 10
     new_per_day: int = 0  # new words the day's round brings by itself; "Learn 1 more word" adds the others
     sentences_per_day: int = 3
     reminder_times: list[str] = field(default_factory=lambda: ["19:00", "21:30"])
@@ -41,6 +43,11 @@ class Settings:
     # ("Speech" in Settings); with tones not tested, a tone said wrong costs nothing
     speech: bool = True
     microphone: str = ""  # a sound input by its system name; empty for the system default
+    # the language model that grades the English typed for a sentence (translation.py), by its name
+    # on the llama.cpp server at grading_server; empty for none, and the NLI model grades ("Model"
+    # and "llama.cpp server" under "Grading" in Settings; their request of 2026-12-15)
+    grading_model: str = ""
+    grading_server: str = "http://127.0.0.1:8080"  # llama-server's own default address
     # whether the first run's setup page has been answered (LessonWindow.render_setup); false only
     # where there is no settings file yet
     set_up: bool = True
@@ -63,6 +70,8 @@ class Settings:
         s.sentences_per_day = max(0, min(20, int(s.sentences_per_day)))
         if s.pad_style not in PAD_STYLES:
             s.pad_style = "font"
+        if not s.grading_server.strip():
+            s.grading_server = cls.grading_server
         if not (s.test_meaning or s.test_pinyin):  # a reading test has to ask for something
             s.test_meaning = s.test_pinyin = True
         return s

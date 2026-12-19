@@ -1519,6 +1519,39 @@ def test_a_label_too_long_shows_its_first_meaning_clear_of_the_skip_before(pad, 
     assert doc.toPlainText().endswith("using") and scale == 1.0
 
 
+def test_a_writing_test_s_shorter_label_keeps_as_little_of_its_meanings_as_tells_the_word(app, tmp_path, monkeypatch):
+    """Their request of 2026-12-18, the day after a gap's label was shortened (LessonWindow._gap_label):
+    爱好's shorter label had its whole first meaning, "to like; to be fond of; to take pleasure in; to
+    be keen on", and a word written from its meanings had none, so that 爱's was shrunk on a page of
+    three words (the next test). The shorter label keeps the first meaning up to its first semicolon,
+    or for a word written from its meanings, as few of their pieces as no other word begun fits:
+    喜欢 fits "to like; to be fond of", and not "to love"."""
+    import re
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0002", "L1-0388", "L1-0001"])  # 爱好, 喜欢, 爱
+    aihao, ai = store.word("L1-0002"), store.word("L1-0001")
+
+    def plain(label: str) -> str:
+        return re.sub(r"<[^>]+>", "", label).replace("&nbsp;", " ")
+
+    win.prompt = "both"
+    assert plain(win._pad_label(aihao, short=True)) == "àihào   to like"
+    win.prompt = "pinyin"
+    assert win._pad_label(aihao, short=True) == ""
+    win.prompt = "meaning"
+    assert plain(win._pad_label(ai, short=True)) == "to love"
+    short = plain(win._pad_label(aihao, short=True))
+    assert not store.clear_from(aihao.id, "meaning", ["to like; to be fond of"])  # 喜欢 as well
+    assert short.startswith("to like; to be fond of; ") and store.clear_from(aihao.id, "meaning", [short])
+    assert len(short) < len(plain(win._pad_label(aihao)))
+    full, short = win._pad_label(ai), win._pad_label(ai, short=True)  # 爱 on a page of three words
+    pad = win.pad
+    pad.start([store.strokes(c) for c in "再爱在"], [1, 1, 1], labels=[full] * 3, short_labels=[short] * 3)
+    pad.setGeometry(0, 0, 1920, 1080)  # the pen display
+    doc, _rect, scale = pad._fitting(pad._label_rects(1, pad._layout()), full, short, least=0.0)
+    assert doc.toPlainText() == "to love" and scale == 1.0
+
+
 def test_a_label_too_long_even_at_the_least_scale_shrinks_until_it_fits(pad, store, monkeypatch):
     """Their request, 6 December 2026: once labels were in 22 pt, 爱's label, written from its meanings
     alone on a page of three words, was cut off after "affection; t" at MIN_TEXT_SCALE. A label now
@@ -1888,11 +1921,14 @@ def test_a_stroke_with_poor_proportions_is_messy_and_one_crossing_a_line_wrongly
     mark). Since their request of 2026-12-13 (strokes._stops), 地's 乚, with 也's 𠃌 begun 96 units left
     of it (180 in print), is messy, and so is 在's 一, crossing its 丿 85 units below the 丿's top (217 in
     print): until then each counted as stopping at the other stroke, and was wrong."""
-    from PySide6.QtGui import QColor
+    from PySide6.QtGui import QColor, QFontDatabase
 
     from chinese_daily import theme as t
     from chinese_daily.memory import WRITE_RIGHT
 
+    if "Noto Serif CJK SC" not in QFontDatabase.families():  # as on GitHub's Windows machine
+        pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters, which other fonts draw "
+                    "otherwise: on Windows one of 现's strokes counted as wrong (2026-12-11 to 2026-12-15)")
     for name, messy, mistakes, outcome in (("现", {0: [4], 1: [5]}, 0, "untidy"), ("在 in 现在", {0: [0]}, 0, "untidy"),
                                            ("在 in 在家", {}, 1, "right"), ("地 in 地点", {0: [5]}, 0, "untidy")):
         pad.reader = FakeReader(own=0.5)
@@ -2036,6 +2072,51 @@ def test_the_pinyin_is_typed_into_a_box_for_each_syllable_and_its_tone(app, tmp_
     win._check_by_hand()
     r, = win.results
     assert r.check.readable and r.check.syllables[1].sound_ok and not r.check.syllables[0].sound_ok
+
+
+def test_letters_typed_after_the_last_tone_number_go_on_into_the_meaning_box(app, tmp_path, monkeypatch):
+    """Their request of 2026-12-18: they went back into the last syllable's box."""
+    from PySide6.QtTest import QTest
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0381"], write=False)  # 我们 wǒmen
+    pinyin, (meaning,) = win.inputs[0]
+    assert pinyin.after is meaning
+    win.activateWindow()
+    app.processEvents()
+    pinyin.setFocus()
+    for key in "wo3men5we":
+        QTest.keyClicks(win.focusWidget(), key)
+    assert pinyin.text() == "wo3 men5" and meaning.text() == "we" and win.focusWidget() is meaning
+
+
+def test_an_r_typed_after_the_tone_number_of_a_word_ending_in_erhua_joins_its_syllable(app, tmp_path, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0252"], write=False)  # 哪儿 nǎr
+    pinyin, (meaning,) = win.inputs[0]
+    win.activateWindow()
+    app.processEvents()
+    pinyin.setFocus()
+    for key in "na3rwhere":
+        QTest.keyClicks(win.focusWidget(), key)
+    assert pinyin.text() == "nar3" and meaning.text() == "where"
+
+
+def test_letters_typed_into_a_tone_box_go_on_into_the_next_box_that_takes_letters(app):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+
+    from chinese_daily.pinyin_boxes import PinyinBoxes
+
+    boxes = PinyinBoxes(2)
+    QTest.keyClicks(boxes.tones[0], "m")  # the next syllable's box
+    QTest.keyClicks(boxes.tones[1], "e")  # with no meaning box, back into the last syllable's
+    assert boxes.syllables[1].text() == "me"
+    erhua = PinyinBoxes(1, erhua=True)
+    erhua.after = QLineEdit()
+    QTest.keyClicks(erhua.syllables[0], "na3")
+    QTest.keyClicks(erhua.tones[0], "rr")  # the second r is the meaning's
+    assert erhua.text() == "nar3" and erhua.after.text() == "r"
 
 
 
@@ -2562,6 +2643,35 @@ def test_a_box_of_the_test_of_two_characters_mixed_up_can_be_switched_to_autocor
         draw(pad, other, median)
     pad.finish_word(other)  # its Done: the last one checks the test
     assert win.gaps_checked and all(g.right for g in win.gaps)
+
+
+def test_a_gap_s_label_too_long_for_its_box_keeps_its_meaning_to_the_first_semicolon(app, tmp_path, monkeypatch):
+    """Their request of 2026-12-17: on the pen display (1920 × 1080), with three gaps, 爱好's label
+    over its box, its word with the gap and its meaning, "to like; to be fond of; to take pleasure
+    in; to be keen on", was shrunk until it could not be read. The pad shows its meaning to the first
+    semicolon instead, as large as the other labels."""
+    import re
+    from dataclasses import replace
+
+    from chinese_daily.window import Gap
+
+    store, win = mixed_up_comparison(app, tmp_path, monkeypatch)
+    win.render()
+    meaning = "to like; to be fond of; to take pleasure in; to be keen on"
+    win.gaps.append(Gap(replace(win.gaps[0].example, en=meaning), win.gaps[0].fits))
+    assert win._show_gap_pad()
+    pad = win.pad
+    pad.setGeometry(0, 0, 1920, 1080)
+
+    def plain(label: str) -> str:
+        return re.sub(r"<[^>]+>", "", label).replace("&nbsp;", " ")
+
+    assert plain(pad.labels[2]).endswith(meaning) and plain(pad.short_labels[2]).endswith("   to like")
+    assert [plain(s) for s in pad.short_labels[:2]] == [plain(lab).split(";")[0] for lab in pad.labels[:2]]
+    rects = pad._label_rects(2, pad._layout())
+    assert pad._fitting(rects, pad.labels[2], least=0.0)[2] < 0.75  # the whole label, shrunk
+    doc, _rect, scale = pad._fitting(rects, pad.labels[2], pad.short_labels[2], least=0.0)
+    assert scale == 1.0 and "fond" not in doc.toPlainText()
 
 
 def test_without_a_pen_display_the_test_of_two_characters_mixed_up_is_clicked(app, tmp_path, monkeypatch):

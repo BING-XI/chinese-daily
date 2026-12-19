@@ -170,6 +170,62 @@ def test_the_word_list_is_searched_and_put_in_order_of_score(app, store):
     assert win.page != "words" and "你" in texts(win)
 
 
+def test_a_play_button_in_a_row_of_the_word_list_says_the_word_and_the_list_stays(app, store):
+    """Their request of 2026-12-15: a small play button with no words on it, after each word's pinyin."""
+    from chinese_daily.theme import PLAY
+    from chinese_daily.window import ClickRow
+
+    day = store.study_day()
+    for word_id in (WO, NI):
+        store.learn(word_id, day - timedelta(days=2))
+    win = window(app, store)
+    played = []
+    win.speech.play = lambda kind, ref: played.append((kind, ref))
+    win.show_word_list()
+    QApplication.processEvents()
+    buttons = [b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "play"]
+    assert len(buttons) == 2
+    for b in buttons:
+        assert b.text() == "▶" and (b.width(), b.height()) == (PLAY, PLAY)
+        row = b.parentWidget()
+        while not isinstance(row, ClickRow):
+            row = row.parentWidget()
+        assert row.childAt(b.mapTo(row, b.rect().center())) is b  # the button takes its own clicks
+        b.click()
+        kind, ref = played[-1]
+        assert kind == "word" and store.word(ref).hanzi in re.sub(r"<[^>]+>", "", row.findChildren(QLabel)[0].text())
+    assert sorted(ref for _kind, ref in played) == sorted([WO, NI]) and win.page == "words"
+
+
+def test_the_done_page_says_when_the_day_s_round_comes_back_and_then_it_does(app, store):
+    """Their request of 2026-12-15: the day's round comes back store.ROUND_GAP after it is finished,
+    while words due that day are left; until then a finished round finished the day."""
+    from datetime import datetime
+
+    now = [datetime(2026, 11, 23, 10, 0).astimezone()]
+    store.clock = lambda: now[0]
+    day = store.study_day()
+    for back, word_id in enumerate((WO, NI, TA)):
+        store.learn(word_id, day - timedelta(days=3 + back))
+    win = window(app, store, Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False,
+                                      words_per_day=2))
+    s = win.session
+    for _ in range(100):
+        step = s.current()
+        if step.kind == "done":
+            break
+        now[0] += timedelta(seconds=20)
+        {"test": lambda: s.answer(True), "similar": s.finish_similar, "intro": s.finish_intro}[step.kind]()
+    still = store.due_ids(day)
+    assert len(still) == 1 and store.is_done(day)
+    win.render_done()
+    at = store.round_back(day).astimezone().strftime("%H:%M")
+    assert "Done for now" in texts(win) and f"word still due todaynext round at {at}" in texts(win)
+    now[0] = store.round_back(day)
+    win._ensure_session()
+    assert win.session is s and [st.ref for st in s.queue if st.kind == "test"] == still and not win.started
+
+
 def test_the_word_list_opens_from_a_round_between_tests_and_comes_back(app, store):
     day = store.study_day()
     store.learn(WO, day - timedelta(days=3))
@@ -548,7 +604,7 @@ def test_the_fields_of_settings_end_at_one_edge(app, store):
         QApplication.processEvents()
     page = win.scroll.widget()
     fields = [w for w in page.findChildren(QWidget) if isinstance(w, (QComboBox, QLineEdit)) and w.objectName() == "field"]
-    assert len(fields) == 6  # Writing pad, the sixth, since 2026-12-11
+    assert len(fields) == 8  # Writing pad, the sixth, since 2026-12-11; Model and llama.cpp server since 2026-12-15
     assert len({w.mapTo(page, QPoint(w.width(), 0)).x() for w in fields}) == 1
 
 

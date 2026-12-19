@@ -8,16 +8,20 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
 
 1. **Tests** of the words that are due: those whose reading, writing or speaking score is below
    80%, together with words not yet passed. A day's round tests at most **Words in a round** of
-   them (20 to begin with; see Settings), the most forgotten first. Any word tested in a round that day and
-   not yet passed comes before the rest, so a round left half done resumes where it stopped. A
-   comparison of similar words that is due counts as one of the words, by its own score. A word got
-   wrong comes back in the round until it is passed for the day
-   ([How a try is scored](reading.md#how-a-try-is-scored)).
-   Due words for which there is no room wait for a later round. When the day's round is done, the
-   day is done: the tray dot goes out, and the day counts towards the streak. **Keep going** (**K**)
-   on the done page starts another round of as many words as you like, the words still due first
-   and then words not yet due ([Filling a round](memory.md#filling-a-round)). Every try, in every
-   round, counts the same.
+   them (10 to begin with, since 15 December 2026, at their request; 20 until then; see Settings),
+   the most forgotten first. Any word tested in a round that day and not yet passed comes before the
+   rest, so a round left half done resumes where it stopped. A comparison of similar words that is
+   due counts as one of the words, by its own score. A word got wrong comes back in the round until
+   it is passed for the day ([How a try is scored](reading.md#how-a-try-is-scored)).
+   When the day's round is done, the tray dot goes out, and the day counts towards the streak. Three
+   hours after it was finished, the round comes back with the due words for which it had no room,
+   and the tray dot with it; a round that comes back counts only the words tested since it did, ends
+   without the sentences, poem and course's lesson that end the first, and does not come back once
+   no word due that day is left (since 15 December 2026, at their request; until then the day's
+   round finished the day, and the words it had no room for waited for the next day). **Keep going**
+   (**K**) on the done page starts another round of as many words as you like, the words still due
+   first and then words not yet due ([Filling a round](memory.md#filling-a-round)). Every try, in
+   every round, counts the same.
 2. **New words**, when you ask for them: **Learn 1 more word** on the done page adds the next, as
    often as you like. Settings can add a number of new words to each day's lesson without your
    asking (none by default; the very first lesson has one all the same). Words come in HSK 3.0
@@ -103,8 +107,8 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
    counts only the sentences there are to read, so a first lesson, of one word, promises none.
    With Meaning on, a sentence asks for its English in one box (since 4 December 2026; until then
    it was only shown, and nothing recorded whether it was understood). Since 15 December 2026 a
-   local language model grades it, element by element, and the result shows its mark and its
-   score as a percentage a few seconds after **Check** ([Sentence
+   language model on a llama.cpp server, the one chosen in Settings, grades it, and the result
+   shows its mark and its score as a percentage a few seconds after **Check** ([Sentence
    translations](reading.md#sentence-translations)). Until then a word check graded it, which
    counted the content words of the sentence's own English that the answer has. **A** accepts an
    answer not marked right, which changes its mark but not its percentage. Each word whose meaning
@@ -115,8 +119,8 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
    in `sentence_tries`, with their marks, scores and graders, and the credited tries in `attempts`
    with `via` "sentence:<id>".
 6. **Poems** unlock when you know 75% of their characters; the rest are explained.
-7. **The course's current lesson** ends the day's round (since 4 December 2026), with Tones on and
-   clips to ask about: the page of the first lesson of the [course](speaking.md#the-course-in-tones-and-sounds)
+7. **The course's current lesson** ends the day's first round (since 4 December 2026), with Tones on
+   and clips to ask about: the page of the first lesson of the [course](speaking.md#the-course-in-tones-and-sounds)
    not yet passed, where one run of its ten questions on hearing, or of its six words to say, is
    the day's practice of the tones. After the run Enter goes on; **Skip** passes the page by; and
    it does not come on a day the course was already practised. Until then a question on the tones
@@ -125,7 +129,10 @@ of test has a separate page ([reading](reading.md), [writing](writing.md),
    first of the six contrasts was never passed.
 
 The done page gives the words due tomorrow with the size of a round under them ("116 words due
-tomorrow, rounds of 20"), since a round tests that many and the rest wait.
+tomorrow, rounds of 10"), since a round tests that many and the rest wait. While words due that day
+are left, it says **Done for now** in place of **Done for today**, with the number of them and when
+the round comes back ("12 words still due today, next round at 15:27"); the tray's tooltip says
+when too.
 
 ## The study day
 

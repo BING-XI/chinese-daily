@@ -85,7 +85,8 @@ on.
 
 **W** on the home or done page opens the word list: every word begun so far, with its reading and
 writing ranges, and its speaking range where speaking tests can be given, along each row and then
-down; a row opens the word's page. **Order** puts the most recently begun first (**Newest**) or the
+down; a row opens the word's page, and the play button after its pinyin says the word (since 15
+December 2026, at their request). **Order** puts the most recently begun first (**Newest**) or the
 lowest score first (**Lowest score**, by the lowest of a word's scores that count). The search box
 (Ctrl+F) keeps the words whose characters, pinyin (with tone marks, tone numbers or neither) or
 meanings have what is typed, and Enter in it opens the first word found.
@@ -144,4 +145,7 @@ menu. Characters are shown in a book-style (serif) font, and Settings can switch
 (sans) one. **Writing pad** draws the characters on the pen display in that font, or in a brush
 style (see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). Settings also choose the voice, the sound output and the microphone, each by its
 PipeWire name, so that Speakers or Headphones stay chosen; the volume; and which pages play their
-sound of their own accord: new words, writing tests, answers, and sentences and poems.
+sound of their own accord: new words, writing tests, answers, and sentences and poems. Under
+**Grading**, **Model** chooses what grades the English typed for a sentence: the NLI model, or one of
+the language models on the llama.cpp server at the address in **llama.cpp server** (see [Sentence
+translations](reading.md#sentence-translations)).

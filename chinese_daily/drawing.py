@@ -370,7 +370,7 @@ class DrawingPad(QWidget):
         self.words: list[int] = []  # characters in each word, in order
         self.labels: list[str] = []  # each word's label (HTML), shown above its boxes
         self.label_pt = LABEL_PT  # the largest size of the labels' text (start), whose line their line is as high as
-        self.short_labels: list[str] = []  # each with one meaning, for a label too long for its room
+        self.short_labels: list[str] = []  # each shortened, for a label too long for its room (LessonWindow._pad_label)
         self.notes: list[str] = []  # each word's parts written so far (HTML), shown under its boxes
         self.explain = False  # whether there is room for notes
         self.skipped: set[int] = set()  # words skipped
@@ -394,9 +394,9 @@ class DrawingPad(QWidget):
               filled: list[bool] | None = None) -> None:
         """Boxes for the characters of one or more words; `words` gives each word's length,
         `given` the strokes of each character drawn for you, `font` the hanzi font to draw
-        strokes in, `labels` each word's label (HTML), `short_labels` each one with its first meaning
-        alone, for a label too long for its room, `explain` whether to leave room under
-        each word for the parts written (set_notes), `whole` whether each character is drawn
+        strokes in, `labels` each word's label (HTML), `short_labels` each one shortened
+        (LessonWindow._pad_label), for a label too long for its room, `explain` whether to leave
+        room under each word for the parts written (set_notes), `whole` whether each character is drawn
         whole (judged at the end, with no strokes given), and `filled` whether each is filled in on a
         re-test (every stroke given, in grey, and nothing to write: see the top of this file). With
         `copy` the boxes are for copying characters after a test: a box given every stroke is the
@@ -1093,7 +1093,7 @@ class DrawingPad(QWidget):
                 continue
             if layout.beside:
                 self._paint_block(p, rect, text.replace(PIECE_GAP, "<br>"))
-            else:  # the label, or else its first meaning alone, and that shrunk as far as need be
+            else:  # the label, or else its shorter form (short_labels), and that shrunk as far as need be
                 short = self.short_labels[word] if word < len(self.short_labels) else ""
                 # never cut off (their request, 2026-12-06, when the larger labels were, at MIN_TEXT_SCALE)
                 self._paint_line(p, self._label_rects(word, layout), text, bottom=True, shorter=short, least=0.0)

@@ -4,7 +4,7 @@ its label (1 right; ½ one element wrong or missing, such as who, when or a moda
 meaning, a reversed negation, or two or more elements wrong). The file stays out of the repository,
 since some of its answers come from lessons.
 
-    venv/bin/python -I tools/measure_translation.py [--graders words,nli,model] [--runs 3]
+    venv/bin/python -I tools/measure_translation.py [--graders words,nli,model] [--runs 3] [--server URL] [--model NAME]
 
 Each grader's marks are counted against the labels: the marks that match, the ticks for answers not
 right and the crosses for right ones, for all the answers and for those from lessons. The language
@@ -13,8 +13,9 @@ that the runs show how far its marks vary. Every grader also grades
 the traps in data/grading/traps.tsv (the sentence, an answer, its label and a group, the answers of a
 group being meant to get the same mark): wrong answers with a claim of being right added, the same
 answer in capitals or without its question mark, and fluent answers with a wrong meaning. The language
-model needs LM Studio, and is loaded as the app loads it if there is room on the graphics card. Each
-grader's results go to data/grading/<grader>-<date>.json.
+model is the one named by --model on the llama.cpp server at --server (Settings' by default), loaded
+as the app loads it where no other model is loaded there. Each grader's results go to
+data/grading/<grader>-<date>.json, the language model's to data/grading/model-<its name>-<date>.json.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from chinese_daily import translation as tr  # noqa: E402
 from chinese_daily.paths import CONTENT_DB, PROJECT  # noqa: E402
+from chinese_daily.settings import Settings  # noqa: E402
 
 FOLDER = PROJECT / "data" / "grading"
 
@@ -105,7 +107,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--graders", default="words,nli,model")
     ap.add_argument("--runs", type=int, default=3, help="times the language model grades each answer")
+    ap.add_argument("--server", help="the llama.cpp server's address (default: Settings')")
+    ap.add_argument("--model", help="the language model's name on it (default: Settings')")
     args = ap.parse_args(argv)
+    settings = Settings.load()
+    server, model = args.server or settings.grading_server, args.model or settings.grading_model
     rows = labelled()
     graders = args.graders.split(",")
     if "words" in graders:
@@ -122,9 +128,11 @@ def main(argv: list[str] | None = None) -> int:
         report(f"NLI model ({tr.NLI_MODEL}, processor)", rows, [grades], seconds)
         save("nli", rows, [grades])
     if "model" in graders:
-        grader = tr.Grader()
+        if not model:
+            ap.error("give the language model's name with --model")
+        grader = tr.Grader(server, model)
         if grader.language_model() is None:
-            print("\nlanguage model: not to be had (see the log above)")
+            print(f"\nlanguage model: {model} not to be had on {server}")
             return 1
         runs, seconds, judged = [], [], []
         for k in range(args.runs):
@@ -134,12 +142,13 @@ def main(argv: list[str] | None = None) -> int:
                 j = grader.judge(r["zh"], r["en"], r["typed"])
                 seconds.append(time.monotonic() - started)
                 score = min(1.0, max(0.0, int(j["score"]) / 100))
-                grades.append(tr.Grade(score, tr.mark(score), tr.MODEL))
+                grades.append(tr.Grade(score, tr.mark(score), model))
                 judged.append({"run": k, "zh": r["zh"], "typed": r["typed"], "judgement": j})
                 print(f"  run {k + 1}: {r['label']:>3} {round(100 * score):>3}  {r['zh']}  {r['typed']}", flush=True)
             runs.append(grades)
-        report(f"language model ({tr.MODEL})", rows, runs, seconds)
-        save("model", rows, runs, {"judgements": judged})
+        grader.close()
+        report(f"language model ({model} on {server})", rows, runs, seconds)
+        save(f"model-{model}", rows, runs, {"judgements": judged})
     return 0
 
 

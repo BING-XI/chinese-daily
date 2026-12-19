@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QS
 
 from . import autostart
 from . import theme as t
+from . import translation
 from .audio import outputs
 from .microphone import inputs
 from .settings import Settings
@@ -107,6 +108,18 @@ class SettingsForm(QWidget):
         self.autoplay = {key: t.toggle(name, getattr(settings, key)) for key, name in AUTOPLAY}
         self._row(grid, "Play automatically", self._toggles(list(self.autoplay.values())), fill=True)
 
+        # what grades the English typed for a sentence (translation.py; their request of 2026-12-15)
+        grid = self._section(lay, "Grading")
+        self.server = QLineEdit(settings.grading_server)
+        self.server.setObjectName("field")
+        self.server.setFont(t.font(font_size))
+        self.server.setPlaceholderText(Settings.grading_server)
+        self.server.setMinimumWidth(260)
+        self.model = self._combo(self._models(settings.grading_server), settings.grading_model, "not on the server")
+        self._row(grid, "Model", self.model)
+        self._row(grid, "llama.cpp server", self.server)
+        self.server.editingFinished.connect(self._server_changed)
+
         grid = self._section(lay, "Start-up")
         self.login = t.toggle("Start at login", autostart.enabled())
         self._row(grid, "", self.login)
@@ -149,20 +162,31 @@ class SettingsForm(QWidget):
         else:
             grid.addWidget(what, row, 1, Qt.AlignLeft | Qt.AlignVCenter)
 
-    def _combo(self, items: list[tuple[str, str]], current: str) -> QComboBox:
+    def _combo(self, items: list[tuple[str, str]], current: str, missing: str = "not connected") -> QComboBox:
         """A list to pick from, by (value, name); a current value not among them (a sound device
-        not connected now) stays, so that saving keeps it."""
+        not connected now, a model not on the server) stays, named with `missing`, so that saving
+        keeps it."""
         box = t.Select()
         box.setObjectName("field")
         box.setFont(t.font(self.font_size))
         box.setCursor(Qt.PointingHandCursor)
         box.setMinimumWidth(260)
+        self._fill(box, items, current, missing)
+        return box
+
+    @staticmethod
+    def _fill(box: QComboBox, items: list[tuple[str, str]], current: str, missing: str) -> None:
+        box.clear()
         for value, name in items:
             box.addItem(name, value)
         if current and box.findData(current) < 0:
-            box.addItem(f"{current} (not connected)", current)
+            box.addItem(f"{current} ({missing})", current)
         box.setCurrentIndex(max(0, box.findData(current)))
-        return box
+
+    @staticmethod
+    def _models(server: str) -> list[tuple[str, str]]:
+        """The graders to pick from: the NLI model, then the models on the llama.cpp server."""
+        return [("", "NLI model"), *((name, name) for name in translation.server_models(server))]
 
     @staticmethod
     def _toggles(buttons: list[QWidget]) -> QWidget:
@@ -175,6 +199,13 @@ class SettingsForm(QWidget):
         return holder
 
     # ------------------------------------------------------------ use
+    def _server(self) -> str:
+        return translation.server_url(self.server.text()) or Settings.grading_server
+
+    def _server_changed(self) -> None:
+        """Another server address typed: the models on that server to pick from."""
+        self._fill(self.model, self._models(self._server()), self.model.currentData(), "not on the server")
+
     def _preview(self) -> None:
         self.preview(self.voice.currentData(), self.output.currentData(), self.volume.value())
 
@@ -192,6 +223,8 @@ class SettingsForm(QWidget):
         s.audio_output = self.output.currentData()
         s.microphone = self.microphone.currentData()
         s.volume = self.volume.value()
+        s.grading_server = self._server()
+        s.grading_model = self.model.currentData()
         for key, b in self.autoplay.items():
             setattr(s, key, b.isChecked())
         if self.login.isChecked() != autostart.enabled():

@@ -750,23 +750,34 @@ class LessonWindow(QMainWindow):
     def _pad_label(self, w: Word, short: bool = False) -> str:
         """A word's label on the pad (HTML, one line): its pinyin and first two meanings, or for a
         word written from one of them (Session._prompt), that one alone (up to three meanings). With
-        `short`, its pinyin and first meaning, which the pad shows where the label is too long for its
-        word's boxes, before shrinking it (drawing.py); none for a word written from one of them.
-        The meanings are in PAD_LABEL_PT and in ink, and the pinyin beside them in PAD_READING_PT,
-        larger still, as a copy's label has them (_copy_label; their request of 2026-12-06); pinyin
-        alone is in PAD_LABEL_PT. Until then the pinyin was in PAD_LABEL_PT and the meanings in
-        15 pt, grey beside the pinyin."""
-        if short and self.prompt != "both":
+        `short`, the label the pad shows where this one is too long for its word's boxes, before
+        shrinking it (drawing.py): its pinyin and its first meaning up to the first semicolon, or for
+        a word written from its meanings, as few of their pieces between semicolons as no other word
+        begun fits (Store.clear_from); none for a word written from its pinyin, nor where every piece
+        is needed. Until their request of 2026-12-18 it had the whole first meaning (爱好's "to like; to
+        be fond of; to take pleasure in; to be keen on"), and a word written from its meanings had
+        none. The meanings are in PAD_LABEL_PT and in ink, and the pinyin beside them in
+        PAD_READING_PT, larger still, as a copy's label has them (_copy_label; their request of
+        2026-12-06); pinyin alone is in PAD_LABEL_PT. Until then the pinyin was in PAD_LABEL_PT and
+        the meanings in 15 pt, grey beside the pinyin."""
+        if short and self.prompt == "pinyin":
             return ""
         pieces = []
         if self.prompt != "meaning":
             size = PAD_READING_PT if self.prompt == "both" else PAD_LABEL_PT
             pieces.append(f"<span style='font-size:{size}pt'>{pinyin_html(w.pinyin)}</span>")
         if self.prompt == "meaning":  # the meanings are what the word is written from
-            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape('; '.join(w.meanings[:3]))}</span>")
+            shown = "; ".join(w.meanings[:3])
+            if short:
+                cut = mn.split_meaning(shown)
+                shown = next(("; ".join(cut[:n]) for n in range(1, len(cut))
+                              if self.store.clear_from(w.id, "meaning", ["; ".join(cut[:n])])), "")
+                if not shown:
+                    return ""
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape(shown)}</span>")
         elif self.prompt == "both":
-            shown = w.meanings[:1 if short else 2]
-            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape('; '.join(shown))}</span>")
+            shown = "; ".join(mn.split_meaning(w.meanings[0])[:1] if short and w.meanings else w.meanings[:2])
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape(shown)}</span>")
         return PIECE_GAP.join(pieces)
 
     @staticmethod
@@ -942,6 +953,10 @@ class LessonWindow(QMainWindow):
                 log.info("no writing tests: no pen display among the screens (%s)",
                          ", ".join(f"{s.manufacturer()} {s.model()} {s.name()}".strip() for s in QApplication.screens()))
             self.session = Session(self.store, self.settings, writing=writing, speaking=speaks)
+            self.started = False
+            self._prefetch()
+        elif not self.session.queue and self.store.round_back(day) is not None and not self.store.is_done(day):
+            self.session.build()  # the day's round has come back (Store.round_back)
             self.started = False
             self._prefetch()
         elif not self.session.queue and self.session.queue_follow_ups():
@@ -1609,8 +1624,11 @@ class LessonWindow(QMainWindow):
         lay.addWidget(self._seal(150))
         lay.addSpacing(6)
         again = self.store.follow_ups(status.day)  # words learned today, still to be read again
+        back = self.store.round_back(status.day)  # when the day's round comes back, with the words still due
+        still = (self.store.due_ids(status.day, self.writing_possible(), self.speaking_possible())
+                 if back is not None and back < self.store.day_end(status.day) else [])
         lay.addWidget(label("完成了！", 34, family=self.hanzi_font, align=Qt.AlignCenter))
-        lay.addWidget(label("Done for now" if again else "Done for today", 12, MUTED, align=Qt.AlignCenter))
+        lay.addWidget(label("Done for now" if again or still else "Done for today", 12, MUTED, align=Qt.AlignCenter))
         lay.addSpacing(18)
         stats = [
             (str(status.streak), "day streak" if status.streak == 1 else "days streak"),
@@ -1624,6 +1642,10 @@ class LessonWindow(QMainWindow):
         if again:
             at = max(again[0][1], self.store.now()).astimezone().strftime("%H:%M")
             stats.insert(5, (str(len(again)), f"{'word' if len(again) == 1 else 'words'} to read again from {at}"))
+        if still:
+            at = max(back, self.store.now()).astimezone().strftime("%H:%M")
+            stats.insert(len(stats) - 1, (str(len(still)), f"{'word' if len(still) == 1 else 'words'} still due "
+                                                           f"today<br>next round at {at}"))
         lay.addLayout(self._tile_grid(stats))
         poems = self.store.unlocked_poems()
         if poems:
@@ -2927,7 +2949,8 @@ class LessonWindow(QMainWindow):
             sylls = py.split_marked(w.pinyin)
         except ValueError:
             sylls = []
-        box = PinyinBoxes(len(sylls) or len(w.hanzi), self.settings.test_tones, width)
+        box = PinyinBoxes(len(sylls) or len(w.hanzi), self.settings.test_tones, width,
+                          erhua=bool(sylls) and sylls[-1].base != sylls[-1].plain)
         if len(sylls) == len(w.hanzi):  # a syllable for each character
             keys = [(ch, s.base, s.tone) for ch, s in zip(w.hanzi, sylls)]
             for i, key in enumerate(keys):
@@ -2946,13 +2969,17 @@ class LessonWindow(QMainWindow):
     def _chain_tabs(self, fields: list[QWidget]) -> None:
         """Tab goes through the boxes typed into in order, a word's pinyin boxes one by one (none
         filled in on a re-test: _fill_in_right); Backspace in an empty box goes back to the end of
-        the box before (eventFilter)."""
+        the box before (eventFilter); letters typed after a word's last tone number go on into its
+        first meaning box typed into (PinyinBoxes.after)."""
         boxes = [b for f in fields for b in (f.boxes() if isinstance(f, PinyinBoxes) else [f] if not f.isReadOnly() else [])]
         for a, b in zip(boxes, boxes[1:]):
             QWidget.setTabOrder(a, b)
         self.box_order = boxes
         for b in boxes:
             b.installEventFilter(self)
+        for pinyin, meanings in self.inputs:
+            if isinstance(pinyin, PinyinBoxes):
+                pinyin.after = next((m for m in meanings if not m.isReadOnly()), None)
 
     def _meaning_boxes(self, w: Word, width: int, least: int | None = None) -> list[QLineEdit]:
         """A box for each meaning the word's test asks for (Store.uses_required), in any order."""
@@ -4061,19 +4088,24 @@ class LessonWindow(QMainWindow):
         if pad is None or not chars or not all(chars):
             return False
         pad.start(chars, [1] * len(chars), font=self.pad_font, labels=[self._gap_label(g) for g in self.gaps],
-                  whole=[True] * len(chars))
+                  short_labels=[self._gap_label(g, short=True) for g in self.gaps], whole=[True] * len(chars))
         if not self.quiet:
             pad.show_on(pen_display())
         return True
 
-    def _gap_label(self, gap: Gap) -> str:
+    def _gap_label(self, gap: Gap, short: bool = False) -> str:
         """A gap's label on the pad (HTML, one line): its word with the gap, as the test's page has
-        it, and the word's meaning, in the sizes of a copy's label (_copy_label)."""
+        it, and the word's meaning, in the sizes of a copy's label (_copy_label). With `short`, the
+        meaning up to its first semicolon, which the pad shows where the label is too long for its
+        box, before shrinking it (drawing.py). Until their request of 2026-12-17 there was none, and
+        爱好's label, with its meaning "to like; to be fond of; to take pleasure in; to be keen on",
+        was shrunk over its one box until it could not be read."""
         before, _fits, after = gap.example.parts()
         pieces = [f"<span style='font-family:\"{self.hanzi_font}\";font-size:{PAD_READING_PT}pt'>"
                   f"{html.escape(before)}＿＿{html.escape(after)}</span>"]
-        if gap.example.en:
-            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape(gap.example.en)}</span>")
+        meaning = "; ".join(mn.split_meaning(gap.example.en)[:1]) if short else gap.example.en
+        if meaning:
+            pieces.append(f"<span style='font-size:{PAD_LABEL_PT}pt'>{html.escape(meaning)}</span>")
         return PIECE_GAP.join(pieces)
 
     def _judge_gaps(self) -> None:
@@ -4687,7 +4719,8 @@ class LessonWindow(QMainWindow):
     def render_word_list(self, back: str | None = None) -> None:
         """Every word begun so far, with its reading and writing scores, and its speaking score
         when speaking tests can be given, along each row and then down; a row opens the word's
-        page. Writing and speaking have no score until the word has been passed by reading.
+        page, and the play button after its pinyin says the word (since their request of
+        2026-12-15). Writing and speaking have no score until the word has been passed by reading.
 
         Above the words (since 2026-12-04; until then the list came in one order, with no way to
         find a word in it): a search box, which keeps the words whose characters, pinyin (with or
@@ -4820,7 +4853,7 @@ class LessonWindow(QMainWindow):
         self.list_found = [m.word_id for m in mems]
         total = self.store.known_count()
         self.count.setText(plural(total, "word") if len(mems) == total else f"{len(mems)} of {plural(total, 'word')}")
-        widths = (84, 104, None, 60, 64, 60, 64) + ((60, 64) if speaks else ())
+        widths = (84, 104, t.PLAY, None, 60, 64, 60, 64) + ((60, 64) if speaks else ())
 
         def heading() -> QWidget:
             """The column names, over each column of words."""
@@ -4828,7 +4861,7 @@ class LessonWindow(QMainWindow):
             hl = QHBoxLayout(head)
             hl.setContentsMargins(12, 0, 12, 4)
             hl.setSpacing(14)
-            for width, name in zip(widths, ("", "", "", "Reading", "", "Writing", "", "Speaking", "")):
+            for width, name in zip(widths, ("", "", "", "", "Reading", "", "Writing", "", "Speaking", "")):
                 lab = label(name.upper(), 8.5, MUTED, bold=True, wrap=False)
                 if width:
                     lab.setFixedWidth(width)
@@ -4848,6 +4881,16 @@ class LessonWindow(QMainWindow):
         def blank() -> QWidget:
             return QWidget()
 
+        def play(word_id: str) -> QPushButton:
+            """A small round button that says the word; a click elsewhere on the row opens the word's page."""
+            b = QPushButton("▶")
+            b.setObjectName("play")
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFont(t.font(7.5))
+            b.clicked.connect(lambda _checked=False: self.speech.play("word", word_id))
+            return b
+
         rows = []
         for m in mems:
             w = self.store.word(m.word_id)
@@ -4862,6 +4905,7 @@ class LessonWindow(QMainWindow):
             cells = [
                 label(hanzi_html(w.hanzi, w.pinyin), 20, family=self.hanzi_font, wrap=False),
                 label(pinyin_html(w.pinyin), 12, wrap=False),
+                play(m.word_id),
                 label(html.escape(gloss), 11, MUTED),
                 read_bar,
                 label(read_text, 10.5, wrap=False),
@@ -4876,22 +4920,24 @@ class LessonWindow(QMainWindow):
                     cells += [bar, label(text, 10.5, wrap=False)]
                 else:
                     cells += [blank(), label("new", 10.5, wrap=False)]
-            for cell in cells:
+            for cell in cells[:2] + cells[3:]:  # the play button takes its own clicks
                 cell.setAttribute(Qt.WA_TransparentForMouseEvents)
             cells = t.on_baseline(cells)  # the characters' baseline: they hung below the rest until 5 December 2026
             row = ClickRow()
             rl = QHBoxLayout(row)
             rl.setContentsMargins(12, 6, 12, 6)
             rl.setSpacing(14)
-            for width, cell in zip(widths, cells):
-                cell.setAttribute(Qt.WA_TransparentForMouseEvents)
+            for i, (width, cell) in enumerate(zip(widths, cells)):
+                if i != 2:
+                    cell.setAttribute(Qt.WA_TransparentForMouseEvents)
                 if width:
                     cell.setFixedWidth(width)
                 rl.addWidget(cell, 0 if width else 1, Qt.AlignTop)
             row.clicked.connect(lambda wid=m.word_id: self.render_word(wid))
             rows.append(row)
         if rows:
-            self.list_holder.addWidget(t.Columns(rows, min_width=620 + 152 * speaks, most=2, spacing=(28, 2), head=heading))
+            self.list_holder.addWidget(t.Columns(rows, min_width=620 + t.PLAY + 14 + 152 * speaks, most=2, spacing=(28, 2),
+                                                 head=heading))
 
     def _find_in_list(self) -> None:
         """Ctrl+F on the word list: the cursor goes to its search box."""

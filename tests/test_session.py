@@ -507,6 +507,40 @@ def test_the_day_s_round_tests_the_words_a_day_most_forgotten_first_and_the_rest
     assert not any(st.practice for st in s.queue)
 
 
+def test_the_day_s_round_comes_back_three_hours_after_it_is_finished_while_words_due_are_left(env):
+    """Their request of 2026-12-15: until then a round once finished finished the day, and the due
+    words it had no room for waited for the next day. A round that comes back counts only the words
+    tested since it did, and has no sentences, poems or course's lesson, which come in the first."""
+    from chinese_daily.store import ROUND_GAP
+
+    store, clock, _ = env
+    day = store.study_day()
+    ids = due_by_score(store, 7)
+    settings = Settings(new_per_day=0, sentences_per_day=3, words_per_day=3)
+    tested: list[str] = []
+    rounds = 0
+    while store.due_ids(day):
+        status = store.status(0, goal=3)
+        s = Session(store, settings)
+        words = {st.ref for st in s.queue if st.kind == "test" and st.direction != "similar"}
+        groups = {st.ref for st in s.queue if st.kind == "similar"}  # each counts as a word
+        assert status.waiting and not status.done and 0 < len(words | groups) == status.due + status.similar <= 3
+        assert words <= set(ids) and not words & set(tested)
+        tested += words
+        seen = run_day(s, clock)
+        assert (seen["sentence"] > 0) == (rounds == 0)  # the sentences come in the first round only
+        assert store.is_done(day) and store.streak(day) == 1
+        clock.advance(seconds=ROUND_GAP.total_seconds() - 60)
+        assert store.is_done(day) and not Session(store, settings).queue  # not back yet
+        clock.advance(seconds=60)
+        rounds += 1
+    assert rounds >= 3 and sorted(tested) == sorted(ids)
+    status = store.status(0, goal=3)
+    assert not store.is_done(day) and not status.waiting and status.done  # nothing left to come back with
+    assert not Session(store, settings).queue
+    assert store.study_day() == day
+
+
 def test_a_day_s_round_left_half_done_goes_on_where_it_was(env):
     store, clock, _ = env
     ids = due_by_score(store, 6)

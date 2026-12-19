@@ -116,6 +116,9 @@ NEW_GROUPS = {"meaning": NEW_SIMILAR, "shape": NEW_SHAPES, "sound": NEW_SOUNDS}
 SOUND_MOST = 4  # the characters of a group read alike, at most: as many as a look-alike group's
 SHAPE_EXAMPLES = 3  # the words with each look-alike character that its test draws from
 TONE_MISTAKE_DAYS = 7  # the tone mistakes listed are those of this many study days, today included
+# the day's round comes back this long after it was last finished, while words due that day are left
+# (their request of 2026-12-15; until then a round finished the day)
+ROUND_GAP = timedelta(hours=3)
 GAP = re.compile(r"\[([^\]]+)\]")  # the gap in a similar-words example: 我们几点[到]北京？
 FAMILY_MOST = 6  # the words begun listed for each character of a word (Store.families)
 MIN_USES = 2  # the uses a word's test asks for from the first, if it has as many (since 2026-12-10; until then 1)
@@ -355,6 +358,7 @@ class Status:
     streak: int
     similar: int = 0  # groups of similar words to compare today
     follow: int = 0  # words learned today that are due to be read again now
+    waiting: bool = False  # whether the day's round is waiting: not yet finished, or come back (ROUND_GAP)
 
     @property
     def left(self) -> int:
@@ -477,7 +481,16 @@ class Store:
         ).fetchone()
 
     def is_done(self, day: date) -> bool:
-        return self._day_row(day)[0] is not None
+        """Whether the day's round was finished less than ROUND_GAP ago: after that it comes back
+        (round_back). Until 2026-12-15 a round once finished finished the day."""
+        back = self.round_back(day)
+        return back is not None and self.now() < back
+
+    def round_back(self, day: date) -> datetime | None:
+        """When the day's round comes back, ROUND_GAP after it was last finished, with the words due
+        that day and not yet passed (Session.build); None while it hasn't been finished that day."""
+        finished = self._day_row(day)[0]
+        return datetime.fromisoformat(finished) + ROUND_GAP if finished else None
 
     def complete_day(self, day: date) -> None:
         self._day_row(day)
@@ -1318,13 +1331,14 @@ class Store:
                     if self.speaking_counts(m) and spoken[m.word_id].due(day)]
         return out
 
-    def clear_from(self, word_id: str, shown: str) -> bool:
+    def clear_from(self, word_id: str, shown: str, meanings: list[str] | None = None) -> bool:
         """Whether a test showing only the word's pinyin ("pinyin") or only its meanings ("meaning")
         leaves no doubt which word it means: no other word begun, written with other characters,
-        has the same pinyin, or fits every one of the meanings. A word with no English meaning to
-        check is never clear, since the test asks for its meaning or shows it."""
+        has the same pinyin, or fits every one of the meanings, or of the `meanings` given where the
+        test shows only those (a label shortened on the pad, LessonWindow._pad_label). A word with no
+        English meaning to check is never clear, since the test asks for its meaning or shows it."""
         w = self.word(word_id)
-        senses = mn.senses(w.meanings)
+        senses = mn.senses(w.meanings if meanings is None else meanings)
         if not senses or not mn.senses(w.answers()):
             return False
         others = [o for o in (self.word(m.word_id) for m in self.all_memory()) if o.hanzi != w.hanzi]
@@ -1637,12 +1651,14 @@ class Store:
         items = sorted([("word", w) for w in ways] + [("group", g) for g in groups], key=score)[:n]
         return [ref for kind, ref in items if kind == "word"], [ref for kind, ref in items if kind == "group"]
 
-    def round_words(self, day: date) -> set[str]:
-        """The words tested in rounds on `day`: not counting tests that read a word again by the
+    def round_words(self, day: date, since: datetime | None = None) -> set[str]:
+        """The words tested in rounds on `day`, or only from `since` on (the day's round that has come
+        back counts the words tested since it did): not counting tests that read a word again by the
         clock or fill a gap, nor a character credited from a longer word written (practice tries)."""
-        return {r[0] for r in self.db.execute(
-            "SELECT DISTINCT word_id FROM attempts WHERE day=? AND practice=0 AND direction<>'similar'",
-            (day.isoformat(),))}
+        sql = "SELECT DISTINCT word_id FROM attempts WHERE day=? AND practice=0 AND direction<>'similar'"
+        if since is None:
+            return {r[0] for r in self.db.execute(sql, (day.isoformat(),))}
+        return {r[0] for r in self.db.execute(sql + " AND at>=?", (day.isoformat(), since.isoformat()))}
 
     def passed_on(self, day: date) -> list[str]:
         """Words passed on `day`, in any direction, and groups of similar words passed."""
@@ -1938,9 +1954,10 @@ class Store:
         return [self._poem(r[0]) for r in self.db.execute("SELECT poem_id FROM poems_unlocked ORDER BY rowid")]
 
     # ------------------------------------------------------------ status and reminders
-    def status(self, new_per_day: int, writing: bool = False, speaking: bool = False, goal: int = 20) -> Status:
+    def status(self, new_per_day: int, writing: bool = False, speaking: bool = False, goal: int = 10) -> Status:
         """Where the day stands, for a round of `goal` words (settings.words_per_day; see session.py):
-        done once its round is done and no word learned that day is due to be read again."""
+        done while its round is done (is_done), or has come back with nothing left to test, and no
+        word learned that day is due to be read again."""
         day = self.study_day()
         ways: dict[str, list[str]] = {}
         for w, d in self.due(day, writing, speaking):
@@ -1948,15 +1965,17 @@ class Store:
         new_left = len(self.new_ids(day, len(ways), new_per_day))
         follow = len(self.follow_ups_due(day))
         due = similar = 0
-        if not self.is_done(day):  # what the day's round has left (Session.build)
-            tried = self.round_words(day)
+        waiting = not self.is_done(day)
+        if waiting:  # what the day's round has left (Session.build)
+            back = self.round_back(day)
+            tried = self.round_words(day, back)
             room = max(0, goal - len(tried) - new_left)
             words, groups = self.most_urgent(day, {w: d for w, d in ways.items() if w not in tried},
                                              self.due_similar(day), room)
             due = sum(1 for w in ways if w in tried) + len(words)
             similar = len(groups)
-        done = self.is_done(day) and not follow
-        return Status(day, done, due, new_left, self.streak(day), similar, follow)
+            waiting = back is None or bool(due or similar or new_left)
+        return Status(day, not waiting and not follow, due, new_left, self.streak(day), similar, follow, waiting)
 
     def claim_reminder(self, day: date, slot: str) -> bool:
         cur = self.db.execute("INSERT OR IGNORE INTO notified VALUES (?,?)", (day.isoformat(), slot))

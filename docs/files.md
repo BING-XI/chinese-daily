@@ -53,5 +53,5 @@ Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`), with the ico
 `data/hare-icons/chinese-daily.ico` (since 7 December 2026; `tools/install_desktop.py` makes all three).
 The speech models, and the NLI model that grades a sentence's English where the language model
 can't, are in the Hugging Face cache: `HF_HUB_CACHE`, else `HF_HOME`'s `hub` folder, else
-`~/.cache/huggingface/hub`. The language model itself, `qwen/qwen4-35b-a3b`, is in LM Studio's
-models folder.
+`~/.cache/huggingface/hub`. The language models are the llama.cpp server's: the app names the one
+chosen in Settings, and the server loads it from where its own settings say.

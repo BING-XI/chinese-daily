@@ -1,14 +1,17 @@
 """
 Rounds of tests as a queue of steps: tests and new words, then the day's sentences and poems.
 
-A round tests at most as many words as the settings give for a day (settings.words_per_day). The most
-urgent come first: words tested in a round that day and not yet passed, then the words due (see
-memory.py) and the groups of similar words due, each group counting as a word, from the lowest score
-up (Store.most_urgent). The day's round tests only words that are due, less those already tested in
-rounds that day, so that a round left half done is taken up where it stopped. Once it is done the day
-is done, and a due word it had no room for waits for a later round. Another round (next_round) may
-follow whenever you like, filled up with words not due when fewer are due (_fillers); every try, in
-any round, counts the same.
+A round tests at most as many words as the settings give (settings.words_per_day, "Words in a round":
+10 since their request of 2026-12-15, 20 until then). The most urgent come first: words tested in a
+round that day and not yet passed, then the words due (see memory.py) and the groups of similar words
+due, each group counting as a word, from the lowest score up (Store.most_urgent). The day's round tests
+only words that are due, less those already tested in rounds that day, so that a round left half done
+is taken up where it stopped. Once it is done, it is done for store.ROUND_GAP (three hours), and then
+comes back with the words due that day and not yet passed, if any are left, less those tested since it
+came back (Store.round_back). Finishing it once keeps the day's streak. Until their request of
+2026-12-15 a finished round finished the day, and a due word it had no room for waited for the next
+day. Another round (next_round) may follow whenever you like, filled up with words not due when fewer
+are due (_fillers); every try, in any round, counts the same.
 
 A test asks for the pinyin and the meaning of a word. Tests come in groups: each page tests 1 to √n
 words, at random, where n is the number of words learned so far. At most PAD_CHARS characters are
@@ -97,12 +100,13 @@ A tone a word changes is taught as it is got wrong: when a try gets wrong the to
 the word says otherwise than its character alone, or in the neutral tone (tones.changes), an explainer
 page of that tone's rule follows the result, once a day for each word.
 
-Hearing the tones is practised in the course (course.py), not among a round's tests: the day's round
-ends with the course's current lesson (Step "course", after the sentences and poems), where one run of
-its questions, or of its words to say, is the day's practice. Until 2026-12-04 a question on the tones
-of a word not begun came after every sixth page of word tests instead (hearing.py; the Tones page
-still asks them, in runs), while the course, which teaches one tone at a time, went unopened: 152
-syllables were answered that way with 86 right, and the first of its six contrasts was never passed.
+Hearing the tones is practised in the course (course.py), not among a round's tests: the day's first
+round ends with the course's current lesson (Step "course", after the sentences and poems, which also
+come only in the first round), where one run of its questions, or of its words to say, is the day's
+practice. Until 2026-12-04 a question on the tones of a word not begun came after every sixth page of
+word tests instead (hearing.py; the Tones page still asks them, in runs), while the course, which
+teaches one tone at a time, went unopened: 152 syllables were answered that way with 86 right, and the
+first of its six contrasts was never passed.
 
 The settings say what is tested (settings.drawing, speech, test_pinyin, test_tones, test_meaning). A
 reading test asks for the meaning, the pinyin or both. With tones not tested, a tone typed or said
@@ -245,7 +249,8 @@ class Session:
         new = s.new_ids(self.day, len(ways), self.settings.new_per_day)
         introduced = s.introduced_on(self.day)
         self.new_today = new + [w for w in introduced if w not in new]
-        tried = s.round_words(self.day)
+        back = s.round_back(self.day)  # set once the day's round has been finished: it is done, or has come back
+        tried = s.round_words(self.day, None if more or done else back)
         goal = self.settings.words_per_day
         unfinished = [w for w in ways if w in tried]  # tested in a round today and not yet passed
         room = max(0, goal - len(unfinished)) if more else 0 if done else max(0, goal - len(tried) - len(new))
@@ -274,7 +279,8 @@ class Session:
         self.words_today = {st.ref for st in steps} | set(self.held) | set(new) | set(similar)
         if not (more or done):  # the day's round counts the words it has passed already
             self.words_today |= tried - set(ways)
-        self.tail_built = done or more  # the sentences and poems come once a day, in its round
+        # the sentences, poems and course's lesson come once a day, in its first round
+        self.tail_built = done or more or back is not None
         self.tail_done = 0
         self.queue_follow_ups()
 
@@ -481,7 +487,7 @@ class Session:
             self.queue.append(Step("course"))
 
     def course_lesson(self) -> crs.Unit | None:
-        """The course's lesson that ends the day's round: its current one (course.current), with
+        """The course's lesson that ends the day's first round: its current one (course.current), with
         tones tested, unless the course was already practised today."""
         if not self.settings.test_tones or self.store.course_tried(self.day):
             return None

@@ -48,7 +48,7 @@ class TrayApp:
         self.another_hare()  # before the window is made, so that it shows this icon
         self.mic = Microphone(self.settings.microphone)
         self.hearing = Hearing()
-        self.marker = Marker()
+        self.marker = Marker(self.settings)
         self.window = LessonWindow(self.store, self.settings, self.speech, self.mic, self.hearing, self.marker)
         self.window.status_changed.connect(self.refresh)
 
@@ -151,10 +151,15 @@ class TrayApp:
             self.tray.setToolTip(f"{APP_NAME}: {todo} waiting ({streak})")
         else:
             again = self.store.follow_ups(st.day)  # words learned today, to be read again later
+            back = self.store.round_back(st.day)  # when the day's round comes back, with the words still due
             if again:
                 at = again[0][1].astimezone().strftime("%H:%M")
                 words = f"{len(again)} word{'s' * (len(again) != 1)}"
                 self.tray.setToolTip(f"{APP_NAME}: done for now, {words} to read again from {at} ({streak})")
+            elif (back is not None and back < self.store.day_end(st.day)
+                  and self.store.due_ids(st.day, self.window.writing_possible(), self.window.speaking_possible())):
+                at = max(back, self.store.now()).astimezone().strftime("%H:%M")
+                self.tray.setToolTip(f"{APP_NAME}: done for now, next round at {at} ({streak})")
             else:
                 self.tray.setToolTip(f"{APP_NAME}: done for today ({streak})")
         # The badge counts what's left; while the lesson waits it shows at least 1.
@@ -198,6 +203,8 @@ class TrayApp:
         if self.store.claim_reminder(day, passed[-1]) and not self.window.isVisible():
             st = self.store.status(self.settings.new_per_day, self.window.writing_possible(),
                                    self.window.speaking_possible(), self.settings.words_per_day)
+            if not st.waiting:  # the day's round has come back with no word left to test
+                return
             todo = self._todo(st)
             body = todo[:1].upper() + todo[1:] if todo else "Today's reading"
             body += " waiting."

@@ -201,7 +201,7 @@ are in `content/sounds.toml`, and the records are counted from `data/speech.json
 
 **C** on the home or done page, or the **Pronunciation** link there, opens the course
 (`chinese_daily/course.py`), added on 2 December 2026 for learning to hear and say the tones one at
-a time, and the sounds you have failed. Its current lesson also ends the day's round
+a time, and the sounds you have failed. Its current lesson also ends the day's first round
 ([lesson](lesson.md#the-parts-of-a-lesson)). It is a
 list of lessons, each with its page, its questions on hearing and its words to say, and each with how
 its hearing and its saying stand. Enter opens the first lesson not yet passed.

@@ -17,7 +17,7 @@ from . import theme as t
 from .memory import RIGHT, THRESHOLD, WRITE_RIGHT, consolidation
 from .session import RETRIES
 from .settings import Settings
-from .store import POEM_UNLOCK_SHARE
+from .store import POEM_UNLOCK_SHARE, ROUND_GAP
 
 
 def _pct(x: float) -> str:
@@ -26,6 +26,12 @@ def _pct(x: float) -> str:
 
 def _hour(h: int) -> str:
     return f"{h:02d}:00"
+
+
+def _hours(gap) -> str:
+    """A length of time in whole hours: "3 hours"."""
+    n = round(gap.total_seconds() / 3600)
+    return f"{n} hour" if n == 1 else f"{n} hours"
 
 
 def day_text(s: Settings) -> str:
@@ -41,9 +47,10 @@ def day_text(s: Settings) -> str:
         f"<p>The study day runs from {_hour(s.day_starts_hour)} to {_hour(s.day_starts_hour)}, and its work "
         f"comes in rounds. A round tests up to {s.words_per_day} words: those that are due, the weakest "
         f"first. {own}</p>"
-        "<p>The day's first round finishes the day and keeps the streak. It ends with "
+        "<p>The day's first round keeps the streak, and it ends with "
         f"{sentences}a poem once you know {_pct(POEM_UNLOCK_SHARE)} of its characters, and the course's "
-        "lesson on the tones.</p>"
+        f"lesson on the tones. The day's round comes back {_hours(ROUND_GAP)} after it is finished, with "
+        "the words still due that day, if any are left.</p>"
         f"<p>The page that follows offers two things more. <b>Learn {more}</b> brings {brings} of the "
         "course. <b>Keep going</b> (K) starts another round: the words still due, and after them words "
         "not due, each drawn the oftener the weaker it is.</p>"

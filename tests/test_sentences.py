@@ -143,14 +143,18 @@ def test_an_answer_not_marked_right_can_be_accepted(app, store):
 
 
 def test_an_answer_with_some_of_the_sentences_content_words_shows_their_share(app, store):
+    def first_content_word(en):
+        return next((w for w in mn.sentence_words(en) if w not in mn.STOP), "")
+
     win = window(app, store)
-    sent = a_sentence(store)
+    # a sentence of more than one content word: "Is this Tom's?", of one, failed the test until
+    # 2026-12-15 when it came up
+    sent = next(s for s in store.choose_sentences(40, [])
+                if shown_words(store, s) and 0 < mn.sentence_share(s.en, first_content_word(s.en)) < 1)
     win.session.queue = [Step("sentence", sent.id)]
     win.render()
-    content = [w for w in mn.sentence_words(sent.en) if w not in mn.STOP]
-    typed = content[0]
+    typed = first_content_word(sent.en)
     share = mn.sentence_share(sent.en, typed)
-    assert 0 < share < 1, sent.en
     win.sentence_box.setText(typed)
     win.shown_at -= 2
     win._enter()
@@ -207,16 +211,17 @@ def test_an_answer_waits_for_its_grade_from_the_grading_process_then_shows_and_r
     win._enter()  # Next waits for the grade
     win.accept_meaning()  # and so does A
     assert store.sentences_done(store.study_day()) == 0 and not win.sentence_try.accepted
-    marker.graded.emit(2, translation.Grade(0.0, 0.0, translation.MODEL))  # not this answer's
+    marker.graded.emit(2, translation.Grade(0.0, 0.0, "qwen4-35b-a3b"))  # not this answer's
     assert win.sentence_try.asked == 1
-    marker.graded.emit(1, translation.Grade(0.75, 1.0, translation.MODEL))
+    marker.graded.emit(1, translation.Grade(0.75, 1.0, "qwen4-35b-a3b"))
     assert rich("<b>✓&nbsp;75%</b>") in page_text(win)
-    assert footer_buttons(win) == {"Next  ⏎": True}
+    # Back as well where the lesson's start left a page before the sentence, which varies
+    assert footer_buttons(win) == {"Next  ⏎": True, **({"Back": True} if win.kept else {})}
     credit = win._sentence_credit()
     assert credit == shown_words(store, sent)
     win._enter()
     assert store.db.execute("SELECT typed, mark, accepted, score, grader FROM sentence_tries").fetchall() == [
-        (sent.en, 1.0, 0, 0.75, translation.MODEL)]
+        (sent.en, 1.0, 0, 0.75, "qwen4-35b-a3b")]
     assert {r[0] for r in store.db.execute("SELECT word_id FROM attempts WHERE via LIKE 'sentence:%'")} == {
         w for w in credit if store.memory(w).learned}
 
@@ -238,7 +243,7 @@ def test_an_answer_graded_nearly_right_can_be_accepted_and_keeps_its_percentage(
     win._enter()
     marker.graded.emit(1, translation.Grade(0.5, 0.5, translation.NLI_MODEL))
     assert rich("<b>≈&nbsp;50%</b>") in page_text(win)
-    assert footer_buttons(win) == {"Accept my answer  ·  A": True, "Next  ⏎": True}
+    assert footer_buttons(win) == {"Accept my answer  ·  A": True, "Next  ⏎": True, **({"Back": True} if win.kept else {})}
     win.accept_meaning()
     assert rich("<b>✓&nbsp;50%</b>") in page_text(win)
     win._enter()

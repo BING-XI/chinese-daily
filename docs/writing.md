@@ -22,8 +22,14 @@ its meaning appear beside it, as they do in the window. The label goes on one li
 word's boxes, and the parts on one line under them. With two words, where that gives bigger boxes,
 each word gets a row of its own, with its label, parts and
 Skip button in a column to the left of its boxes. A label too long for its room shows its first
-meaning alone, and is shrunk to fit only if that is still too long, so that the boxes keep their
-size; it also keeps clear of the Skip button of the word before it. A label on its line is shrunk as
+meaning alone, up to its first semicolon, or for a word written from its meanings, as few of their
+pieces between semicolons as no other word begun fits ("to love" for 爱, where 喜欢 fits "to like; to
+be fond of"). It is shrunk to fit only if that is still too long, so that the boxes keep their
+size; it also keeps clear of the Skip button of the word before it. Until 18 December 2026 the first
+meaning was shown whole (爱好's "to like; to be fond of; to take pleasure in; to be keen on"), and a
+label written from meanings alone had no shorter form; they asked for the change the day after a
+gap's label in a comparison was shortened the same way
+([Look-alike characters](reading.md#look-alike-characters)). A label on its line is shrunk as
 far as it needs to be, and is no longer cut off (since 6 December 2026, at their request, after the
 larger labels were cut off on pages of three one-character words: 59 of 249 labels written from
 meanings alone, in the course's first 600 words). Until then it was shrunk to 60% at most and cut off

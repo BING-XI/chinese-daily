@@ -188,6 +188,16 @@ def senses(meanings: list[str]) -> list[str]:
     return [" ".join(ws) for ws in _senses(tuple(meanings))]
 
 
+def split_meaning(text: str) -> list[str]:
+    """A meaning's pieces between its semicolons, a semicolon in brackets left in its piece: "to
+    like; to be fond of" gives "to like" and "to be fond of" (a label shortened on the pad,
+    LessonWindow._pad_label)."""
+    inside = _top_level_groups(text)
+    cuts = [i for i, ch in enumerate(text) if ch == ";" and not any(a < i < b for a, b in inside)]
+    pieces = [text[a + 1:b] for a, b in zip([-1, *cuts], [*cuts, len(text)])]
+    return [p.strip() for p in pieces if p.strip()]
+
+
 def words(text: str) -> tuple[str, ...]:
     text = text.lower().replace("’", "'")
     ws = [w.strip("'") for w in re.findall(r"[a-z0-9']+", text)]

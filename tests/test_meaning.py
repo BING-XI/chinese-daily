@@ -68,6 +68,14 @@ def test_senses():
     assert m.senses(NI) == ["you"]
 
 
+def test_a_meaning_splits_at_its_semicolons_outside_brackets():
+    assert m.split_meaning("to like; to be fond of;  to take pleasure in;") == [
+        "to like", "to be fond of", "to take pleasure in"]
+    within = 'to begin (with ...) (as in 从 + {noun} + 入手: "to begin with {noun}; to take {noun} as one\'s start")'
+    assert m.split_meaning(within) == [within]  # 入手's
+    assert m.split_meaning("") == []
+
+
 def test_plain_meanings_drop_grammar_jargon():
     assert m.plain(LE) == []
     assert m.plain(DE) == ["of; 's"]
