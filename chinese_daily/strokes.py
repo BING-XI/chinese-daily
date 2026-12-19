@@ -36,10 +36,11 @@ by itself, at once: nothing waits for the rest, and the stroke is written when e
 A part and its whole stroke, or two parts that share a segment, cannot both be written. A stroke begun
 in parts may still be written whole: a part that lies along it (on average within GONE_OVER of it as
 drawn) was gone over, and is dropped, uncounted. A part that does not was another stroke: it is judged
-again, as if drawn last, and is wrong (Writing.stray) if it is no stroke then (their request,
-2026-12-19: a 丿 atop 土 in 地, as in 他's 亻, was taken as 𠃌's bar, and vanished, uncounted, when 𠃌
-was written whole; 阝's 丨 in 那, taken as part of ㇌ while ㇆'s upright had the place of that 丨, is that
-丨 again). Until then a
+again, as if drawn last, and is wrong (Writing.stray) if it is no stroke then, though in a character
+drawn whole it may yet be messy (their request, 2026-12-19: a 丿 atop 土 in 地, as in 他's 亻, was
+taken as 𠃌's bar, and vanished, uncounted, when 𠃌 was written whole; 阝's 丨 in 那, taken as part of ㇌
+while ㇆'s upright had the place of that 丨, is that 丨 again; 止's tall 丨 in 些, taken as part of 匕's
+乚 while 止's 一, drawn steeply, had the place of 匕's 丿, is messy). Until then a
 part alone got "This stroke turns a corner, so the pen must stay down as you round it". (From 03:08 to
 04:08 on 2026-12-06 a part was kept on the pad, neither right nor wrong, until a later stroke made the
 whole stroke with it, and within 2.5 times PLACE; a wrong stroke that only looked like such a part
@@ -567,7 +568,7 @@ class Writing:
     near: list[bool] = field(default_factory=list)  # whether each stroke was taken as only nearly right
     placed: list[bool] = field(default_factory=list)  # whether each was taken for lying where the box has it (_in_place)
     # strokes taken as parts of a turning stroke, dropped when it was written whole, and no stroke when
-    # judged again: wrong, as drawn, in the order dropped (_went_over)
+    # judged again: wrong, unless messy (messy), as drawn, in the order dropped (_went_over)
     stray: list[list[Point]] = field(default_factory=list)
 
     def __post_init__(self):
@@ -1066,10 +1067,25 @@ class Writing:
         return {"short": "Too short", "long": "Too long", "angle": "Wrong angle"}.get(fault, "Wrong place")
 
     def messy(self, wrong: list[list[Point]]) -> dict[int, list[int]]:
-        """Which of the wrong strokes (as drawn, in the order drawn) are messy: each one's index in
-        `wrong`, and the printed strokes it is taken as (several for strokes written in one). See
-        the top of this file. A messy stroke taken as a turning stroke written in part drops the
-        parts written of it, uncounted (_drop_parts)."""
+        """Which of the wrong strokes (as drawn, in the order drawn) are messy: each one's index, and
+        the printed strokes it is taken as (several for strokes written in one). See the top of this
+        file. A messy stroke taken as a turning stroke written in part drops the parts written of it
+        (_drop_parts), which may show one to be no stroke: it joins `stray`, and may be messy too,
+        found again with the rest (their request, 2026-12-19: 止's tall 丨 in 些 of 14 December, taken
+        as part of 乚, was otherwise left wrong). Its index follows those of `wrong`, in the order the
+        strokes joined `stray`."""
+        since = len(self.stray)
+        for _ in range(len(self.char.medians) + 1):  # each round takes a part back, of which there are few
+            had = len(self.stray)
+            found = self._messy(wrong + self.stray[since:])
+            if len(self.stray) == had:
+                break
+        return found
+
+    def _messy(self, wrong: list[list[Point]]) -> dict[int, list[int]]:
+        """Which of the wrong strokes are messy, by their index in `wrong`, the strokes written as they
+        are (messy). A messy stroke taken as a turning stroke written in part drops the parts written
+        of it (_drop_parts)."""
         owners = self.owners()
         done = self.done
         free = [k for k in range(len(self.char.medians)) if k not in done]  # not written, or written in part

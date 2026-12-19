@@ -1854,7 +1854,8 @@ def test_a_character_drawn_whole_under_the_mark_with_nothing_wrong_that_reads_ri
 # of across it; and 在 in 在家, whose 丨 crosses its 丿. Then, from 2026-12-19, 地 drawn whole twice with a
 # 丿 atop 土, as in 他's 亻, and 𠃌 messy (14:50) or right (17:25); 那 copied (14:42), with ㇆ written in
 # two; and 欢 written with autocorrect on 2026-12-12 (its two wrong strokes left out), with a
-# horizontal above 欠. And 道 drawn whole on 2026-12-13, whose 自 has its ㇆ drawn too tall.
+# horizontal above 欠. And 道 drawn whole on 2026-12-13, whose 自 has its ㇆ drawn too tall; and 些 drawn whole on
+# 2026-12-14, whose 止 has its short 一 drawn rising at 40°.
 DRAWN = {
     "现": [
         [(254, 159), (265, 196), (272, 234), (276, 273), (277, 312), (279, 351), (280, 390), (282, 429),
@@ -2004,6 +2005,24 @@ DRAWN = {
         [(523, 83), (527, 83), (532, 85), (536, 87), (540, 87), (545, 88), (549, 89), (553, 91),
          (558, 92), (562, 93), (566, 93), (571, 94), (575, 95), (579, 96), (584, 98), (588, 99)],
     ],
+    "些 with 止's 一 steep": [
+        [(113, 640), (138, 630), (181, 614), (223, 594), (266, 577), (309, 560), (352, 543), (395, 528),
+         (439, 513), (483, 497), (527, 485), (570, 469), (613, 452), (657, 437), (701, 424), (744, 409)],
+        [(302, 95), (303, 123), (306, 154), (307, 185), (308, 216), (309, 246), (310, 277), (304, 307),
+         (299, 338), (299, 369), (302, 400), (301, 431), (296, 461), (293, 492), (292, 522), (294, 551)],
+        [(513, 93), (520, 112), (527, 139), (532, 167), (534, 195), (534, 224), (534, 253), (534, 281),
+         (535, 309), (537, 338), (537, 366), (538, 395), (537, 423), (539, 451), (538, 468), (538, 440)],
+        [(560, 299), (572, 289), (584, 278), (596, 267), (608, 257), (620, 246), (632, 235), (644, 225),
+         (656, 215), (669, 205), (681, 194), (693, 183), (704, 173), (716, 162), (729, 152), (738, 148)],
+        [(825, 99), (826, 113), (817, 142), (806, 171), (797, 200), (792, 230), (793, 261), (795, 291),
+         (797, 322), (802, 351), (831, 346), (860, 336), (889, 327), (919, 319), (949, 313), (979, 310)],
+        [(836, 228), (832, 217), (843, 210), (853, 201), (863, 193), (874, 186), (885, 178), (895, 171),
+         (906, 163), (918, 157), (930, 151), (941, 144), (952, 138), (964, 131), (976, 125), (987, 119)],
+        [(108, 700), (163, 679), (219, 658), (277, 642), (336, 632), (395, 626), (454, 621), (514, 618),
+         (574, 617), (633, 618), (693, 621), (753, 624), (812, 628), (872, 630), (931, 632), (991, 635)],
+        [(140, 765), (194, 769), (249, 767), (304, 764), (359, 759), (413, 756), (468, 754), (523, 752),
+         (578, 751), (632, 751), (687, 750), (742, 749), (797, 748), (851, 747), (906, 745), (961, 744)],
+    ],
 }
 
 
@@ -2147,6 +2166,26 @@ def test_a_part_dropped_for_a_messy_stroke_is_judged_again_and_may_move_the_othe
     assert w.labels[3:6] == [12, 6, 7]  # the 一 inside 自, as the bar of ㇆ and the first two 一
     assert w.messy(wrong) == {0: [4], 1: [5], 3: [0]}
     assert w.stray == [] and w.owners()[-1] == 6 and {6, 7, 8} <= w.done
+
+
+def test_a_stroke_shown_to_be_no_stroke_by_a_messy_one_may_be_messy_itself(pad, store):
+    """些 drawn whole on 2026-12-14: 止's tall 丨 was taken as part of 匕's 乚, and 乚, drawn small, is
+    messy, which drops that part. Judged again, the 丨 is in the wrong place for 止's (whose short 一,
+    drawn rising at 40°, was taken as 匕's 丿), so it was wrong until their request of 2026-12-19;
+    found again with the messy strokes, it is messy, as 止's tall 丨. 匕's own 丿 stays wrong: 止's 一
+    is no horizontal even as messy, so one stroke is wrong either way."""
+    from PySide6.QtGui import QFontDatabase
+
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters")
+    pad.reader = FakeReader(own=0.5)
+    pad.start([store.strokes("些")], whole=[True], font="Noto Serif CJK SC")
+    for stroke in DRAWN["些 with 止's 一 steep"]:
+        draw(pad, 0, stroke)
+    [r] = pad.results()
+    box = pad.boxes[0]
+    assert box.messy == {0: [5], 2: [0]} and r.messy == 2 and r.mistakes == 1
+    assert box.wrong_ink[2] == box.inked[2]  # 止's tall 丨, the third stroke drawn
 
 
 def test_with_autocorrect_a_part_found_to_be_another_stroke_fades_in_red_and_counts_as_wrong(pad, store):

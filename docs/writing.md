@@ -112,13 +112,16 @@ stroke any way, and a part is held to closer limits than a whole stroke (within 
 1.6 times its length, 30 degrees), because a short straight line is easily like one; it is never
 "nearly right". A stroke begun in parts may still be written whole, and its parts are then dropped,
 uncounted, if they lie along it (on average within 100 units of it as drawn). A part that does not was
-another stroke: it is judged again, as if drawn last, and is wrong if it is no stroke then, and with
-autocorrect it fades in red as a wrong stroke does (since 19 December, at their request: in 地 drawn
-whole that day, a 丿 atop 土, as in 他's 亻, was taken as 𠃌's bar and vanished when 𠃌 was written
-whole). Replayed on the 1,005 characters drawn whole in the stroke log up to 19 December, 13 have a
-part that is now wrong: the 丿 of 地, once on 13 December and five times on 19 December; a horizontal
-under 去's ㄙ on 12 December; 止's tall 丨 in 些 on 14 December, drawn so far off that it fits no
-stroke; and five of 6 to 10 December drawn far from the character asked (过 as 时, for one). Written
+another stroke: it is judged again, as if drawn last, and is wrong if it is no stroke then, though in
+a character drawn whole it may yet be messy; with autocorrect it fades in red as a wrong stroke does
+(since 19 December, at their request: in 地 drawn whole that day, a 丿 atop 土, as in 他's 亻, was
+taken as 𠃌's bar and vanished when 𠃌 was written whole). Replayed on the 1,005 characters drawn whole
+in the stroke log up to 19 December, 13 have a part that is now no stroke. It is wrong in 11: the 丿
+of 地, once on 13 December and five times on 19 December; a horizontal under 去's ㄙ on 12 December;
+and four of 6 to 10 December drawn far from the character asked. It is messy in two: 过 of 6
+December, drawn as 时, and 些 of 14 December, whose tall 丨 of 止 had been taken as part of 匕's 乚,
+because 止's short 一, drawn rising at 40°, had been taken as 匕's 丿. 匕's own 丿 is still wrong
+there: 止's 一 is no horizontal even as messy, so one stroke is wrong either way. Written
 with autocorrect, a horizontal above 欠 in 欢 on 12 December is wrong too. A part that lies along its
 stroke, as in 到 on 9 December (41 units), stays uncounted. 阝's 丨 in 那, taken as part of ㇌ because
 ㇆'s upright had been taken as that 丨, is that 丨 again, and so is the first inner 一 of 自 in 道, taken
