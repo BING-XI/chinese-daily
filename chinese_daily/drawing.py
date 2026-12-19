@@ -25,7 +25,9 @@ Printed strokes are drawn in
 the hanzi font of the reading pages (glyphs.py). A right stroke is replaced by the printed stroke,
 drawn at the printed size and place in the box, whatever the size and place of your writing, as are
 hints and the answer. A wrong one shows red and fades, and the top of the pad says why ("Wrong place",
-"Too short").
+"Too short"). A stroke taken as part of a turning stroke, and shown right, that turns out to be no
+stroke once that stroke is written whole (strokes.Writing.stray; their request of 2026-12-19) counts as
+wrong then, and fades in red too.
 
 A character can start with a third of its strokes, chosen at random, already written for you (see
 LessonWindow and strokes.strokes_to_give): they look like your own, the rest has to fit with them, and
@@ -48,8 +50,10 @@ stroke drawn whole back. **Done** at the end of the label line, or Enter in the 
 word, judges the strokes of the word's characters drawn whole in the order drawn, with the same checks
 (until 2026-12-05 Undo stood just left of Done, 8 px apart, and Done cannot be taken back): right
 ones are replaced by the printed strokes and wrong ones stay red, and a stroke drawn once the
-character is complete is wrong too. Each character is then read as a reader would (recognise.py): one
-that reads as another (末 drawn for 未, 不 with its vertical through the top line, read as 木) shows that
+character is complete is wrong too, as is a part of a turning stroke that is no stroke once that
+stroke is written whole, right or messy (strokes.Writing.stray). Each character is then read as a
+reader would (recognise.py): one that reads as another (末 drawn for 未, 不 with its vertical through
+the top line, read as 木) shows that
 character in red in its box's corner, with your strokes as drawn over the printed ones in pale red,
 and its word scores at most MISREAD_SCORE, just under the mark
 for right, unless you accept your writing (A in the lesson window). In one that does not, a wrong
@@ -526,7 +530,9 @@ class DrawingPad(QWidget):
                 self._check_inked(box, keep_wrong=True)
                 box.reading = self.reader.read(box.inked, box.char.ch) if box.inked and not box.checked else None
                 if box.wrong_ink and not (box.reading is not None and box.reading.misread):
+                    since = len(box.writing.stray)
                     box.messy = box.writing.messy(box.wrong_ink)
+                    self._count_stray(box, since, keep_wrong=True)  # after the messy ones, whose places they keep
                 box.judged = True
                 if box.reading is not None:
                     self._log_reading(box)
@@ -537,8 +543,10 @@ class DrawingPad(QWidget):
     def _check_inked(self, box: _Box, keep_wrong: bool) -> None:
         """Check the strokes drawn freehand in the order drawn, each as the pen would have had it
         lift: a wrong one, or one drawn once the character is complete, counts as wrong (and with
-        `keep_wrong` stays, in wrong_ink)."""
+        `keep_wrong` stays, in wrong_ink), and so does an earlier one that a stroke shows to be no
+        stroke (_count_stray)."""
         for drawn in box.inked:
+            since = len(box.writing.stray)
             verdict = None if box.complete else box.writing.add(drawn)
             if verdict is not None and verdict.tap:
                 continue
@@ -548,6 +556,17 @@ class DrawingPad(QWidget):
                 box.wrong += 1
                 if keep_wrong:
                     box.wrong_ink.append(drawn)
+            self._count_stray(box, since, keep_wrong)
+
+    def _count_stray(self, box: _Box, since: int, keep_wrong: bool) -> list[list[Point]]:
+        """Count as wrong the strokes the judge has found to be no stroke since it had `since` of them:
+        each taken as part of a turning stroke, and dropped when that was written whole
+        (strokes.Writing.stray); with `keep_wrong` they stay, in wrong_ink. They are returned."""
+        stray = box.writing.stray[since:]
+        box.wrong += len(stray)
+        if keep_wrong:
+            box.wrong_ink += stray
+        return stray
 
     def set_freehand(self, i: int, on: bool) -> None:
         """Switch the character in box i, if not yet finished, to freehand (drawn whole and judged
@@ -825,6 +844,10 @@ class DrawingPad(QWidget):
     def _to_char(self, p: QPointF, rect: QRectF) -> Point:
         return ((p.x() - rect.x()) / rect.width() * 1024, (p.y() - rect.y()) / rect.height() * 1024)
 
+    def _from_char(self, p: Point, rect: QRectF) -> QPointF:
+        """Where a point of the character square lies on the pad, in the box at `rect` (_to_char undone)."""
+        return QPointF(rect.x() + p[0] / 1024 * rect.width(), rect.y() + p[1] / 1024 * rect.height())
+
     # ------------------------------------------------------------ input
     def _control_at(self, pos: QPointF) -> tuple[Callable[[], None], QRectF] | None:
         """The half of a switch or the button under the pen, as (what it does, its place)."""
@@ -891,6 +914,7 @@ class DrawingPad(QWidget):
                 self.stroke_done.emit()
             self.update()
             return
+        since = len(box.writing.stray)
         verdict = box.writing.add(drawn)
         if verdict.tap:
             self.update()
@@ -902,6 +926,8 @@ class DrawingPad(QWidget):
             self.message_timer.start(MESSAGE_MS)
         if verdict.ok:
             box.misses = 0
+            for stray in self._count_stray(box, since, keep_wrong=False):  # shown right until now: it fades in red
+                self._fade([self._from_char(p, rect) for p in stray], at)
             if box.complete:
                 self.current = self._next_open(at)
         else:

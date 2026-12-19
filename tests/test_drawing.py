@@ -1851,7 +1851,10 @@ def test_a_character_drawn_whole_under_the_mark_with_nothing_wrong_that_reads_ri
 
 # Three characters drawn whole on 2026-12-11 (data/strokes.jsonl), each stroke cut to 16 points: 现 in
 # 出现, whose 见 has its 丨 and 𠃍 drawn too tall; 在 in 现在, whose 一 lies at the top of its 丿 instead
-# of across it; and 在 in 在家, whose 丨 crosses its 丿.
+# of across it; and 在 in 在家, whose 丨 crosses its 丿. Then, from 2026-12-19, 地 drawn whole twice with a
+# 丿 atop 土, as in 他's 亻, and 𠃌 messy (14:50) or right (17:25); 那 copied (14:42), with ㇆ written in
+# two; and 欢 written with autocorrect on 2026-12-12 (its two wrong strokes left out), with a
+# horizontal above 欠. And 道 drawn whole on 2026-12-13, whose 自 has its ㇆ drawn too tall.
 DRAWN = {
     "现": [
         [(254, 159), (265, 196), (272, 234), (276, 273), (277, 312), (279, 351), (280, 390), (282, 429),
@@ -1911,6 +1914,96 @@ DRAWN = {
         [(355, 476), (427, 453), (497, 423), (568, 396), (640, 372), (713, 350), (786, 330), (860, 311),
          (904, 359), (904, 435), (894, 510), (887, 586), (875, 661), (856, 734), (800, 756), (724, 757)],
     ],
+    "地 with a 丿, 𠃌 messy": [
+        [(344, 93), (329, 101), (314, 112), (298, 122), (283, 132), (267, 142), (252, 152), (236, 162),
+         (221, 173), (205, 183), (190, 194), (175, 204), (160, 215), (144, 225), (129, 236), (114, 247)],
+        [(226, 173), (226, 214), (227, 254), (227, 295), (228, 336), (228, 376), (226, 417), (223, 457),
+         (222, 498), (223, 539), (221, 579), (218, 620), (216, 660), (207, 700), (201, 739), (195, 775)],
+        [(291, 678), (279, 694), (265, 710), (249, 723), (233, 736), (216, 748), (199, 760), (182, 771),
+         (165, 783), (147, 794), (129, 804), (111, 815), (93, 825), (75, 836), (58, 847), (41, 859)],
+        [(96, 490), (100, 480), (114, 476), (128, 475), (142, 473), (156, 472), (170, 470), (184, 469),
+         (198, 467), (212, 465), (226, 463), (240, 460), (254, 458), (268, 455), (282, 453), (296, 451)],
+        [(500, 141), (486, 223), (480, 308), (475, 393), (468, 478), (455, 562), (439, 646), (422, 730),
+         (408, 813), (481, 855), (566, 858), (651, 850), (735, 835), (818, 817), (903, 810), (982, 817)],
+        [(642, 225), (642, 260), (643, 295), (642, 330), (641, 365), (638, 400), (635, 435), (630, 469),
+         (626, 504), (622, 539), (617, 574), (613, 608), (610, 643), (609, 678), (610, 713), (620, 746)],
+        [(380, 407), (434, 370), (505, 344), (576, 315), (645, 282), (712, 247), (778, 209), (844, 171),
+         (887, 227), (902, 302), (908, 378), (899, 453), (877, 526), (854, 599), (809, 657), (734, 663)],
+    ],
+    "地 with a 丿, 𠃌 right": [
+        [(308, 90), (296, 104), (281, 118), (267, 131), (252, 143), (236, 156), (221, 168), (205, 180),
+         (189, 192), (174, 204), (159, 216), (143, 228), (127, 239), (111, 250), (95, 262), (79, 272)],
+        [(196, 205), (191, 215), (186, 259), (177, 302), (169, 345), (162, 389), (154, 432), (147, 476),
+         (141, 519), (137, 563), (136, 607), (136, 651), (139, 695), (141, 739), (137, 783), (131, 823)],
+        [(318, 728), (302, 724), (281, 735), (260, 749), (240, 761), (219, 774), (199, 786), (178, 798),
+         (157, 810), (137, 823), (116, 836), (97, 850), (78, 865), (60, 881), (43, 898), (31, 912)],
+        [(44, 476), (62, 476), (82, 477), (102, 476), (122, 476), (142, 474), (161, 473), (181, 472),
+         (201, 471), (221, 470), (241, 469), (261, 469), (281, 469), (301, 469), (321, 469), (341, 468)],
+        [(462, 141), (459, 221), (448, 301), (441, 381), (426, 460), (427, 541), (423, 621), (408, 700),
+         (404, 779), (467, 820), (545, 837), (626, 836), (706, 837), (786, 831), (866, 827), (941, 808)],
+        [(636, 209), (633, 243), (629, 280), (624, 317), (619, 354), (615, 391), (612, 429), (609, 466),
+         (606, 503), (603, 540), (599, 578), (595, 615), (588, 652), (582, 688), (576, 725), (575, 759)],
+        [(344, 563), (418, 533), (491, 501), (566, 469), (639, 436), (709, 397), (777, 353), (842, 306),
+         (908, 284), (902, 363), (886, 442), (872, 521), (863, 601), (836, 677), (791, 721), (711, 726)],
+    ],
+    "那 copied": [
+        [(95, 142), (118, 133), (145, 126), (172, 125), (199, 123), (227, 120), (254, 118), (281, 117),
+         (309, 117), (336, 118), (363, 119), (391, 119), (418, 118), (445, 117), (473, 116), (499, 116)],
+        [(508, 115), (524, 169), (527, 228), (525, 288), (524, 348), (529, 408), (527, 468), (522, 527),
+         (518, 587), (510, 647), (503, 707), (496, 766), (469, 817), (422, 855), (384, 901), (333, 930)],
+        [(296, 143), (312, 198), (317, 258), (319, 319), (317, 380), (311, 441), (300, 501), (286, 560),
+         (272, 620), (256, 679), (236, 736), (209, 791), (175, 842), (133, 886), (89, 928), (42, 959)],
+        [(99, 350), (130, 345), (162, 343), (194, 340), (226, 337), (258, 334), (290, 333), (322, 333),
+         (354, 334), (386, 336), (418, 337), (450, 337), (482, 336), (514, 336), (546, 336), (578, 339)],
+        [(96, 623), (123, 618), (152, 616), (181, 615), (211, 615), (240, 613), (269, 611), (298, 609),
+         (326, 605), (355, 602), (384, 598), (413, 594), (442, 592), (471, 589), (500, 587), (529, 587)],
+        [(691, 166), (687, 208), (680, 250), (673, 291), (665, 333), (657, 374), (650, 416), (644, 458),
+         (639, 499), (635, 542), (633, 584), (633, 626), (634, 668), (641, 710), (653, 750), (667, 790)],
+        [(689, 153), (761, 140), (837, 149), (908, 179), (958, 231), (923, 298), (871, 354), (815, 407),
+         (751, 450), (748, 499), (814, 539), (876, 584), (899, 657), (887, 731), (836, 787), (762, 792)],
+    ],
+    "欢 by autocorrect": [
+        [(535, 179), (554, 175), (580, 174), (606, 171), (632, 169), (658, 168), (684, 168), (710, 168),
+         (736, 167), (762, 167), (788, 165), (814, 165), (840, 164), (866, 164), (892, 163), (917, 163)],
+        [(905, 284), (902, 334), (888, 382), (868, 428), (843, 471), (815, 513), (785, 553), (753, 591),
+         (720, 629), (685, 665), (648, 699), (608, 730), (567, 758), (526, 787), (483, 813), (437, 831)],
+        [(611, 184), (596, 185), (583, 193), (570, 202), (558, 212), (546, 222), (534, 233), (523, 244),
+         (511, 255), (501, 266), (490, 278), (480, 290), (469, 302), (461, 315), (453, 328), (447, 343)],
+        [(85, 224), (118, 198), (199, 204), (280, 202), (361, 202), (406, 256), (389, 335), (363, 412),
+         (336, 488), (303, 562), (264, 633), (221, 701), (176, 769), (130, 836), (82, 901), (26, 959)],
+        [(692, 395), (695, 437), (700, 478), (707, 519), (715, 561), (723, 602), (730, 643), (737, 685),
+         (743, 726), (750, 767), (758, 808), (769, 849), (786, 887), (814, 918), (851, 937), (892, 937)],
+        [(571, 288), (605, 272), (644, 277), (683, 283), (723, 284), (763, 282), (802, 279), (842, 279),
+         (882, 281), (921, 284), (961, 287), (944, 311), (920, 342), (896, 374), (873, 407), (849, 438)],
+        [(72, 223), (69, 264), (65, 305), (69, 347), (81, 387), (98, 424), (117, 461), (138, 498),
+         (161, 532), (187, 565), (215, 595), (248, 621), (283, 642), (321, 660), (359, 678), (396, 696)],
+    ],
+    "道 with 自's ㇆ messy": [
+        [(96, 924), (121, 871), (151, 819), (182, 768), (222, 725), (274, 748), (313, 792), (358, 832),
+         (409, 862), (462, 891), (516, 915), (572, 934), (631, 946), (690, 950), (750, 947), (808, 935)],
+        [(101, 338), (136, 333), (174, 338), (211, 338), (249, 333), (286, 327), (304, 349), (302, 387),
+         (296, 424), (290, 461), (282, 498), (274, 535), (271, 573), (275, 610), (283, 647), (291, 684)],
+        [(145, 116), (158, 119), (171, 122), (184, 125), (197, 128), (210, 132), (222, 138), (234, 144),
+         (246, 150), (257, 158), (267, 166), (278, 175), (288, 184), (298, 193), (307, 203), (316, 212)],
+        [(548, 212), (547, 240), (549, 267), (550, 295), (551, 323), (551, 351), (551, 378), (550, 406),
+         (550, 434), (548, 462), (547, 490), (544, 517), (543, 545), (540, 573), (540, 600), (543, 628)],
+        [(547, 211), (582, 210), (630, 209), (677, 202), (724, 192), (771, 185), (818, 193), (825, 238),
+         (823, 285), (821, 333), (822, 381), (826, 429), (830, 476), (828, 524), (821, 571), (810, 617)],
+        [(551, 365), (540, 360), (558, 358), (576, 357), (594, 356), (612, 355), (630, 353), (648, 351),
+         (666, 348), (684, 347), (702, 345), (721, 343), (739, 343), (757, 342), (775, 343), (793, 345)],
+        [(553, 498), (562, 497), (578, 495), (595, 493), (612, 492), (629, 492), (646, 490), (663, 489),
+         (679, 488), (696, 487), (713, 485), (730, 483), (747, 481), (763, 480), (780, 478), (797, 477)],
+        [(543, 586), (555, 585), (567, 587), (578, 588), (590, 589), (602, 591), (614, 592), (626, 593),
+         (638, 593), (650, 593), (662, 591), (674, 590), (685, 588), (697, 585), (709, 582), (720, 578)],
+        [(672, 45), (676, 32), (680, 38), (681, 52), (684, 67), (685, 81), (685, 96), (685, 111),
+         (684, 125), (682, 140), (679, 154), (676, 169), (672, 183), (668, 197), (666, 211), (664, 226)],
+        [(476, 146), (505, 141), (536, 139), (566, 138), (597, 138), (628, 139), (658, 140), (689, 140),
+         (720, 140), (750, 139), (781, 137), (812, 135), (842, 133), (873, 131), (903, 129), (934, 129)],
+        [(812, 31), (810, 37), (807, 43), (804, 50), (802, 56), (798, 62), (795, 68), (792, 74),
+         (788, 80), (784, 85), (780, 91), (776, 96), (772, 102), (767, 107), (763, 113), (759, 118)],
+        [(523, 83), (527, 83), (532, 85), (536, 87), (540, 87), (545, 88), (549, 89), (553, 91),
+         (558, 92), (562, 93), (566, 93), (571, 94), (575, 95), (579, 96), (584, 98), (588, 99)],
+    ],
 }
 
 
@@ -1964,11 +2057,13 @@ def test_a_dot_drawn_in_another_direction_is_messy(store):
 def test_a_stroke_drawn_whole_over_a_part_already_written_may_be_messy(pad, store):
     """Their request of 2026-12-19, after 地's 𠃌, drawn whole in 地上 and in 地点, went red when it was
     only messy: its bar showed as written, since another stroke had been taken as that part of 𠃌, and
-    𠃌 was then no printed stroke left for a messy stroke to be taken as. Here a bar along 𠃌's is
-    taken as that part, and 𠃌 is drawn whole after the rest, 120 units too low. A turning stroke
-    written in part now counts as not yet written, and the messy stroke taken as it drops the part,
-    uncounted, as a right one does: 𠃌 shows in UNTIDY and counts once, for MESSY_WORTH, and 地 is
-    untidy. Until then 𠃌 was wrong, in red, with its bar drawn as written."""
+    𠃌 was then no printed stroke left for a messy stroke to be taken as. Here a bar 60 units below 𠃌's
+    is taken as that part, and 𠃌 is drawn whole after the rest, 120 units too low, over the bar. A
+    turning stroke written in part now counts as not yet written, and the messy stroke taken as it
+    drops the part, uncounted, as a right one does: 𠃌 shows in UNTIDY and counts once, for
+    MESSY_WORTH, and 地 is untidy. Until then 𠃌 was wrong, in red, with its bar drawn as written. (The
+    bar where print has it would lie 120 units from 𠃌 drawn whole, further than GONE_OVER: another
+    stroke, and wrong.)"""
     from PySide6.QtGui import QColor
 
     from chinese_daily import theme as t
@@ -1978,7 +2073,8 @@ def test_a_stroke_drawn_whole_over_a_part_already_written_may_be_messy(pad, stor
     pad.reader = FakeReader(own=0.5)
     pad.start([char], whole=[True])
     m = char.medians
-    for stroke in (m[0], m[1], m[2], segments(m[3])[0], m[4], m[5], [(x, y + 120) for x, y in m[3]]):
+    bar = [(x, y + 60) for x, y in segments(m[3])[0]]
+    for stroke in (m[0], m[1], m[2], bar, m[4], m[5], [(x, y + 120) for x, y in m[3]]):
         draw(pad, 0, stroke)
     [r] = pad.results()
     box = pad.boxes[0]
@@ -1989,6 +2085,89 @@ def test_a_stroke_drawn_whole_over_a_part_already_written_may_be_messy(pad, stor
     image = pad.grab(pad._box_rects()[0].toRect()).toImage()
     colours = {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
     assert QColor(t.UNTIDY).name() in colours and QColor(t.ACCENT).name() not in colours
+
+
+def test_a_part_that_lies_off_its_stroke_written_whole_later_is_another_stroke_and_wrong(pad, store):
+    """Their request of 2026-12-19. 地 drawn whole that day began with a 丿 atop 土, as in 他's 亻, which,
+    as the first stroke, was taken as the bar of 𠃌. Once 𠃌 was written whole, messy or right, the 丿
+    was dropped, uncounted, and shown nowhere. It lies over 250 units from 𠃌 (GONE_OVER) and is no
+    stroke when judged again (strokes.Writing._went_over), so it is wrong now, in red."""
+    from PySide6.QtGui import QColor, QFontDatabase
+
+    from chinese_daily import theme as t
+
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters")
+    for name, messy, outcome in (("地 with a 丿, 𠃌 messy", {0: [3]}, "untidy"), ("地 with a 丿, 𠃌 right", {}, "right")):
+        pad.reader = FakeReader(own=0.5)
+        pad.start([store.strokes("地")], whole=[True], font="Noto Serif CJK SC")
+        for stroke in DRAWN[name]:
+            draw(pad, 0, stroke)
+        [r] = pad.results()
+        box = pad.boxes[0]
+        assert box.messy == messy and r.mistakes == 1 and box.outcome == outcome, name
+        assert box.wrong_ink[-1] == box.inked[0] and box.writing.done == ({0, 1, 2, 4, 5} if messy else set(range(6))), name
+        image = pad.grab(pad._box_rects()[0].toRect()).toImage()
+        colours = {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
+        assert QColor(t.ACCENT).name() in colours and (QColor(t.UNTIDY).name() in colours) == bool(messy), name
+
+
+def test_a_part_dropped_for_its_stroke_written_whole_is_judged_again_as_if_drawn_last(store):
+    """那 copied on 2026-12-19: ㇆ was written in two, its upright taken as 阝's 丨, so that 阝's own 丨
+    was taken as part of ㇌, 128 units from ㇌ as drawn whole next. Judged again, as if drawn last, it
+    is 阝's 丨, and ㇆'s upright the rest of ㇆: no stroke is wrong."""
+    from PySide6.QtGui import QFontDatabase
+
+    from chinese_daily.glyphs import in_font
+    from chinese_daily.strokes import Writing
+
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters")
+    char, _ = in_font(store.strokes("那"), "Noto Serif CJK SC")
+    w = Writing(char)
+    assert all(w.add(stroke).ok for stroke in DRAWN["那 copied"])
+    assert w.stray == [] and w.complete and w.owners()[-1] == 5
+
+
+def test_a_part_dropped_for_a_messy_stroke_is_judged_again_and_may_move_the_others(store):
+    """道 drawn whole on 2026-12-13: 自's first inner 一 was taken as the bar of its ㇆, and the other
+    two 一 each one place down. Once the ㇆, drawn too tall, is messy, that 一 is dropped, 136 units
+    from it; judged again, it is the first inner 一, and the other two go back to their places, the
+    printed strokes the messy ones are taken as left alone (strokes.Writing._relabel's `avoid`)."""
+    from PySide6.QtGui import QFontDatabase
+
+    from chinese_daily.glyphs import in_font
+    from chinese_daily.strokes import Writing
+
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters")
+    char, _ = in_font(store.strokes("道"), "Noto Serif CJK SC")
+    w = Writing(char)
+    wrong = [stroke for stroke in DRAWN["道 with 自's ㇆ messy"] if not w.add(stroke).ok]
+    assert w.labels[3:6] == [12, 6, 7]  # the 一 inside 自, as the bar of ㇆ and the first two 一
+    assert w.messy(wrong) == {0: [4], 1: [5], 3: [0]}
+    assert w.stray == [] and w.owners()[-1] == 6 and {6, 7, 8} <= w.done
+
+
+def test_with_autocorrect_a_part_found_to_be_another_stroke_fades_in_red_and_counts_as_wrong(pad, store):
+    """欢 of 2026-12-12, written with autocorrect: its first stroke, a horizontal above 欠, was taken as
+    the bar of 欠's ㇇ and shown right; ㇇ written whole later, 118 units below it, dropped it,
+    uncounted. Since their request of 2026-12-19 it is judged again then, is no stroke, fades in red
+    and counts as wrong."""
+    from PySide6.QtGui import QFontDatabase
+
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters")
+    pad.start([store.strokes("欢")], whole=[False], font="Noto Serif CJK SC")
+    strokes = DRAWN["欢 by autocorrect"]
+    for stroke in strokes[:5]:
+        draw(pad, 0, stroke)
+    assert pad.boxes[0].wrong == 0 and not pad.failed
+    draw(pad, 0, strokes[5])  # ㇇ whole
+    assert pad.boxes[0].wrong == 1 and len(pad.failed) == 1
+    draw(pad, 0, strokes[6])
+    [r] = pad.results()
+    assert pad.boxes[0].complete and r.mistakes == 1
 
 
 def test_an_untidy_character_counts_as_written_right_in_a_lesson(app, tmp_path, monkeypatch):

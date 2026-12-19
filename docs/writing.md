@@ -110,8 +110,20 @@ itself, at once, and shows as that share of the printed stroke; the stroke is wr
 of it is, in any order, with other strokes between. A stroke is taken as a part only if it is no whole
 stroke any way, and a part is held to closer limits than a whole stroke (within 80 of its place, 0.6 to
 1.6 times its length, 30 degrees), because a short straight line is easily like one; it is never
-"nearly right". A stroke begun in parts may still be written whole, and its parts are then dropped. A
-part counts for its share of the stroke in the score. Until then a part alone was refused with "This
+"nearly right". A stroke begun in parts may still be written whole, and its parts are then dropped,
+uncounted, if they lie along it (on average within 100 units of it as drawn). A part that does not was
+another stroke: it is judged again, as if drawn last, and is wrong if it is no stroke then, and with
+autocorrect it fades in red as a wrong stroke does (since 19 December, at their request: in 地 drawn
+whole that day, a 丿 atop 土, as in 他's 亻, was taken as 𠃌's bar and vanished when 𠃌 was written
+whole). Replayed on the 1,005 characters drawn whole in the stroke log up to 19 December, 13 have a
+part that is now wrong: the 丿 of 地, once on 13 December and five times on 19 December; a horizontal
+under 去's ㄙ on 12 December; 止's tall 丨 in 些 on 14 December, drawn so far off that it fits no
+stroke; and five of 6 to 10 December drawn far from the character asked (过 as 时, for one). Written
+with autocorrect, a horizontal above 欠 in 欢 on 12 December is wrong too. A part that lies along its
+stroke, as in 到 on 9 December (41 units), stays uncounted. 阝's 丨 in 那, taken as part of ㇌ because
+㇆'s upright had been taken as that 丨, is that 丨 again, and so is the first inner 一 of 自 in 道, taken
+as the bar of a ㇆ that was messy, with the other two 一 moved back to their places. A part counts for
+its share of the stroke in the score. Until then a part alone was refused with "This
 stroke turns a corner, so the pen must stay down as you round it" (since 29 November). From 03:08 to
 04:08 on 6 December a part was kept on the pad instead, neither right nor wrong, until a later stroke
 made the whole stroke with it, and a wrong stroke that only looked like such a part stayed on the pad as
@@ -178,8 +190,8 @@ sometimes wrong.
 In a character that does not read as another, a wrong stroke may be only messy (since 11 December, at
 their request: messy can excuse poor proportions, but not a stroke crossing another where it should
 not). It has to have the shape of a printed stroke not yet written, or of several written in one. A
-turning stroke written only in part counts as not yet written, and its parts are dropped, uncounted, if a
-messy stroke is taken as it (since 19 December, at their request: 地's 𠃌, drawn whole in 地上 and in 地点,
+turning stroke written only in part counts as not yet written, and its parts are dropped, as for a
+stroke written whole (above), if a messy stroke is taken as it (since 19 December, at their request: 地's 𠃌, drawn whole in 地上 and in 地点,
 went red with its bar shown as written, since another stroke had been taken as that part). It may lie
 three times as far from where it belongs as a right stroke may, be from a third to three times as long
 as printed, and point up to 45° away; a dot may point any way and be as short as a fifth of its length.

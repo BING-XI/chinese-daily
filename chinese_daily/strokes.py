@@ -33,7 +33,13 @@ short of the whole (segments: the stroke cut at its corners), is something a str
 as a printed stroke is: by shape and place, in the fit, and open to being taken otherwise as later
 strokes come (又's horizontal, written first, may look like 寸's until that is written). Each part counts
 by itself, at once: nothing waits for the rest, and the stroke is written when every segment of it is.
-A part and its whole stroke, or two parts that share a segment, cannot both be written. Until then a
+A part and its whole stroke, or two parts that share a segment, cannot both be written. A stroke begun
+in parts may still be written whole: a part that lies along it (on average within GONE_OVER of it as
+drawn) was gone over, and is dropped, uncounted. A part that does not was another stroke: it is judged
+again, as if drawn last, and is wrong (Writing.stray) if it is no stroke then (their request,
+2026-12-19: a 丿 atop 土 in 地, as in 他's 亻, was taken as 𠃌's bar, and vanished, uncounted, when 𠃌
+was written whole; 阝's 丨 in 那, taken as part of ㇌ while ㇆'s upright had the place of that 丨, is that
+丨 again). Until then a
 part alone got "This stroke turns a corner, so the pen must stay down as you round it". (From 03:08 to
 04:08 on 2026-12-06 a part was kept on the pad, neither right nor wrong, until a later stroke made the
 whole stroke with it, and within 2.5 times PLACE; a wrong stroke that only looked like such a part
@@ -57,7 +63,7 @@ short slanting printed stroke: DOT, DOT_SLANT) may be drawn in any direction, an
 of its length. Of the ways of taking the wrong strokes that pass, the one that excuses the most strokes
 is kept, then the one that covers the most printed strokes, then the one that lies nearest print. A
 turning stroke written only in part counts as not yet written, and a messy stroke taken as it drops the
-parts written of it, uncounted, as a right one does (their request, 2026-12-19: 地's 𠃌, drawn whole in
+parts written of it as a right one does (above; their request, 2026-12-19: 地's 𠃌, drawn whole in
 地上 and in 地点, went red with its bar shown as written, since another stroke had been taken as that
 part, and 𠃌 was then no printed stroke left to take it as).
 
@@ -102,6 +108,7 @@ CORNER = 60  # degrees by which a turning stroke (𠃍, ㇇, く) turns at a cor
 CORNER_LEG = 80  # the shortest part of a stroke on either side of a corner (a kink in a dot is none)
 PART_LENGTH = (0.6, 1.6)  # drawn ÷ printed length of a part of a turning stroke written by itself
 PART_PLACE = 80  # how far such a part may lie from where it belongs (less than PLACE, and with no SETTLE)
+GONE_OVER = PLACE  # how far, on average, a part may lie from its stroke written whole later, to have been gone over (_went_over)
 JOIN = 100  # how far the end of one printed stroke may lie from another for the two to meet there (_meet)
 REACH = (0.3, 180)  # how far from its end a printed stroke may be met by another: this share of its length, and no further than this
 MOST_CORNERS = 3  # the corners, the sharpest, at which a stroke as drawn may be cut into strokes written in one
@@ -543,6 +550,7 @@ class _Stroke:
     # and length of the stroke (turned round, or without a flick, if that is what matches) and
     # its shape distance
     hookless: set[int] = field(default_factory=set)  # printed strokes it is like only without their hook
+    drawn: list[Point] | None = None  # as the pen drew it, once taken (Writing.add); None for a stroke given
 
 
 @dataclass
@@ -558,6 +566,9 @@ class Writing:
     given: frozenset[int] = frozenset()  # printed strokes drawn for you, which count as written
     near: list[bool] = field(default_factory=list)  # whether each stroke was taken as only nearly right
     placed: list[bool] = field(default_factory=list)  # whether each was taken for lying where the box has it (_in_place)
+    # strokes taken as parts of a turning stroke, dropped when it was written whole, and no stroke when
+    # judged again: wrong, as drawn, in the order dropped (_went_over)
+    stray: list[list[Point]] = field(default_factory=list)
 
     def __post_init__(self):
         # what a stroke may be taken as: each printed stroke, then each run of segments of a turning
@@ -710,9 +721,42 @@ class Writing:
         if is_tap(pts):
             return Verdict(False, tap=True)
         self._seen = {}
+        before = list(self.strokes)
         # a part of a turning stroke only for a stroke that is no whole stroke, or strokes, any way
-        return (self._take(pts) or self._several(pts) or self._take(pts, parts=True)
-                or Verdict(False, reason=self._why(self._stroke(smooth(pts)))))
+        verdict = (self._take(pts) or self._several(pts) or self._take(pts, parts=True)
+                   or Verdict(False, reason=self._why(self._stroke(smooth(pts)))))
+        if verdict.ok:
+            self._taken(before, list(points))
+        return verdict
+
+    def _taken(self, before: list[_Stroke], drawn: list[Point], avoid: frozenset[int] | set[int] = frozenset()) -> None:
+        """Once a stroke drawn so (`drawn`) is taken, with `before` the strokes written until then: the
+        strokes taken for it are marked as drawn so, and those it dropped, as parts of a turning stroke
+        it is taken as whole (_over_parts), are judged again (_went_over)."""
+        known = {id(s) for s in before}
+        for s in self.strokes:
+            if id(s) not in known:
+                s.drawn = drawn
+        kept = {id(s) for s in self.strokes}
+        dropped = [s for s in before if id(s) not in kept]
+        if dropped:
+            self._went_over(dropped, self.strokes[-1].points, avoid)
+
+    def _went_over(self, dropped: list[_Stroke], line: np.ndarray, avoid: frozenset[int] | set[int] = frozenset()) -> None:
+        """The strokes taken as parts of a turning stroke and dropped when it was written whole (`line`,
+        its points as drawn): one that lies along it, on average within GONE_OVER of it at the size of
+        the printed character, was gone over, and stays dropped, uncounted. Another was some other
+        stroke: it is judged again, as if drawn now, but never as a printed stroke to `avoid`, and is
+        wrong (stray) if it is no stroke then."""
+        scale = math.sqrt(self.frame[0] * self.frame[1])
+        for s in dropped:
+            if s.drawn is None or np.mean([_nearest(p, line)[0] for p in s.points]) / scale <= GONE_OVER:
+                continue
+            before, pts = list(self.strokes), _strip_duplicates(s.drawn)
+            if self._take(pts, avoid=avoid) or self._take(pts, avoid=avoid, parts=True):
+                self._taken(before, s.drawn, avoid)
+            else:
+                self.stray.append(s.drawn)
 
     def _take(self, pts: list[Point], relabel: bool = True, avoid: frozenset[int] | set[int] = frozenset(),
               parts: bool = False) -> Verdict | None:
@@ -868,22 +912,24 @@ class Writing:
             found = self._check(self.strokes + [new], self.labels + [k], loose=loose)
             if found and (best is None or found[0] < best[0]):
                 best = found
-        if best is None and self.strokes and relabel and not avoid - self._parts.keys():
-            best = self._relabel(self.strokes + [new], loose, parts)
+        if best is None and self.strokes and relabel:
+            best = self._relabel(self.strokes + [new], loose, parts, avoid)
         if best is None:
             return None
         _, labels, frame = best
         return labels, frame
 
-    def _relabel(self, strokes: list[_Stroke], loose: float = 1.0, parts: bool = False):
+    def _relabel(self, strokes: list[_Stroke], loose: float = 1.0, parts: bool = False,
+                 avoid: frozenset[int] | set[int] = frozenset()):
         """Without `parts`, no stroke is newly taken as a part (one taken as a part stays so, or
-        becomes a whole stroke)."""
+        becomes a whole stroke); no stroke is taken as one of `avoid` (those a messy stroke is
+        taken as, for a stroke judged again: _went_over)."""
         beam: list[tuple[float, list[int]]] = [(0.0, [])]
         for i, s in enumerate(strokes):
             grown = []
             for _, labels in beam:
                 for k in s.fits:
-                    if not self._free(k, labels) or (
+                    if k in avoid or not self._free(k, labels) or (
                             k in self._parts and not parts and not (i < len(self.labels) and self.labels[i] == k)):
                         continue
                     found = self._check(strokes[: i + 1], labels + [k], final=i == len(strokes) - 1, loose=loose)
@@ -1122,18 +1168,26 @@ class Writing:
             if not failed and (len(ks) > best_cover or off < best_off):
                 best, best_size, best_cover, best_off = chosen, size, len(ks), off
         found = {i: [k for *_rest, k in pieces] for i, pieces in sorted(best.items())}
-        self._drop_parts({k for ks in found.values() for k in ks if k in owners})
+        taken = {k for ks in found.values() for k in ks}
+        avoid = taken | {label for label, (k, *_rest) in self._parts.items() if k in taken}
+        for i, ks in found.items():
+            line = np.array(_resample(smooth(_strip_duplicates(wrong[i])), POINTS), dtype=float)
+            self._drop_parts({k for k in ks if k in owners}, line, avoid)
         return found
 
-    def _drop_parts(self, printed: set[int]) -> None:
-        """Drop the strokes taken as parts of these printed strokes, uncounted, as a stroke written
-        whole over them drops them when it is right (_over_parts): for a messy stroke taken as the
-        whole stroke (messy), so that the stroke counts once, as messy, and shows so."""
-        keep = [n for n, k in enumerate(self.labels) if not (k in self._parts and self._parts[k][0] in printed)]
-        if len(keep) == len(self.labels):
+    def _drop_parts(self, printed: set[int], line: np.ndarray, avoid: set[int]) -> None:
+        """Drop the strokes taken as parts of these printed strokes, which a messy stroke (`line`, its
+        points as drawn) is taken as whole, as a right stroke written whole over them drops them
+        (_over_parts), so that each counts once, as messy, and shows so; then judge them again
+        (_went_over), never as a printed stroke a messy stroke is taken as, or a part of one (`avoid`)."""
+        mine = [n for n, k in enumerate(self.labels) if k in self._parts and self._parts[k][0] in printed]
+        if not mine:
             return
+        dropped = [self.strokes[n] for n in mine]
+        keep = [n for n in range(len(self.labels)) if n not in mine]
         self.strokes, self.labels, self.near, self.placed = (
             [xs[n] for n in keep] for xs in (self.strokes, self.labels, self.near, self.placed))
         if self.strokes:
             self.frame = self._fit([s.fits[k][0] for s, k in zip(self.strokes, self.labels)],
                                    [self._target(s, k)[0] for s, k in zip(self.strokes, self.labels)])[0]
+        self._went_over(dropped, line, avoid)
