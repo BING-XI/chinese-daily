@@ -177,7 +177,10 @@ sometimes wrong.
 
 In a character that does not read as another, a wrong stroke may be only messy (since 11 December, at
 their request: messy can excuse poor proportions, but not a stroke crossing another where it should
-not). It has to have the shape of a printed stroke not yet written, or of several written in one. It may lie
+not). It has to have the shape of a printed stroke not yet written, or of several written in one. A
+turning stroke written only in part counts as not yet written, and its parts are dropped, uncounted, if a
+messy stroke is taken as it (since 19 December, at their request: 地's 𠃌, drawn whole in 地上 and in 地点,
+went red with its bar shown as written, since another stroke had been taken as that part). It may lie
 three times as far from where it belongs as a right stroke may, be from a third to three times as long
 as printed, and point up to 45° away; a dot may point any way and be as short as a fifth of its length.
 It has to meet every other stroke as print has it: a stroke that passes through another where print

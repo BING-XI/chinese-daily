@@ -55,7 +55,11 @@ that one or not meet it, or that stops at or misses one that it crosses in print
 at another if it ends within 40 units of it, or within 15% of its length up to 60 units (APART). A dot (a
 short slanting printed stroke: DOT, DOT_SLANT) may be drawn in any direction, and as short as DOT_SHORT
 of its length. Of the ways of taking the wrong strokes that pass, the one that excuses the most strokes
-is kept, then the one that covers the most printed strokes, then the one that lies nearest print.
+is kept, then the one that covers the most printed strokes, then the one that lies nearest print. A
+turning stroke written only in part counts as not yet written, and a messy stroke taken as it drops the
+parts written of it, uncounted, as a right one does (their request, 2026-12-19: 地's 𠃌, drawn whole in
+地上 and in 地点, went red with its bar shown as written, since another stroke had been taken as that
+part, and 𠃌 was then no printed stroke left to take it as).
 
 Before a test, some strokes of the character can be given (strokes_to_give): they are drawn for you, and
 count as written, so that the rest has to fit with them.
@@ -1018,9 +1022,11 @@ class Writing:
     def messy(self, wrong: list[list[Point]]) -> dict[int, list[int]]:
         """Which of the wrong strokes (as drawn, in the order drawn) are messy: each one's index in
         `wrong`, and the printed strokes it is taken as (several for strokes written in one). See
-        the top of this file."""
+        the top of this file. A messy stroke taken as a turning stroke written in part drops the
+        parts written of it, uncounted (_drop_parts)."""
         owners = self.owners()
-        free = [k for k in range(len(self.char.medians)) if k not in owners]  # not written, whole or in part
+        done = self.done
+        free = [k for k in range(len(self.char.medians)) if k not in done]  # not written, or written in part
         if not free or not wrong:
             return {}
         dots = {k for k in free if _is_dot(self.char.medians[k])}
@@ -1063,12 +1069,15 @@ class Writing:
             found.sort(key=lambda f: (-len(f[1]), f[0]))
             readings.append([pieces for _d, pieces in found[:MESSY_READINGS]])
 
-        written = [(s.fits[k][0], s.fits[k][1], k, self._target(s, k)) for s, k in zip(self.strokes, self.labels)]
+        written = [(s.fits[k][0], s.fits[k][1], k, self._target(s, k), owner)
+                   for s, k, owner in zip(self.strokes, self.labels, owners)]
 
         def failing(chosen: dict[int, list[tuple[np.ndarray, float, int]]]) -> tuple[set[int], float]:
             """Those of the chosen wrong strokes that fail, taken with every stroke written, and how far
-            the chosen ones lie from print in all."""
-            rows = [(line, length, k, target, None) for line, length, k, target in written]
+            the chosen ones lie from print in all. The parts written of a printed stroke that one is
+            taken as are left out: it is taken as that whole stroke instead."""
+            covered = {k for pieces in chosen.values() for *_rest, k in pieces}
+            rows = [(line, length, k, target, None) for line, length, k, target, owner in written if owner not in covered]
             for i, pieces in chosen.items():
                 rows += [(line, length, k, (self._printed[k], self._lengths[k]), i) for line, length, k in pieces]
             frame, misplaced = self._fit([r[0] for r in rows], [r[3][0] for r in rows])
@@ -1112,4 +1121,19 @@ class Writing:
             failed, off = failing(chosen)
             if not failed and (len(ks) > best_cover or off < best_off):
                 best, best_size, best_cover, best_off = chosen, size, len(ks), off
-        return {i: [k for *_rest, k in pieces] for i, pieces in sorted(best.items())}
+        found = {i: [k for *_rest, k in pieces] for i, pieces in sorted(best.items())}
+        self._drop_parts({k for ks in found.values() for k in ks if k in owners})
+        return found
+
+    def _drop_parts(self, printed: set[int]) -> None:
+        """Drop the strokes taken as parts of these printed strokes, uncounted, as a stroke written
+        whole over them drops them when it is right (_over_parts): for a messy stroke taken as the
+        whole stroke (messy), so that the stroke counts once, as messy, and shows so."""
+        keep = [n for n, k in enumerate(self.labels) if not (k in self._parts and self._parts[k][0] in printed)]
+        if len(keep) == len(self.labels):
+            return
+        self.strokes, self.labels, self.near, self.placed = (
+            [xs[n] for n in keep] for xs in (self.strokes, self.labels, self.near, self.placed))
+        if self.strokes:
+            self.frame = self._fit([s.fits[k][0] for s, k in zip(self.strokes, self.labels)],
+                                   [self._target(s, k)[0] for s, k in zip(self.strokes, self.labels)])[0]

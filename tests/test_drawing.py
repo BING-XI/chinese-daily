@@ -1961,6 +1961,36 @@ def test_a_dot_drawn_in_another_direction_is_messy(store):
     assert w.messy([[(x + 400, y) for x, y in across]]) == {}  # but not far from where it belongs
 
 
+def test_a_stroke_drawn_whole_over_a_part_already_written_may_be_messy(pad, store):
+    """Their request of 2026-12-19, after 地's 𠃌, drawn whole in 地上 and in 地点, went red when it was
+    only messy: its bar showed as written, since another stroke had been taken as that part of 𠃌, and
+    𠃌 was then no printed stroke left for a messy stroke to be taken as. Here a bar along 𠃌's is
+    taken as that part, and 𠃌 is drawn whole after the rest, 120 units too low. A turning stroke
+    written in part now counts as not yet written, and the messy stroke taken as it drops the part,
+    uncounted, as a right one does: 𠃌 shows in UNTIDY and counts once, for MESSY_WORTH, and 地 is
+    untidy. Until then 𠃌 was wrong, in red, with its bar drawn as written."""
+    from PySide6.QtGui import QColor
+
+    from chinese_daily import theme as t
+    from chinese_daily.drawing import MESSY_WORTH, stroke_worth
+
+    char = store.strokes("地")
+    pad.reader = FakeReader(own=0.5)
+    pad.start([char], whole=[True])
+    m = char.medians
+    for stroke in (m[0], m[1], m[2], segments(m[3])[0], m[4], m[5], [(x, y + 120) for x, y in m[3]]):
+        draw(pad, 0, stroke)
+    [r] = pad.results()
+    box = pad.boxes[0]
+    assert box.messy == {0: [3]} and r.messy == 1 and r.mistakes == 0
+    assert box.writing.labels == [0, 1, 2, 4, 5] and box.writing.part_lines() == []  # the bar dropped
+    assert r.recalled == pytest.approx(sum(stroke_worth(x) for x in box.writing.closeness()) + MESSY_WORTH)
+    assert box.outcome == "untidy" and r.untidy == ("地",)
+    image = pad.grab(pad._box_rects()[0].toRect()).toImage()
+    colours = {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
+    assert QColor(t.UNTIDY).name() in colours and QColor(t.ACCENT).name() not in colours
+
+
 def test_an_untidy_character_counts_as_written_right_in_a_lesson(app, tmp_path, monkeypatch):
     from datetime import timedelta
 
