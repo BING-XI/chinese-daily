@@ -1,141 +1,46 @@
 # A day's lesson
 
-What a lesson is made of, in the order of its pages, and how the study day is counted. Each kind
-of test has a separate page ([reading](reading.md), [writing](writing.md),
-[speaking](speaking.md)), and the rules for when a word comes back are in [memory](memory.md).
+This document describes the structure of a daily round, the order of its pages, and how the study day is counted. Test details live in [Reading tests and meaning](reading.md), [Writing on the pen display](writing.md), and [Speaking, tones and sounds](speaking.md); review scheduling is covered in [Memory, scores and scheduling](memory.md).
 
-## The parts of a lesson
+## Parts of a lesson
 
-1. **Tests** of the words that are due: those whose reading, writing or speaking score is below
-   80%, together with words not yet passed. A day's round tests at most **Words in a round** of
-   them (10 to begin with, since 15 December 2026, at their request; 20 until then; see Settings),
-   the most forgotten first. Any word tested in a round that day and not yet passed comes before the
-   rest, so a round left half done resumes where it stopped. A comparison of similar words that is
-   due counts as one of the words, by its own score. A word got wrong comes back in the round until
-   it is passed for the day ([How a try is scored](reading.md#how-a-try-is-scored)).
-   When the day's round is done, the tray dot goes out, and the day counts towards the streak. Three
-   hours after it was finished, the round comes back with the due words for which it had no room,
-   and the tray dot with it; a round that comes back counts only the words tested since it did, ends
-   without the sentences, poem and course's lesson that end the first, and does not come back once
-   no word due that day is left (since 15 December 2026, at their request; until then the day's
-   round finished the day, and the words it had no room for waited for the next day). **Keep going**
-   (**K**) on the done page starts another round of as many words as you like, the words still due
-   first and then words not yet due ([Filling a round](memory.md#filling-a-round)). Every try, in
-   every round, counts the same.
-2. **New words**, when you ask for them: **Learn 1 more word** on the done page adds the next, as
-   often as you like. Settings can add a number of new words to each day's lesson without your
-   asking (none by default; the very first lesson has one all the same). Words come in HSK 3.0
-   order: level 1 first, the most frequent first, and a single character before the words built from
-   it. After a word of one character, the next new word combines only characters you have already
-   learned (他们, once you have passed 他 and 们). Where such a word exists, it comes from up to one HSK
-   level beyond the course, so that at least every other new word is a combined one. A word of two
-   or more characters comes after its characters (since 11 December 2026, at their request, when 喜欢
-   came without 欢): before its page come the pages of the words that are its characters as it reads
-   them, from any level, unless begun (这些 brings 些, an HSK 4 word, first; 觉得 brings no 觉,
-   which alone is jiào, to sleep). For a character the HSK list has as no word at all, the course has
-   an entry of its own (1,449 characters, such as 喜 xǐ and 欢 huān of 喜欢): read as the first word in
-   course order that has it reads it, or for a syllable said without its tone, with the same sound
-   (the huan of 喜欢 is huān), with CC-CEDICT's meanings for that reading, and labelled "Character"
-   where a word shows its HSK level. Such an entry comes only before a word built with it. A word
-   with a character in no word you have begun also brings others (since 8 December): after its page,
-   up to three other course words with that character, whose other characters are in words begun,
-   from its HSK level or the next, in course order (这些 brings 一些, 那些 and 有些). All of these come
-   on top of the day's new words, stay the next new words until begun (and then the word they came
-   with, if its own page has not come), and count for no HSK level reached. A character still owed
-   with a word already begun comes in the next round without being asked for (喜 and 欢, owed on 11
-   December with 喜欢, which had come the day before without them). Before all
-   these come the other words written as a word you have begun, at the HSK levels you have reached
-   (地 dì once 地 de is begun, but 看 kān, an HSK 6 word, only when the course reaches it), so that a
-   test of the characters alone has every word they may be on its page (since 4 December, at their
-   request; see [Reading tests](reading.md#the-test-page)). Such a word does not wait to be asked
-   for: it comes as a new word of itself just before the first reading test of the word it is
-   written as. An entry the HSK list gives again for an earlier word, whose page already shows its
-   meaning (好 the adverb, so; very), never comes (since 6 December). Each new word
-   shows its pinyin, its meanings, its audio, and a panel with the etymology of each character
-   (meaning part and sound part) and the word's slang and colloquial uses. The panel gives each
-   reading of a character with its own meanings, the word's reading first: for a reading the
-   course has as a word, the meanings the tests take (地: de, -ly; dì, earth, ground, field). Until 4
-   December it showed Make Me a Hanzi's reading beside its definition, which can belong to another
-   reading (de beside "earth, ground, soil" for 地). The lesson tests a new
-   word straight away, and reads it again the same day after 5 minutes, half an hour and three hours
-   ([Reading a word again the day it is learned](memory.md#reading-a-word-again-the-day-it-is-learned)).
+A round moves through the following parts in order:
 
-   Where a character's reading in the word differs from the reading the panel gives, the panel
-   explains why under that character (`chinese_daily/tones.py`). The note covers a syllable in the
-   neutral tone (bu in 是不是, where 不 alone is bù) and another reading of the character (cháng in 长城,
-   with what each reading means). It also covers a tone change present in speech but absent from
-   pinyin. 不 is said bú before a fourth tone. 一 is said yí before a fourth tone and yì before the
-   others. A third tone before another third tone is said as a second tone. The readings and their
-   meanings come from CC-CEDICT, except that a reading the course teaches as a separate word takes
-   the course's meaning.
-3. **Similar words**: once you have learned two words whose meanings overlap (到, 来 and 去), a page
-   on what each is for, then a comparison test (see [Similar words](reading.md#similar-words)); and
-   in the same way, once your words have two characters that look alike (大 and 太), a page with the
-   characters side by side, then a test of which one a word has, and the same for two characters
-   you mixed up in a writing test, straight after its result
-   (see [Look-alike characters](reading.md#look-alike-characters)), and for two characters read
-   alike, as 到 and 道 are (see [Characters that sound alike](reading.md#characters-that-sound-alike)).
-4. **Family tests**: a page that tests together the words you have begun that belong together
-   (`chinese_daily/families.py`, since 3 December 2026): those with a character (什么, 怎么, 这么 and
-   那么 have 么), those with a part of a character (怎, 作 and 昨 have 乍; 想, 您 and 忙 have 心, whose
-   side form 忄 counts as it), and those of a kind (question words, pronouns, numbers, opposites:
-   `content/families.toml`). A family is tested once two of its words are begun, again when a new
-   word joins it, and again two weeks after its last test; at most three a day, the families a word
-   begun today has joined first. A page tests up to six of its words, the new ones first and then
-   the weakest, as reading tests titled with what they share ("Words with 么 me"). They are practice
-   tries, and nothing comes back for a word got wrong on one: its result says "Not again in this
-   round", unless a test of its own is still waiting in the round. Families with the same words as
-   another are left out. Since 4 December 2026:
-   - A family's page is never split. A new word's first test, or a test coming back, used to go in
-     after one step whatever that step was, so after **Learn 1 more word** a family's first word came
-     on a page of its own.
-   - The word that is a part belongs to the part's family: 大 with 天 and 太.
-   - Five parts make no family (`NO_FAMILY`). 厶, 丷, 冂 and 寸 mean nothing of their own in the
-     characters they are in (厶 in 去, 能 and 么). 人, with its side form 亻, was in 20 of the first 122
-     words, so it set no words apart.
-   - No title of a kind is the meaning of one of its words: "Where: above, below, in front, behind"
-     is now "Where things are", and six other titles changed likewise (`tests/test_families.py`
-     checks this). Colours and Family keep the name of their kind, which 颜色 and 家人 also mean.
+1. **Tests of due words.** Any word whose reading, writing, or speaking score has fallen below 80%, plus any begun word not yet passed, is due. A round tests up to **Words in a round** items (10 by default; configurable in Settings), taking the lowest scores first. Words already tested earlier in the same study day without passing come before the rest, so an interrupted round picks up where you left off. Due comparisons of similar words count towards the round limit alongside words, ranked by their own score. A word answered below the pass mark returns later in the round until it passes for the day (see [Scoring](reading.md#scoring)).
 
-   Since 5 December 2026 the kinds take in the course's words to HSK 3: 40 kinds in place of 19,
-   with question words such as 哪些 and 怎么办 added to theirs, and new kinds such as the body,
-   weather, linking words and modal verbs. The test of titles now asks the meaning test itself,
-   which takes "day" for 后天 (day after tomorrow), so "Numbers", "Days" and "Time words" became
-   "Counting", "Past and future" and "Words for when". 哪, 好 and 看 no longer stand for 哪 na,
-   好 hào and 看 kān as well.
-5. **Two or three sentences** from Tatoeba, in which you already know every word. The home page
-   counts only the sentences there are to read, so a first lesson, of one word, promises none.
-   With Meaning on, a sentence asks for its English in one box (since 4 December 2026; until then
-   it was only shown, and nothing recorded whether it was understood). Since 15 December 2026 a
-   language model on a llama.cpp server, the one chosen in Settings, grades it, and the result
-   shows its mark and its score as a percentage a few seconds after **Check** ([Sentence
-   translations](reading.md#sentence-translations)). Until then a word check graded it, which
-   counted the content words of the sentence's own English that the answer has. **A** accepts an
-   answer not marked right, which changes its mark but not its percentage. Each word whose meaning
-   a right answer has in it (`meaning.shows`),
-   ticked in the list of words under the sentence, counts as a practice reading try of that word,
-   right, so a word due is passed for the day by being read in a sentence. An answer not right
-   counts against no word, since it does not say which word was not known. The answers are kept
-   in `sentence_tries`, with their marks, scores and graders, and the credited tries in `attempts`
-   with `via` "sentence:<id>".
-6. **Poems** unlock when you know 75% of their characters; the rest are explained.
-7. **The course's current lesson** ends the day's first round (since 4 December 2026), with Tones on
-   and clips to ask about: the page of the first lesson of the [course](speaking.md#the-course-in-tones-and-sounds)
-   not yet passed, where one run of its ten questions on hearing, or of its six words to say, is
-   the day's practice of the tones. After the run Enter goes on; **Skip** passes the page by; and
-   it does not come on a day the course was already practised. Until then a question on the tones
-   of a word not begun came after every sixth page of word tests, while the course, which teaches
-   one tone at a time, went unopened: 152 syllables were answered that way with 86 right, and the
-   first of the six contrasts was never passed.
+   Finishing the day's first round clears the tray dot and counts towards your streak. Clicking **Learn more** later that day leaves the day's completion timestamp intact, so your streak and return timer are preserved. Three hours (`ROUND_GAP`) after you finish a round, a return round opens automatically if any words are still due that day, bringing back the tray dot. Return rounds count only words tested since returning, omit the sentences, poem, and course step that end the first round, and stop returning once no due words remain. At any time on the done page, **Keep going** (**K**) starts an extra round of remaining due words filled out with learned words not yet due (see [Filling a round](memory.md#filling-a-round)). Every try counts equally across all rounds.
 
-The done page gives the words due tomorrow with the size of a round under them ("116 words due
-tomorrow, rounds of 10"), since a round tests that many and the rest wait. While words due that day
-are left, it says **Done for now** in place of **Done for today**, with the number of them and when
-the round comes back ("12 words still due today, next round at 15:27"); the tray's tooltip says
-when too.
+2. **New words.** Clicking **Learn 1 more word** (or `N` more words) on the done page adds the next course word on demand. You can also set **New words per day** in Settings (0 by default; the very first lesson always introduces one word even when set to 0).
 
-## The study day
+   New words follow HSK 3.0 order: level 1 first, most frequent words first, and single characters before compounds built from them. After a single-character word, the next new word prefers a compound made solely from characters you have already learned (such as 他们 once 他 and 们 are passed), looking up to one HSK level ahead so at least every other new word reinforces known characters.
 
-The study day runs from 04:00 to 04:00. When you set a number of new words for each day, and a
-break leaves more than 50 words (or 10 days' worth of new words) to test, that day is a catch-up
-day. It has no new word unless you ask.
+   Multi-character words introduce their unbegun component characters first when those characters match the word's reading:
+   - If the character exists as a standalone HSK word with that reading, that word comes first regardless of its HSK level (for example, 这些 introduces 些 from HSK 4 first, whereas 觉得 does not pull in 觉 `jiào`, "to sleep").
+   - If the HSK list has no standalone word for a character, the course uses one of its 1,414 standalone character entries in `data/content.sqlite` (such as 喜 `xǐ` and 欢 `huān` before 喜欢). These entries take their reading from the first course word that uses them (matching the base syllable when the word uses a neutral tone), take CC-CEDICT meanings for that reading, show "Character" in place of an HSK level chip, and appear only ahead of a compound that needs them.
+   - When a new word introduces a character not present in any word you have begun, it also queues up to three companion course words that contain that character and whose other characters you have already begun, drawn from the same HSK level or the next (for example, 这些 brings 一些, 那些, and 有些).
+   - All prerequisite characters and companion words arrive on top of the day's new-word allowance, stay queued ahead of regular new words until begun, and do not advance your reached HSK level. Any component character owed by a word you have already begun is queued automatically in the next round.
+   - Ahead of regular new words, the app automatically introduces other homograph words at HSK levels you have reached (for example, 地 `dì` once 地 `de` is begun, while HSK 6 看 `kān` waits until you reach level 6). They appear just before the first reading test of the shared characters so that character-only tests cover every known reading (see [Test page](reading.md#test-page)). Duplicate HSK entries whose meaning is already merged into an earlier word (`content/listed_twice.toml`) are skipped.
+
+   Each new-word page shows the characters, pinyin, meanings, audio, an etymology panel (meaning and sound components plus slang and colloquial uses), and other learned words sharing its characters. In the etymology panel, each reading of a character is listed with its own meanings, with the current word's reading first and course meanings used wherever the course teaches that reading. Where a word pronounces a character differently from its standalone reading, the panel adds a note (`chinese_daily/tones.py`) covering neutral tones (`bu` in 是不是), alternate readings (`cháng` in 长城), and spoken tone sandhi (`不` as `bú` before a fourth tone, `一` as `yí` before a fourth tone and `yì` before other tones, and a third tone becoming a second tone before another third tone). New words are tested straight away and scheduled for same-day follow-up reading after 5 minutes, 30 minutes, and 3 hours (see [Same-day follow-up reading](memory.md#same-day-follow-up-reading)).
+
+3. **Similar words, look-alikes, sound-alikes, and mix-ups.** Once you pass two words in a similar-words group (such as 到, 来, and 去), the round shows a comparison page explaining each word's role, followed a step later by a fill-in-the-gap test (see [Similar words](reading.md#similar-words)). The same pattern applies to look-alike character groups such as 大 and 太 (see [Look-alike characters](reading.md#look-alike-characters)), sound-alike character groups such as 到 and 道 (see [Characters that sound alike](reading.md#characters-that-sound-alike)), and character pairs you mixed up during a freehand writing test, which appear immediately after the test result.
+
+4. **Family tests.** `chinese_daily/families.py` groups begun words that belong together in three ways: words sharing a character (什么, 怎么, 这么, and 那么 share 么), words sharing a character component (怎, 作, and 昨 share 乍; 想, 您, and 忙 share 心, including side forms such as 忄, alongside the standalone word for the component itself such as 大 with 天 and 太), and words belonging to one of 40 semantic or grammatical kinds in `content/families.toml` (covering vocabulary up to HSK 3, such as question words, pronouns, weather, linking words, and modal verbs). Five components (`NO_FAMILY`: 厶, 丷, 冂, 寸, and 人/亻) never form families because they are either uninformative fragments or too common to narrow a set. Kind titles are checked by `tests/test_families.py` so they do not give away a member's English meaning (keeping only Colours and Family as category names).
+
+   A family triggers once two of its words are begun, again whenever a new word joins it, and every 14 days thereafter. At most three family tests appear per day, prioritising families that gained a word today. Each family page tests up to six words (newly begun words first, then the weakest) as a single unsplit reading test titled with the shared trait (for example, "Words with 么 me"). Duplicate word sets are omitted (keeping kinds before characters and characters before components). Family tries are practice tries, so missed words do not return later in the round unless they already have a regular test waiting.
+
+5. **Sentences.** The first round ends with up to **Sentences to read per day** (3 by default; 0–20 in Settings) unseen Tatoeba sentences made entirely from words you have met. The home page counts only currently readable sentences, so a brand-new user with one word sees none promised.
+
+   When **Meaning** is enabled, you type an English translation and press **Check**. The grader chosen in Settings marks it asynchronously (see [Sentence translations](reading.md#sentence-translations)), and **A** accepts a rejected answer (updating the mark to ✓ while leaving the percentage unchanged). Each learned word whose meaning appears in a right answer (`meaning.shows`, ticked in the word list under the sentence) receives a right practice reading try (`via = "sentence:<id>"`), which can pass a due word for the day. Wrong sentence answers penalise no word. Answers are stored in `sentence_tries` with their marks, scores, and graders.
+
+   The displayed pinyin under a sentence uses each word's course reading, except that it applies spoken neutral tone to 个 after 这, 那, or 哪 (`nàge`) and to reduplicated verbs (`看看 kànkan`, `看一看 kàn yi kàn`, `散散步 sànsan bù`). The word breakdown beneath retains each word's dictionary reading (`个 gè`).
+
+6. **Poems.** A poem opens once you know at least 75% of its characters (`POEM_UNLOCK_SHARE`); any remaining characters are glossed on the translation page.
+
+7. **Pronunciation course lesson.** When **Tones** is on and hearing clips are available, the day's first round closes with the first unfinished lesson of the [Tone course](speaking.md#tone-course) unless you already practised the course today. One run of its 10 hearing questions or 6 speaking words completes the step; **Skip** passes it by.
+
+On the done page, the summary shows how many words are due tomorrow alongside your round size (for example, "116 words due tomorrow, rounds of 10"). While due words or same-day follow-ups remain for today, the page reads **Done for now** instead of **Done for today**, displaying the remaining count and the next return time (mirrored in the tray tooltip).
+
+## Study day
+
+The study day runs from 04:00 to 04:00 (`day_starts_hour = 4`). When **New words per day** is above 0 and a backlog leaves more than `max(50, 10 × new_per_day)` words due, the day automatically becomes a catch-up day with review tests only unless you explicitly request new words.

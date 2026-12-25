@@ -1,18 +1,9 @@
-"""Draw every page of the lesson window off-screen into PNG files, to check the design.
+"""Render every lesson-window page and writing pad off-screen to PNGs for visual inspection.
 
     CHINESE_DAILY_DATA=/tmp/cd-pages QT_QPA_PLATFORM=offscreen venv/bin/python -I tools/render_pages.py OUT_DIR
 
-It needs a throwaway data folder (CHINESE_DAILY_DATA) because it learns words and finishes a day.
-The screen stands in for a pen display, so the writing tests and the pad (files named "pad") are
-drawn too; strokes are written on the pad along the printed strokes' centre lines. Groups of
-tests are drawn at random, from a fixed seed (--seed). Speaking tests are left out: there is no one
-to speak.
-
-It answers each kind of page the lesson has; a kind it does not know is left by its main button
-(Enter). From 2026-12-02 to 2026-12-04 it stopped with "The day never ended", having no answer for
-a question on hearing tones, a tone explainer or a page on sounds, and it took a writing test with
-a character drawn whole for checked once its last stroke was written.
-"""
+Uses a throwaway data directory, simulates a pen display, and walks through a seeded study day.
+See docs/development.md."""
 
 from __future__ import annotations
 
@@ -117,17 +108,29 @@ def main() -> int:
         count += 1
         (widget or win).grab().save(str(args.out / f"{count:02d}-{name}.png"))
 
+    def right_answers(word) -> tuple[str, list[str]]:
+        if word.uses:
+            glosses = [mn.senses(use)[0] if mn.senses(use) else use[0] for use in word.uses if use]
+        else:
+            senses = mn.senses(word.answers())
+            glosses = [senses[0]] if senses else [""]
+        return py.to_numbered(word.pinyin), glosses or [""]
+
     def right_answer(word) -> tuple[str, str]:
-        senses = mn.senses(word.answers())
-        return py.to_numbered(word.pinyin), senses[0] if senses else ""
+        typed, glosses = right_answers(word)
+        return typed, glosses[0]
 
     def read(first=None) -> None:
         """Type the right answers, the first word's from `first(word)` if given, and check."""
         for i, (word, (pinyin, meanings)) in enumerate(zip(win.tested, win.inputs)):
-            typed, gloss = first(word) if i == 0 and first else right_answer(word)
+            if i == 0 and first:
+                typed, gloss = first(word)
+                glosses = [gloss]
+            else:
+                typed, glosses = right_answers(word)
             pinyin.setText(typed)
-            for meaning in meanings[:1]:  # a word asked for several meanings gets the first alone
-                meaning.setText(gloss)
+            for j, meaning in enumerate(meanings):
+                meaning.setText(glosses[j] if j < len(glosses) else glosses[0])
         win._check()
 
     def another(word) -> tuple[str, str]:
@@ -183,10 +186,11 @@ def main() -> int:
                 win.render()
                 shot(f"writing-from-{prompt}")
                 for i, (word, (pinyin, meanings)) in enumerate(zip(win.tested, win.inputs)):
+                    typed, glosses = right_answers(word)
                     if pinyin is not None:
-                        pinyin.setText(right_answer(word)[0] if i == 0 else wrong_tone(word)[0])
-                    for meaning in meanings[:1]:
-                        meaning.setText(right_answer(word)[1] if i == 0 else "something else")
+                        pinyin.setText(typed if i == 0 else wrong_tone(word)[0])
+                    for j, meaning in enumerate(meanings):
+                        meaning.setText((glosses[j] if j < len(glosses) else glosses[0]) if i == 0 else "something else")
                 for box in range(len(win.pad.boxes)):
                     write(win.pad, box)  # the last stroke checks the test
                 shot(f"writing-from-{prompt}-result")

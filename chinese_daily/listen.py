@@ -1,19 +1,9 @@
-"""
-Hearing a spoken word with Charsiu's Mandarin speech model, in a process of its own so that the tray
-app stays light.
+"""Speech-recognition worker using Charsiu's Mandarin model (charsiu/zh_xlsr_fc_10ms).
 
-    venv/bin/python -m chinese_daily.listen --serve                 # JSON requests on stdin (used by the app)
-    venv/bin/python -m chinese_daily.listen clip.wav "nǐ hǎo"       # judge one recording of a word
+    venv/bin/python -m chinese_daily.listen --serve                 # JSON requests on stdin
+    venv/bin/python -m chinese_daily.listen clip.wav "nǐ hǎo"       # judge one recording
 
-The model (charsiu/zh_xlsr_fc_10ms, MIT: XLS-R with a classifier on top) labels each 10 ms of speech
-with silence, a pinyin initial, or a final with its tone (phones.py). It comes from Hugging Face by
-repo id, so that it lands in the shared HF_HOME cache, and it runs on the GPU if there is one. What is
-made of its labels, and of the pitch of the recording, is described in speaking.py.
-
-A request is one JSON object per line, {"id": 7, "wav": "/path/clip.wav", "pinyin": "nǐ hǎo"}, and so
-is the answer: {"id": 7, "heard": {...}} (speaking.Heard.to_json) or {"id": 7, "error": "..."}.
-{"warm": true} loads the model ahead of the first recording; {"ready": true} says that it is loaded.
-"""
+Runs out-of-process so the tray app stays light. See docs/speech-models.md and speaking.py."""
 
 from __future__ import annotations
 
@@ -52,12 +42,16 @@ def read_wav(path: str | Path) -> tuple[np.ndarray, int]:
         with wave.open(str(path), "rb") as f:
             rate, width, channels = f.getframerate(), f.getsampwidth(), f.getnchannels()
             raw = f.readframes(f.getnframes())
-        if width not in (2, 4):
-            raise wave.Error("sample width")
-        data = np.frombuffer(raw, dtype="<i2" if width == 2 else "<i4").astype(np.float64)
+        if width not in (2, 4) or channels <= 0:
+            raise wave.Error("sample width or channels")
+        frame_bytes = width * channels
+        whole = (len(raw) // frame_bytes) * frame_bytes
+        if whole == 0:
+            return np.zeros(0, dtype=np.float64), rate
+        data = np.frombuffer(raw[:whole], dtype="<i2" if width == 2 else "<i4").astype(np.float64)
         data /= 32768.0 if width == 2 else 2147483648.0
         data = data.reshape(-1, channels).mean(axis=1)
-    except (wave.Error, EOFError):  # 24-bit or float files, FLAC, Ogg
+    except (wave.Error, EOFError, ValueError):  # 24-bit or float files, FLAC, Ogg
         import soundfile as sf
 
         data, rate = sf.read(str(path), dtype="float64", always_2d=True)
@@ -70,11 +64,25 @@ def resample(x: np.ndarray, rate: int, to: int = SAMPLE_RATE) -> np.ndarray:
     if rate == to or not len(x):
         return x
     if to < rate:  # a windowed-sinc low-pass at the new rate's limit, so higher sounds don't fold down
-        half = 48
-        t = np.arange(-half, half + 1)
-        kernel = np.sinc(t * to / rate) * np.hamming(2 * half + 1)
-        x = np.convolve(x, kernel / kernel.sum(), mode="same")
+        half = min(48, (len(x) - 1) // 2)
+        if half > 0:
+            t = np.arange(-half, half + 1)
+            kernel = np.sinc(t * to / rate) * np.hamming(2 * half + 1)
+            x = np.convolve(x, kernel / kernel.sum(), mode="same")
     return np.interp(np.arange(0, len(x) / rate, 1 / to), np.arange(len(x)) / rate, x)
+
+
+def _is_cuda_oom(exc: BaseException, torch_mod) -> bool:
+    """Whether `exc` is a CUDA out-of-memory error (OutOfMemoryError or raw CUDA RuntimeError)."""
+    oom_cls = getattr(getattr(torch_mod, "cuda", None), "OutOfMemoryError", ())
+    if oom_cls and isinstance(exc, oom_cls):
+        return True
+    if isinstance(exc, RuntimeError):
+        msg = str(exc).lower()
+        return ("out of memory" in msg or "cudaerrormemoryallocation" in msg or "alloc_failed" in msg) and (
+            "cuda" in msg or "cublas" in msg or "cudnn" in msg
+        )
+    return False
 
 
 class Listener:
@@ -83,26 +91,60 @@ class Listener:
         from transformers import Wav2Vec2ForCTC
 
         self.torch = torch
+        self.repo_id = repo_id
+        self._model_cls = Wav2Vec2ForCTC
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         log.info("loading %s on %s", repo_id, self.device)
         # Charsiu's frame classifier has the layout of a CTC model: the encoder and one linear layer.
-        self.model = Wav2Vec2ForCTC.from_pretrained(repo_id).to(self.device).eval()
+        try:
+            self.model = Wav2Vec2ForCTC.from_pretrained(repo_id).to(self.device).eval()
+        except Exception as exc:
+            if self.device == "cpu" or not _is_cuda_oom(exc, torch):
+                raise
+            log.warning("CUDA out of memory loading %s; falling back to cpu", repo_id)
+            try:
+                torch.cuda.empty_cache()
+            except RuntimeError:
+                pass
+            self.device = "cpu"
+            self.model = Wav2Vec2ForCTC.from_pretrained(repo_id).to(self.device).eval()
         self.voice_file = voice_file
         self.voice = speaking.Voice.load(voice_file) if voice_file else None
+
+    def _fallback_cpu(self) -> None:
+        log.warning("CUDA out of memory during inference; falling back to cpu")
+        self.device = "cpu"
+        try:
+            self.model.to("cpu")
+        except RuntimeError:
+            self.model = self._model_cls.from_pretrained(self.repo_id).to("cpu").eval()
+        try:
+            if self.torch.cuda.is_available():
+                self.torch.cuda.empty_cache()
+        except RuntimeError:
+            pass
 
     def frames(self, audio: np.ndarray) -> np.ndarray:
         """The log-probability of each label (phones.PHONES) in each 10 ms frame of 16 kHz audio."""
         x = (audio - audio.mean()) / np.sqrt(audio.var() + 1e-7)
-        with self.torch.inference_mode():
-            logits = self.model(self.torch.tensor(x, dtype=self.torch.float32, device=self.device)[None]).logits[0]
-            return self.torch.log_softmax(logits.float(), dim=-1).cpu().numpy().astype(np.float64)
+        try:
+            with self.torch.inference_mode():
+                logits = self.model(self.torch.tensor(x, dtype=self.torch.float32, device=self.device)[None]).logits[0]
+                return self.torch.log_softmax(logits.float(), dim=-1).cpu().numpy().astype(np.float64)
+        except Exception as exc:
+            if self.device == "cpu" or not _is_cuda_oom(exc, self.torch):
+                raise
+            self._fallback_cpu()
+            with self.torch.inference_mode():
+                logits = self.model(self.torch.tensor(x, dtype=self.torch.float32, device="cpu")[None]).logits[0]
+                return self.torch.log_softmax(logits.float(), dim=-1).cpu().numpy().astype(np.float64)
 
-    def hear(self, audio: np.ndarray, rate: int, pinyin: str) -> speaking.Heard:
+    def hear(self, audio: np.ndarray, rate: int, pinyin: str, hanzi: str = "") -> speaking.Heard:
         """What was said in a recording of the word with this pinyin."""
         audio = resample(np.asarray(audio, dtype=np.float64), rate)
         if len(audio) < SAMPLE_RATE // 10:
             return speaking.Heard.nothing(pinyin)
-        heard = speaking.assess(self.frames(audio), audio, pinyin, self.voice)
+        heard = speaking.assess(self.frames(audio), audio, pinyin, self.voice, hanzi=hanzi)
         if heard.found and self.voice_file:
             self.voice.save(self.voice_file)
         return heard
@@ -137,13 +179,15 @@ def serve(factory) -> None:
             req = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(req, dict):
+            continue
         try:
             if listener is None:
                 listener = factory()
                 print(json.dumps({"ready": True, "device": listener.device}), flush=True)
             if "wav" in req:
                 audio, rate = read_wav(req["wav"])
-                heard = listener.hear(audio, rate, req["pinyin"])
+                heard = listener.hear(audio, rate, req["pinyin"], hanzi=str(req.get("hanzi") or ""))
                 print(json.dumps({"id": req.get("id"), "heard": heard.to_json()}), flush=True)
         except Exception as e:  # keep serving; report the failure
             log.exception("failed %s", line.strip())
@@ -151,7 +195,17 @@ def serve(factory) -> None:
         last_work = time.monotonic()
 
 
+def _configure_utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--serve", action="store_true")
     ap.add_argument("--model", default=REPO_ID)

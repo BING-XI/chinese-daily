@@ -1,54 +1,9 @@
-"""Make the clips of the questions on hearing tones (chinese_daily/hearing.py).
+"""Generate, verify, and index audio clips for tone-hearing practice (data/audio/hearing/index.json).
 
     venv/bin/python -I tools/make_hearing_clips.py --qwen-python PATH [--words 40] [--voices A,B] [--single]
-    venv/bin/python -I tools/make_hearing_clips.py --retone
-    venv/bin/python -I tools/make_hearing_clips.py --repitch
+    venv/bin/python -I tools/make_hearing_clips.py --retone | --repitch
 
-For each of the 20 tone pairs, --words course words of two characters with one reading are
-picked at random, the same ones on every run, so that a run with more words adds to the clips
-already made. Qwen3-TTS says each word in each voice, cloned from that speaker's Lingua Libre
-recordings (data/sources/lingua-libre, from tools/fetch_recordings.py). Qwen3-TTS runs in another
-Python environment, given by --qwen-python or QWEN_PYTHON, one that has the qwen-tts package
-(tools/qwen_say.py), since that package needs transformers 4.57 and the app's speech judge 5.
-Lingua Libre's own recordings of words of two syllables are added as they are.
-
-The speech judge (speaking.py) then hears each new clip as its word and keeps it only if it
-finds every sound and tone right. A kept clip is trimmed of silence, evened in loudness and saved
-as data/audio/hearing/<voice>/<word id>.ogg, and listed in data/audio/hearing/index.json; the
-rest are deleted, so a later run tries them again. Words already begun are not left out: the
-questions leave them out when they are asked (hearing.usable), since you go on beginning words.
-
-With --single it makes clips of words of one syllable instead, for the course (course.py): every
-course word of one character with one reading, not in the neutral tone, in each voice, and Lingua
-Libre's recordings of such words. The judge is least sure of a syllable said alone, so such a
-clip is kept only if the judge finds its sounds right and its own tone at least SURE likely, and
-if its pitch over the final has the shape of its tone (`fits`), measured in semitones from the
-middle of the voice (the median pitch of all its syllables). Measured on 2026-12-02 on the 199
-recordings of words of one syllable by Lingua Libre's speakers, each speaker judged by a classifier
-trained on the others: the two together keep 89%, 57%, 42% and 62% of syllables in the first to the
-fourth tone, and keep a syllable as one of another tone in at most 4% of cases. See SHAPE_CHECK below for the figures of the shape alone.
-
-Each clip kept is listed with how likely the judge found each tone in each syllable ("tones"),
-which the course's neutral tone unit chooses its clips by (course.neutral_second). --retone adds
-those to the clips listed without them, and makes nothing.
-
-Each clip is also listed with its pitch as measured ("pitch"): over the final of each syllable, as
-the judge places the word's sounds in the clip, in semitones above the middle of its voice
-("middle_hz" in the index) at PITCH_POINTS evenly spread points. The result of a question on hearing
-draws it (LessonWindow._clip_pitch), since a tone in a word is not said as it is said alone: measured
-on 2026-12-03 on the 641 clips of words in the first and fourth tones, a first tone after a fourth
-lay level about four semitones below where the fourth began. A syllable too little voiced to follow
-(a creaking third tone, mostly: one syllable in eight) is listed with no pitch, and so is one whose
-pitch was followed an octave off (PITCH_BAND). A run adds the pitch of every clip listed without it,
-and --repitch does only that.
-
-Measured on 2026-12-01 on 160 words, eight of each pair: the judge heard the tones meant in 157,
-153 and 151 words said by voices cloned from Luilui6666, CanonNi and Jouketou, and in 132 said
-by Kokoro (zf_001), whose second of two first tones dips by two to three semitones. On 40 of the
-words, Luilui6666 39, Vickylin77amis, Jouketou, Assassas77 and Wang Cheng 38, Levi Highway 37,
-雲角 36, CanonNi and Shangkuanlc 35. The four voices taken are the best two of the high voices
-(about 205 Hz) and of the low ones (90 to 140 Hz).
-"""
+Clones voices via tools/qwen_say.py, filters clips with speaking.py, and indexes pitch/tones. See docs/speaking.md."""
 
 from __future__ import annotations
 
@@ -84,8 +39,8 @@ MARGIN_S = 0.05  # silence kept at each end
 QWEN = Path(__file__).resolve().parent / "qwen_say.py"
 SURE = 0.7  # a syllable said alone is kept only if the judge finds its own tone at least this likely
 PITCH_POINTS = 12  # the points a syllable's pitch is listed at
-# the semitones about the middle of a voice beyond which a pitch followed is an octave off, as in a
-# creaking third or fourth tone, and is left out (1% of the syllables followed, on 2026-12-03)
+# Semitone bounds around the voice median beyond which a tracked pitch is likely an octave error
+# (such as a creaking third or fourth tone) and is omitted.
 PITCH_BAND = (-11.0, 9.0)
 
 
@@ -97,11 +52,14 @@ def words(per_pair: int) -> list[tuple[str, str, str]]:
     """(id, hanzi, pinyin) of `per_pair` course words of each tone pair, picked at random, the
     same on every run."""
     db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
-    by_pair: dict[tuple[int, int], list[tuple[str, str, str]]] = {}
-    for wid, hz, pin in db.execute("SELECT id, hanzi, pinyin FROM words WHERE source='hsk' ORDER BY id"):
-        pair = hearing.pair_of(pin)
-        if len(hz) == 2 and "," not in pin and pair:
-            by_pair.setdefault(pair, []).append((wid, hz, pin))
+    try:
+        by_pair: dict[tuple[int, int], list[tuple[str, str, str]]] = {}
+        for wid, hz, pin in db.execute("SELECT id, hanzi, pinyin FROM words WHERE source='hsk' ORDER BY id"):
+            pair = hearing.pair_of(pin)
+            if len(hz) == 2 and "," not in pin and pair:
+                by_pair.setdefault(pair, []).append((wid, hz, pin))
+    finally:
+        db.close()
     out = []
     for pair in hearing.PAIRS:
         found = by_pair.get(pair, [])
@@ -113,34 +71,42 @@ def words(per_pair: int) -> list[tuple[str, str, str]]:
 def singles() -> list[tuple[str, str, str]]:
     """(id, hanzi, pinyin) of every course word of one character with one reading, in tones 1 to 4."""
     db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
-    return [(wid, hz, pin) for wid, hz, pin in
-            db.execute("SELECT id, hanzi, pinyin FROM words WHERE source='hsk' AND length(hanzi)=1 ORDER BY id")
-            if "," not in pin and hearing.tone_of(pin)]
+    try:
+        return [(wid, hz, pin) for wid, hz, pin in
+                db.execute("SELECT id, hanzi, pinyin FROM words WHERE source='hsk' AND length(hanzi)=1 ORDER BY id")
+                if "," not in pin and hearing.tone_of(pin)]
+    finally:
+        db.close()
 
 
-def single_heard(listener, audio: np.ndarray, rate: int, pinyin: str) -> tuple[bool, np.ndarray, float, list]:
+def single_heard(listener, audio: np.ndarray, rate: int, pinyin: str,
+                 hanzi: str = "") -> tuple[bool, np.ndarray, float, list]:
     """Whether the judge hears a syllable said alone with its own sounds, and its own tone at
     least SURE likely; its voiced pitch over the final (Hz); the share of the final voiced; and how
     likely the judge found each tone."""
     a16 = resample(np.asarray(audio, dtype=np.float64), rate)
+    if len(a16) < 1600:
+        return False, np.array([]), 0.0, []
     logp = listener.frames(a16)
-    heard = speaking.assess(logp, a16, pinyin)
+    heard = speaking.assess(logp, a16, pinyin, hanzi=hanzi)
     word = ph.word_sounds(pinyin)
     segments = ph.align(logp, word) if heard.found and word else None
     if not segments:
         return False, np.array([]), 0.0, []
     said = heard.syllables[0]
     finals = [g for g in segments if g.is_final]
+    if not finals:
+        return False, np.array([]), 0.0, []
     f0 = pitch.follow(a16)[finals[0].start: finals[-1].end]
     voiced = f0[~np.isnan(f0)]
     ok = said.sound_ok and said.tones[word[0].tone - 1] >= SURE
     return ok, pitch.clean(voiced), len(voiced) / max(1, len(f0)), [said.tones]
 
 
-def pair_heard(listener, audio: np.ndarray, rate: int, pinyin: str) -> tuple[bool, list]:
+def pair_heard(listener, audio: np.ndarray, rate: int, pinyin: str, hanzi: str = "") -> tuple[bool, list]:
     """Whether the judge hears every sound and tone of a word as its own, and how likely it found
     each tone in each syllable."""
-    heard = listener.hear(audio, rate, pinyin)
+    heard = listener.hear(audio, rate, pinyin, hanzi=hanzi)
     ok = heard.found and all(s.sound_ok and s.tone_ok for s in heard.syllables)
     return ok, [s.tones for s in heard.syllables] if heard.found else []
 
@@ -152,10 +118,15 @@ def read(path: Path) -> tuple[np.ndarray, int]:
 
 def save_index(voices: dict, clips: list[dict]) -> None:
     """Write the index whole, then put it in place, since the app may be reading it."""
-    part = hearing.INDEX.with_suffix(".part")
-    part.write_text(json.dumps({"made": date.today().isoformat(), "voices": voices, "clips": clips},
-                               ensure_ascii=False, indent=1), encoding="utf-8")
-    part.replace(hearing.INDEX)
+    hearing.INDEX.parent.mkdir(parents=True, exist_ok=True)
+    part = hearing.INDEX.with_name(f".{hearing.INDEX.name}.{os.getpid()}.part")
+    try:
+        part.write_text(json.dumps({"made": date.today().isoformat(), "voices": voices, "clips": clips},
+                                   ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(part, hearing.INDEX)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def retone() -> int:
@@ -170,9 +141,9 @@ def retone() -> int:
             continue
         audio, rate = read(hearing.FOLDER / clip["file"])
         if hearing.tone_of(clip["pinyin"]):
-            tones = single_heard(listener, audio, rate, clip["pinyin"])[3]
+            tones = single_heard(listener, audio, rate, clip["pinyin"], clip.get("hanzi", ""))[3]
         else:
-            tones = pair_heard(listener, audio, rate, clip["pinyin"])[1]
+            tones = pair_heard(listener, audio, rate, clip["pinyin"], clip.get("hanzi", ""))[1]
         if tones:
             clip["tones"] = tones
             added += 1
@@ -186,7 +157,9 @@ def finals_pitch(listener, audio: np.ndarray, rate: int, pinyin: str) -> list[np
     word's sounds in it; an empty array for a syllable with no final found or no voiced pitch."""
     word = ph.word_sounds(pinyin) or []
     a16 = resample(np.asarray(audio, dtype=np.float64), rate)
-    segments = ph.align(listener.frames(a16), word) if word else None
+    if len(a16) < 1600 or not word:
+        return [np.array([]) for _ in word]
+    segments = ph.align(listener.frames(a16), word)
     if not segments:
         return [np.array([]) for _ in word]
     f0 = pitch.follow(a16)
@@ -267,9 +240,14 @@ def fits(found: dict | None, tone: int) -> bool:
 
 def tidy(audio: np.ndarray, rate: int) -> np.ndarray:
     """The clip without the silence at its ends, at an even loudness."""
-    hop = max(1, rate // 100)
+    if not len(audio):
+        return np.asarray(audio, dtype=np.float32)
+    hop = min(len(audio), max(1, rate // 100))
     energy = np.sqrt(np.convolve(audio ** 2, np.ones(hop) / hop, mode="same"))
-    loud = np.flatnonzero(energy > QUIET * energy.max())
+    max_e = float(energy.max())
+    if max_e <= 0:
+        return np.asarray(audio, dtype=np.float32)
+    loud = np.flatnonzero(energy > QUIET * max_e)
     margin = int(MARGIN_S * rate)
     audio = audio[max(0, loud[0] - margin): loud[-1] + margin] if len(loud) else audio
     voiced = energy[loud] if len(loud) else energy
@@ -298,7 +276,7 @@ def main() -> int:
     folder, new = hearing.FOLDER, hearing.FOLDER / "new"
     old = json.loads(hearing.INDEX.read_text(encoding="utf-8")) if hearing.INDEX.exists() else {"voices": {}, "clips": []}
     kept = {c["file"]: c for c in old["clips"] if (folder / c["file"]).exists()}
-    voices = dict(old["voices"])
+    voices = {k: dict(v) for k, v in old["voices"].items()}
 
     jobs: dict = {"voices": {}, "words": []}
     todo: list[tuple[Path, str, str, str, str]] = []  # (wav, voice folder, id, hanzi, pinyin)
@@ -308,7 +286,8 @@ def main() -> int:
         if not refs:
             raise SystemExit(f"no recordings of {speaker!r} in {RECORDINGS}")
         name = "cloned-" + slug(speaker)
-        voices[name] = {"speaker": speaker, "made": "Qwen3-TTS, cloned from Lingua Libre recordings",
+        voices[name] = {**voices.get(name, {}), "speaker": speaker,
+                        "made": "Qwen3-TTS, cloned from Lingua Libre recordings",
                         "licence": sorted({e["licence"] for e in refs})}
         jobs["voices"][name] = {"audio": [str(RECORDINGS / e["file"]) for e in refs], "text": [e["hanzi"] for e in refs]}
         for wid, hz, pin in chosen:
@@ -317,13 +296,18 @@ def main() -> int:
                 jobs["words"].append({"hanzi": hz, "voice": name, "out": str(wav)})
                 todo.append((wav, name, wid, hz, pin))
     db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
-    for e in index:  # Lingua Libre's own recordings
-        row = db.execute("SELECT hanzi, pinyin FROM words WHERE id=?", (e.get("id"),)).fetchone()
-        if row and (hearing.tone_of(row[1]) if args.single else len(row[0]) == 2 and hearing.pair_of(row[1])):
-            name = "recorded-" + slug(e["speaker"])
-            voices[name] = {"speaker": e["speaker"], "made": "Lingua Libre recording", "licence": [e["licence"]]}
-            if f"{name}/{e['id']}.ogg" not in kept:
-                todo.append((RECORDINGS / e["file"], name, e["id"], row[0], row[1]))
+    try:
+        for e in index:  # Lingua Libre's own recordings
+            row = db.execute("SELECT hanzi, pinyin FROM words WHERE id=?", (e.get("id"),)).fetchone()
+            if row and (len(row[0]) == 1 and hearing.tone_of(row[1]) if args.single
+                        else len(row[0]) == 2 and hearing.pair_of(row[1])):
+                name = "recorded-" + slug(e["speaker"])
+                voices[name] = {**voices.get(name, {}), "speaker": e["speaker"],
+                                "made": "Lingua Libre recording", "licence": [e["licence"]]}
+                if f"{name}/{e['id']}.ogg" not in kept:
+                    todo.append((RECORDINGS / e["file"], name, e["id"], row[0], row[1]))
+    finally:
+        db.close()
 
     if jobs["words"]:
         new.mkdir(parents=True, exist_ok=True)
@@ -341,16 +325,20 @@ def main() -> int:
             continue
         audio, rate = read(wav)
         if args.single:
-            ok, contour, voiced, tones = single_heard(listener, audio, rate, pin)
+            ok, contour, voiced, tones = single_heard(listener, audio, rate, pin, hz)
         else:
-            (ok, tones), contour, voiced = pair_heard(listener, audio, rate, pin), np.array([]), 0.0
+            (ok, tones), contour, voiced = pair_heard(listener, audio, rate, pin, hz), np.array([]), 0.0
         found.append((wav, name, wid, hz, pin, ok, contour, voiced, tones))
     middles: dict[str, float] = {}
     if args.single:  # the middle of each voice, from the pitch of all its syllables
         for name in {f[1] for f in found}:
-            heights = np.concatenate([f[6] for f in found if f[1] == name] + [np.array([])])
-            middles[name] = float(np.median(heights)) if len(heights) else voices[name].get("middle_hz", 0.0)
-            voices[name]["middle_hz"] = round(middles[name], 1)
+            existing = float(voices[name].get("middle_hz") or 0.0)
+            if existing > 0:
+                middles[name] = existing
+            else:
+                heights = np.concatenate([f[6] for f in found if f[1] == name] + [np.array([])])
+                middles[name] = float(np.median(heights)) if len(heights) else 0.0
+                voices[name]["middle_hz"] = round(middles[name], 1)
     for wav, name, wid, hz, pin, ok, contour, voiced, tones in found:
         if args.single and ok:
             ok = fits(shape(contour, voiced, middles[name]), hearing.tone_of(pin))
@@ -358,7 +346,13 @@ def main() -> int:
             audio, rate = read(wav)
             out = folder / name / f"{wid}.ogg"
             out.parent.mkdir(parents=True, exist_ok=True)
-            sf.write(out, tidy(audio, rate), rate, format="OGG", subtype="VORBIS")
+            tmp = out.with_name(f".{out.stem}.{os.getpid()}.part.ogg")
+            try:
+                sf.write(tmp, tidy(audio, rate), rate, format="OGG", subtype="VORBIS")
+                os.replace(tmp, out)
+            except BaseException:
+                tmp.unlink(missing_ok=True)
+                raise
             kept[f"{name}/{wid}.ogg"] = {"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": name,
                                          "file": f"{name}/{wid}.ogg", "tones": tones}
             passed += 1

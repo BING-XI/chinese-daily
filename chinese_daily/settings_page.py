@@ -3,12 +3,14 @@ home and done pages switch on and off (LessonWindow._test_toggles)."""
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import subprocess
+import threading
 from typing import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QSlider, QVBoxLayout, QWidget
 
 from . import autostart
@@ -53,15 +55,37 @@ TESTED = [
 ]
 READING = ("test_meaning", "test_pinyin")  # what a reading test asks for: at least one stays on
 
+_TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+def parse_reminder_times(text: str) -> tuple[list[str], list[str]]:
+    """Parse reminder times as sorted HH:MM strings (00:00–23:59) and list any invalid tokens."""
+    tokens = [tok for tok in re.split(r"[\s,;]+", text.strip()) if tok and tok.lower() != "and"]
+    valid: list[str] = []
+    invalid: list[str] = []
+    for tok in tokens:
+        m = _TIME_RE.match(tok)
+        if m:
+            h, minute = int(m.group(1)), int(m.group(2))
+            if 0 <= h <= 23 and 0 <= minute <= 59:
+                valid.append(f"{h:02d}:{minute:02d}")
+                continue
+        invalid.append(tok)
+    return sorted(set(valid)), invalid
+
 
 class SettingsForm(QWidget):
     """Every setting but the tests, changed here and kept by `apply`. `preview(voice, output,
     volume)` plays a sample with the sound settings as they stand on the form."""
 
+    _models_loaded = Signal(int, list)
+
     def __init__(self, settings: Settings, preview: Callable[[str, str, int], None], font_size: float = 11):
         super().__init__()
         self.preview = preview
         self.font_size = font_size
+        self._fetch_seq = 0
+        self._models_loaded.connect(self._on_models_loaded)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -69,12 +93,19 @@ class SettingsForm(QWidget):
         grid = self._section(lay, "Rounds", first=True)
         self.words = t.Stepper(1, 200, settings.words_per_day, font_size)
         self._row(grid, "Words in a round", self.words)
-        self.new = t.Stepper(0, 30, settings.new_per_day, font_size)
+        self.new = t.Stepper(0, 50, settings.new_per_day, font_size)
         self._row(grid, "New words per day", self.new)
-        self.sentences = t.Stepper(0, 10, settings.sentences_per_day, font_size)
+        self.sentences = t.Stepper(0, 50, settings.sentences_per_day, font_size)
         self._row(grid, "Sentences to read per day", self.sentences)
+        self.news_in_rounds = t.toggle("Include fetched news in daily sentences", settings.news_in_rounds)
+        self._row(grid, "News reading", self.news_in_rounds)
+        self.news_feeds = QLineEdit(", ".join(settings.news_feeds))
+        self.news_feeds.setObjectName("field")
+        self.news_feeds.setFont(t.font(font_size))
+        self.news_feeds.setPlaceholderText("Comma-separated RSS feed URLs")
+        self.news_feeds.setMinimumWidth(260)
+        self._row(grid, "News RSS feeds", self.news_feeds)
 
-        # Font and Reminder times stood under Rounds until 5 December 2026
         grid = self._section(lay, "Display")
         self.font = self._combo(FONTS, settings.hanzi_font)
         self._row(grid, "Font", self.font)
@@ -108,17 +139,20 @@ class SettingsForm(QWidget):
         self.autoplay = {key: t.toggle(name, getattr(settings, key)) for key, name in AUTOPLAY}
         self._row(grid, "Play automatically", self._toggles(list(self.autoplay.values())), fill=True)
 
-        # what grades the English typed for a sentence (translation.py; their request of 2026-12-15)
+        # Sentence-translation grading settings (translation.py)
         grid = self._section(lay, "Grading")
         self.server = QLineEdit(settings.grading_server)
         self.server.setObjectName("field")
         self.server.setFont(t.font(font_size))
         self.server.setPlaceholderText(Settings.grading_server)
         self.server.setMinimumWidth(260)
-        self.model = self._combo(self._models(settings.grading_server), settings.grading_model, "not on the server")
-        self._row(grid, "Model", self.model)
+        self.server.installEventFilter(self)
+        self.model = self._combo([("", "NLI model")], settings.grading_model, "not on the server")
         self._row(grid, "llama.cpp server", self.server)
+        self._row(grid, "Model", self.model)
         self.server.editingFinished.connect(self._server_changed)
+        self.server.returnPressed.connect(self._server_changed)
+        self._refresh_models(settings.grading_server)
 
         grid = self._section(lay, "Start-up")
         self.login = t.toggle("Start at login", autostart.enabled())
@@ -128,7 +162,11 @@ class SettingsForm(QWidget):
         self.times.setFont(t.font(font_size))
         self.times.setPlaceholderText("19:00, 21:30")
         self.times.setMinimumWidth(260)
+        self.times.textChanged.connect(self._validate_times)
         self._row(grid, "Reminder times", self.times)
+        self.times_warning = t.label("", 9.5, t.ACCENT)
+        self.times_warning.hide()
+        grid.addWidget(self.times_warning, grid.rowCount(), 1)
 
     # ------------------------------------------------------------ building
     def _section(self, lay: QVBoxLayout, title: str, first: bool = False) -> QGridLayout:
@@ -146,8 +184,7 @@ class SettingsForm(QWidget):
 
     def _row(self, grid: QGridLayout, name: str, what: QWidget | QHBoxLayout, fill: bool = False) -> None:
         """A setting's name and what sets it, as wide as it needs or (`fill`) as the column. A field (a
-        list or a box to type in) is as wide as the column too, so that the fields' right edges meet:
-        until 5 December 2026 the five came in four widths."""
+        list or a box to type in) is as wide as the column too, so that the fields' right edges meet."""
         row = grid.rowCount()
         lab = t.label(name, self.font_size, t.MUTED, wrap=False)
         if fill:  # level with the first row of what sets it
@@ -184,11 +221,6 @@ class SettingsForm(QWidget):
         box.setCurrentIndex(max(0, box.findData(current)))
 
     @staticmethod
-    def _models(server: str) -> list[tuple[str, str]]:
-        """The graders to pick from: the NLI model, then the models on the llama.cpp server."""
-        return [("", "NLI model"), *((name, name) for name in translation.server_models(server))]
-
-    @staticmethod
     def _toggles(buttons: list[QWidget]) -> QWidget:
         """Toggles side by side, onto more rows where the width runs out."""
         holder = QWidget()
@@ -199,12 +231,61 @@ class SettingsForm(QWidget):
         return holder
 
     # ------------------------------------------------------------ use
+    def eventFilter(self, watched, event) -> bool:
+        """Enter inside the server box refreshes the model list instead of closing Settings."""
+        if watched is self.server and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                if event.type() == QEvent.ShortcutOverride:
+                    event.accept()
+                else:
+                    self._server_changed()
+                return True
+        return super().eventFilter(watched, event)
+
     def _server(self) -> str:
         return translation.server_url(self.server.text()) or Settings.grading_server
 
+    def _refresh_models(self, server: str) -> None:
+        """Fetch models from `server` off the GUI thread so Settings never blocks."""
+        self._fetch_seq += 1
+        seq = self._fetch_seq
+
+        def fetch() -> None:
+            names = translation.server_models(server)
+            try:
+                self._models_loaded.emit(seq, names)
+            except RuntimeError:
+                pass  # form was closed before the request returned
+
+        threading.Thread(target=fetch, daemon=True).start()
+
+    def _on_models_loaded(self, seq: int, names: list[str]) -> None:
+        if seq != self._fetch_seq:
+            return
+        items = [("", "NLI model"), *((name, name) for name in names)]
+        self._fill(self.model, items, self.model.currentData(), "not on the server")
+
     def _server_changed(self) -> None:
-        """Another server address typed: the models on that server to pick from."""
-        self._fill(self.model, self._models(self._server()), self.model.currentData(), "not on the server")
+        """Another server address typed: refresh the models on that server asynchronously."""
+        self._refresh_models(self._server())
+
+    def _validate_times(self, text: str | None = None) -> bool:
+        _, invalid = parse_reminder_times(self.times.text() if text is None else text)
+        if invalid:
+            bad = html.escape(", ".join(invalid))
+            self.times_warning.setText(f"Invalid reminder time: {bad} (use HH:MM, 00:00–23:59)")
+            self.times_warning.show()
+            return False
+        self.times_warning.clear()
+        self.times_warning.hide()
+        return True
+
+    def valid(self) -> bool:
+        """Whether all form fields are valid to save."""
+        if not self._validate_times():
+            self.times.setFocus()
+            return False
+        return True
 
     def _preview(self) -> None:
         self.preview(self.voice.currentData(), self.output.currentData(), self.volume.value())
@@ -214,9 +295,12 @@ class SettingsForm(QWidget):
         s.words_per_day = self.words.value()
         s.new_per_day = self.new.value()
         s.sentences_per_day = self.sentences.value()
-        s.reminder_times = sorted(
-            hm if len(hm) == 5 else "0" + hm for hm in re.findall(r"\b\d{1,2}:\d{2}\b", self.times.text())
-        )
+        s.news_in_rounds = self.news_in_rounds.isChecked()
+        feeds = [u.strip() for u in self.news_feeds.text().split(",") if u.strip()]
+        if feeds:
+            s.news_feeds = feeds
+        valid_times, _ = parse_reminder_times(self.times.text())
+        s.reminder_times = valid_times
         s.hanzi_font = self.font.currentData()
         s.pad_style = self.pad_style.currentData()
         s.voice = self.voice.currentData()

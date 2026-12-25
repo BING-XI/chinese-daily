@@ -1,28 +1,16 @@
-"""Measure the graders of the English typed for a sentence (chinese_daily/translation.py) against
-translations labelled by hand, in data/grading/translations.tsv: the sentence, the English typed, and
-its label (1 right; ½ one element wrong or missing, such as who, when or a modal verb; 0 another
-meaning, a reversed negation, or two or more elements wrong). The file stays out of the repository,
-since some of its answers come from lessons.
+"""Evaluate sentence-translation graders (translation.py) against hand-labelled answers and traps.
 
     venv/bin/python -I tools/measure_translation.py [--graders words,nli,model] [--runs 3] [--server URL] [--model NAME]
 
-Each grader's marks are counted against the labels: the marks that match, the ticks for answers not
-right and the crosses for right ones, for all the answers and for those from lessons. The language
-model grades every answer --runs times afresh (its scores are not kept, as the app keeps them), so
-that the runs show how far its marks vary. Every grader also grades
-the traps in data/grading/traps.tsv (the sentence, an answer, its label and a group, the answers of a
-group being meant to get the same mark): wrong answers with a claim of being right added, the same
-answer in capitals or without its question mark, and fluent answers with a wrong meaning. The language
-model is the one named by --model on the llama.cpp server at --server (Settings' by default), loaded
-as the app loads it where no other model is loaded there. Each grader's results go to
-data/grading/<grader>-<date>.json, the language model's to data/grading/model-<its name>-<date>.json.
-"""
+Scores data/grading/translations.tsv and data/grading/traps.tsv and writes per-grader JSON reports
+to data/grading/. See docs/reading.md and docs/development.md."""
 
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -41,15 +29,29 @@ FOLDER = PROJECT / "data" / "grading"
 
 
 
+def safe_filename(name: str) -> str:
+    """Replace path separators and unsafe filename characters."""
+    return re.sub(r"[^\w.-]+", "_", name).strip("._") or "model"
+
+
 def labelled() -> list[dict]:
-    rows = list(csv.DictReader((FOLDER / "translations.tsv").open(encoding="utf-8"), delimiter="\t"))
-    if (FOLDER / "traps.tsv").exists():
-        rows += [{**r, "source": "trap", "group": r["group"] or None}
-                 for r in csv.DictReader((FOLDER / "traps.tsv").open(encoding="utf-8"), delimiter="\t")]
+    with (FOLDER / "translations.tsv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    traps_path = FOLDER / "traps.tsv"
+    if traps_path.exists():
+        with traps_path.open(encoding="utf-8") as f:
+            rows += [{**r, "source": "trap", "group": r["group"] or None}
+                     for r in csv.DictReader(f, delimiter="\t")]
     db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
-    for r in rows:
-        r["label"] = float(r["label"])
-        r["en"] = db.execute("SELECT en FROM sentences WHERE zh=?", (r["zh"],)).fetchone()[0]
+    try:
+        for r in rows:
+            r["label"] = float(r["label"])
+            found = db.execute("SELECT en FROM sentences WHERE zh=?", (r["zh"],)).fetchone()
+            if found is None:
+                raise KeyError(f"sentence not found in {CONTENT_DB}: {r['zh']!r}")
+            r["en"] = found[0]
+    finally:
+        db.close()
     return rows
 
 
@@ -98,7 +100,7 @@ def report(name: str, rows: list[dict], runs: list[list[tr.Grade]], seconds: lis
 def save(name: str, rows: list[dict], runs: list[list[tr.Grade]], extra: dict | None = None) -> None:
     out = [{**r, "scores": [run[i].score for run in runs], "marks": [run[i].mark for run in runs]}
            for i, r in enumerate(rows)]
-    path = FOLDER / f"{name}-{date.today().isoformat()}.json"
+    path = FOLDER / f"{safe_filename(name)}-{date.today().isoformat()}.json"
     path.write_text(json.dumps({"rows": out, **(extra or {})}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"  saved {path}")
 
@@ -111,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", help="the language model's name on it (default: Settings')")
     args = ap.parse_args(argv)
     settings = Settings.load()
-    server, model = args.server or settings.grading_server, args.model or settings.grading_model
+    server = settings.grading_server if args.server is None else args.server
+    model = settings.grading_model if args.model is None else args.model
     rows = labelled()
     graders = args.graders.split(",")
     if "words" in graders:
@@ -131,24 +134,26 @@ def main(argv: list[str] | None = None) -> int:
         if not model:
             ap.error("give the language model's name with --model")
         grader = tr.Grader(server, model)
-        if grader.language_model() is None:
-            print(f"\nlanguage model: {model} not to be had on {server}")
-            return 1
-        runs, seconds, judged = [], [], []
-        for k in range(args.runs):
-            grades = []
-            for r in rows:
-                started = time.monotonic()
-                j = grader.judge(r["zh"], r["en"], r["typed"])
-                seconds.append(time.monotonic() - started)
-                score = min(1.0, max(0.0, int(j["score"]) / 100))
-                grades.append(tr.Grade(score, tr.mark(score), model))
-                judged.append({"run": k, "zh": r["zh"], "typed": r["typed"], "judgement": j})
-                print(f"  run {k + 1}: {r['label']:>3} {round(100 * score):>3}  {r['zh']}  {r['typed']}", flush=True)
-            runs.append(grades)
-        grader.close()
+        try:
+            if grader.language_model() is None:
+                print(f"\nlanguage model: {model} not to be had on {server}")
+                return 1
+            runs, seconds, judged = [], [], []
+            for k in range(args.runs):
+                grades = []
+                for r in rows:
+                    started = time.monotonic()
+                    j = grader.judge(r["zh"], r["en"], r["typed"])
+                    seconds.append(time.monotonic() - started)
+                    score = tr.score_of(j)
+                    grades.append(tr.Grade(score, tr.mark(score), model))
+                    judged.append({"run": k, "zh": r["zh"], "typed": r["typed"], "judgement": j})
+                    print(f"  run {k + 1}: {r['label']:>3} {round(100 * score):>3}  {r['zh']}  {r['typed']}", flush=True)
+                runs.append(grades)
+        finally:
+            grader.close()
         report(f"language model ({model} on {server})", rows, runs, seconds)
-        save(f"model-{model}", rows, runs, {"judgements": judged})
+        save(f"model-{safe_filename(model)}", rows, runs, {"judgements": judged})
     return 0
 
 

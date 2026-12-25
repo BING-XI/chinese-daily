@@ -133,7 +133,7 @@ class TrayApp:
     def another_hare(self) -> None:
         """Another Hare for the icons: a new one at each start, and at each hour after."""
         self.hour = datetime.now().strftime("%m%d%H")
-        icons.choose()
+        icons.choose(persist=IS_MAIN_DATA)
         self.icon_dot = icons.icon(dot=True)
         self.icon_plain = icons.icon(dot=False)
         self.app.setWindowIcon(self.icon_plain)
@@ -178,29 +178,48 @@ class TrayApp:
     def tick(self) -> None:
         if datetime.now().strftime("%m%d%H") != self.hour:
             self.another_hare()
-        if self.window.session and self.window.session.day != self.store.study_day() and not self.window.isVisible():
-            self.window.session = None  # a new study day has started
+        if self.window.session and self.window.session.day != self.store.study_day():
+            if not self.window.isVisible():
+                self.window._reset_session()  # a new study day has started
+            elif self.window.page in ("home", "done") and not self.window.ahead:
+                self.window._reset_session()
+                self.window.prepare()
         self.refresh()
         self._remind()
+
+    @staticmethod
+    def _study_minute(hour: int, minute: int, start_hour: int) -> int:
+        """Minutes elapsed since the start of the study day (`start_hour`:00)."""
+        return ((hour - start_hour) % 24) * 60 + minute
 
     def _remind(self) -> None:
         day = self.store.study_day()
         if self.store.is_done(day):
             return
         now = datetime.now()
-        passed = []
+        start_hour = self.settings.day_starts_hour
+        now_rel = self._study_minute(now.hour, now.minute, start_hour)
+        passed: list[tuple[int, str]] = []
         for slot in self.settings.reminder_times:
             try:
-                h, m = (int(x) for x in slot.split(":"))
+                parts = slot.split(":")
+                if len(parts) != 2:
+                    continue
+                h, m = int(parts[0]), int(parts[1])
             except ValueError:
                 continue
-            if (now.hour, now.minute) >= (h, m):
-                passed.append(slot)
+            if not (0 <= h <= 23 and 0 <= m <= 59):
+                continue
+            slot_rel = self._study_minute(h, m, start_hour)
+            if now_rel >= slot_rel:
+                passed.append((slot_rel, slot))
         if not passed:
             return
-        for slot in passed[:-1]:
+        passed.sort(key=lambda item: item[0])
+        slots = [slot for _, slot in passed]
+        for slot in slots[:-1]:
             self.store.claim_reminder(day, slot)  # missed earlier slots stay quiet
-        if self.store.claim_reminder(day, passed[-1]) and not self.window.isVisible():
+        if self.store.claim_reminder(day, slots[-1]) and not self.window.isVisible():
             st = self.store.status(self.settings.new_per_day, self.window.writing_possible(),
                                    self.window.speaking_possible(), self.settings.words_per_day)
             if not st.waiting:  # the day's round has come back with no word left to test
@@ -221,11 +240,9 @@ def _setup_logging() -> None:
 
 
 def wayland_display(env: dict[str, str]) -> str | None:
-    """The Wayland display to connect to, if the one `env` names has no socket: the first socket
-    that exists in XDG_RUNTIME_DIR. On 2026-12-01 the session's environment named the socket of a
-    compositor that had gone (19:31 to 21:31), so the app, restarted in that time, fell back to X11,
-    where screens have no maker's name, found no pen display and gave no writing tests. None if the
-    one named exists, or no other does."""
+    """Return a live Wayland socket in XDG_RUNTIME_DIR when WAYLAND_DISPLAY names a stale one.
+    Without this, Qt falls back to X11, where screens lack manufacturer names so the pen display
+    is not detected. Returns None if the named socket exists or no fallback socket is found."""
     runtime = env.get("XDG_RUNTIME_DIR")
     named = env.get("WAYLAND_DISPLAY")
     if not runtime or env.get("XDG_SESSION_TYPE") != "wayland" or env.get("QT_QPA_PLATFORM", "wayland") != "wayland":

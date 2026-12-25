@@ -1,9 +1,9 @@
 """Build data/content.sqlite from data/sources/ and content/.
 
-Run with:  venv/bin/python -I tools/build_content.py
-Sources (see docs/licences.md for licences): HSK 3.0 list (ivankra/hsk30), word frequencies
-(drkameleon/complete-hsk-vocabulary), CC-CEDICT, Make Me a Hanzi, Tatoeba.
-"""
+    venv/bin/python -I tools/build_content.py
+
+Combines HSK 3.0, frequency data, CC-CEDICT, Make Me a Hanzi, and Tatoeba.
+See docs/development.md and docs/licences.md."""
 
 from __future__ import annotations
 
@@ -26,11 +26,13 @@ from pypinyin import Style, load_phrases_dict, pinyin as pypinyin_pinyin
 from pypinyin.contrib.mmseg import seg as pypinyin_words
 from pypinyin_dict.phrase_pinyin_data import large_pinyin
 
-from chinese_daily import pinyin as py
-from chinese_daily import tones
-from chinese_daily.paths import CONTENT_DB, CONTENT_DIR, SOURCES
-
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from chinese_daily import meaning as mn  # noqa: E402
+from chinese_daily import pinyin as py  # noqa: E402
+from chinese_daily import tones  # noqa: E402
+from chinese_daily.paths import CONTENT_DB, CONTENT_DIR, SOURCES  # noqa: E402
 from build_strokes import add_strokes  # noqa: E402
 from build_twins import add_twins  # noqa: E402
 
@@ -38,12 +40,9 @@ HAN = re.compile(r"[㐀-䶿一-鿿]")
 # pypinyin's phrases write 一 and 不 as they are said before another tone; the app writes each
 # character's own tone and takes either in a test.
 SANDHI = {"一": {"yí": "yī", "yì": "yī"}, "不": {"bú": "bù"}}
-# Sentence words that build_sentences' read_split would read wrongly, each checked against the
-# sentences it comes in on 2026-12-02. Most are two words the splitter took for one (花都 in
-# 所有的花都死了, 半打 in 两点半打了电话), so that the dictionary's reading is another word's
-# (美的 is the maker Midea, měi dí); for the rest the dictionary or pypinyin gives a reading that
-# doesn't fit the sentence (差事 chà shì, poor; 查查 zhā zhā), or neither knows the one it needs
-# (待 dāi, to stay, in 待在家里).
+# Sentence tokens that build_sentences' read_split would misread: either two adjacent words merged
+# by the segmenter (such as 花都 in 所有的花都死了, 美的 as "pretty + de" rather than Midea) or
+# dictionary/pypinyin defaults that do not fit the sentences (such as 待 dāi in 待在家里).
 SPLIT_READINGS = {
     "美的": "měi de", "多重": "duō zhòng", "吸着": "xī zhe", "标的": "biāo de", "花都": "huā dōu",
     "中选": "zhōng xuǎn", "半打": "bàn dǎ", "懒洋洋": "lǎn yáng yáng", "狗狗": "gǒu gǒu", "好哇": "hǎo wa",
@@ -67,37 +66,21 @@ assert all(
     len(reading.split()) == len(word)
     for word, reading in (SPLIT_READINGS | CLAUSE_START | {at[1]: r for at, r in SPLIT_AT.items()}).items()
 )
-# Course words that the sentences only have as two words standing side by side: 都会 is dūhuì, a big
-# city, and 都 会 in 我们都会想你的; 好学 hàoxué, keen to learn, and 好 学 in 法语好学吗; 一行 yīxíng, a
-# party of travellers, and 一 行 in 一行文字. two_words in build_sentences tells more of them by the
-# words either side. Checked against every sentence they come in on 2026-12-03.
+# Course words that appear in sentences only as two separate words side by side (都会 dōu huì,
+# 好学 hǎo xué, 一行 yī háng); two_words in build_sentences handles context-dependent cases.
 TWO_WORDS = {"都会", "好学", "一行"}
-# Sentence words CC-CEDICT has only as a proper noun, which are plain words in the sentences: 大雪
-# is heavy snow, not the solar term Dàxuě; 大桥 a big bridge; 里加 is 里 and 加 in 往花瓶里加更多的水,
-# not Riga; 好时 the start of 好时机, not Hershey's; 新山 the start of 新山一, Tan Son Nhat, not
-# Johor Bahru. And the days and months, which CC-CEDICT writes with a capital and pinyin doesn't.
-# NAMES_ENGLISH is the English of the proper nouns whose first meaning in CC-CEDICT is not the one
-# their sentences mean (关东 is Northeast China, and Japan's Kantō in 台风袭击了关东地区). All were
-# checked against every sentence, and each name's English against its sentence's, on 2026-12-03.
+# Words listed in CC-CEDICT only as proper nouns that are ordinary words in our sentences
+# (plus date/month patterns capitalised by CC-CEDICT), and overrides where a proper noun's
+# intended meaning is not CC-CEDICT's first gloss (e.g. 关东 as Japan's Kantō).
 NOT_NAMES = {"大雪", "大桥", "里加", "好时", "新山"}
 DATES = re.compile(r"(星期|周|礼拜).|.{1,2}月")
 NAMES_ENGLISH = {"关东": "Kantō", "松江": "Matsue", "松山": "Matsuyama", "宝山区": "Baoshan district"}
-# Course words written alike and read differently (地方 is dìfang, a place, and dìfāng, local). A
-# sentence can't tell them apart, so it gets the reading of the one taught first; these it gets in
-# their other reading, the one the sentences they come in mean (checked on 2026-12-02).
+# Homograph course words whose sentences use their secondary reading rather than the first-taught one.
 ALIKE = {"转动": "zhuàndòng", "地道": "dìdao", "大意": "dàyi"}
-# A character that is a sentence word on its own (read_lone in build_sentences) has no word around
-# it to give its reading, and pypinyin gives its commonest whatever it means there. LONE_DEFAULT is
-# the reading such a character usually has on its own, where that is another (待 is dài in 等待, and
-# dāi, to stay, alone). LONE_AT is its reading between two given words, as (word before, character,
-# word after), with None for any word and "" for the sentence's edge. HELPING are words a verb
-# follows, so that 得 and 过 after them are verbs themselves (能过考试), and DEGREE words that
-# follow the 得 of 跑得很快. Every use of every such character was read in its sentence on
-# 2026-12-03, but for 了, 好, 看, 打, 当 and 行, which were checked where another reading was likely.
-# The same rules read a character of a word the splitter glued together and no dictionary knows
-# (长 in 很长, 得 in 喝得): there the words either side are the course words around it, and the
-# entries from ("我", "中", "了") on name those. They were added on 2026-12-03 from the readings the
-# g2pW model gave differently, each checked in its sentences.
+# Readings for standalone single-character tokens (read_lone) and characters inside unknown merged
+# tokens, where pypinyin's default does not match sentence context. LONE_DEFAULT overrides the
+# standalone default (待 dāi); LONE_AT matches (before, char, after) with None for wildcard and ""
+# for sentence edges; HELPING marks auxiliaries before verbs; DEGREE marks words after 跑得很快.
 LONE_DEFAULT = {
     "待": "dāi", "长": "cháng", "尽": "jìn", "系": "jì", "调": "tiáo", "晃": "huàng", "吐": "tù", "地": "de", "铺": "pū",
 }
@@ -138,6 +121,12 @@ HELPING = set("是 要 会 能 可能 希望 必须 应该 可以 想 不想 快
 DEGREE = set("很 比 非常 太 像 多 更 那么 这么 真 特别 要死 不得了 不敢 不能 好".split())
 COUNTING = set("这那哪每几两半一二三四五六七八九十百千")
 NUMBERS = set("一二两三四五六七八九十百千万")
+# Reduplicated verbs whose second syllable takes the neutral tone (看看 kànkan, 看一看 kàn yi kàn).
+# Excludes non-diminutive reduplications such as 画画 (huà huà), 静静地, 闪闪, 开开, and 是是.
+DOUBLED = set("看试谈问听说聊猜帮想见学喝尝讲抱醒擦写吹闻吃拍查瞧教求找换摸洗提走等照省读笑挪散跳摇交去")
+# A verb of DOUBLED after the course word before it, where the two are a word the sentence splits:
+# 大写 写下来 (write it in capitals), 数学 学得很好.
+NOT_DOUBLED = {("大", "写"), ("数", "学")}
 IDS_OPERATORS = set(chr(c) for c in range(0x2FF0, 0x2FFC)) | {"？"}
 MAX_SENTENCE_HAN = 24
 SCHEMA = """
@@ -257,7 +246,9 @@ def joined(sylls: list[str]) -> str:
 def clean_defs(defs: list[str]) -> list[str]:
     out = []
     for d in defs:
-        if d.startswith("CL:") or d.startswith("surname "):
+        if d.startswith("CL:") or re.match(r"surname [A-Z]", d):
+            continue
+        if re.match(r"(Taiwan pr\.|also pr\.|pr\.)\s*\[", d):
             continue
         if re.match(r"(old |archaic |unofficial |erhua |Japanese |Korean )?variant of", d):
             continue
@@ -273,11 +264,16 @@ def clean_defs(defs: list[str]) -> list[str]:
             lambda m: f"{m.group(1)} ({py.numbered_to_marked(m.group(2))})",
             d,
         )
-        d = re.sub(r"\s*\((Tw|Taiwan pr\.[^)]*)\)", "", d).strip()
+        d = re.sub(r"\s*\((Tw|Taiwan pr\.[^)]*|also pr\.[^)]*)\)", "", d).strip()
         if d and d not in out:
             out.append(d)
     if not out:
-        out = [d for d in defs if not d.startswith("CL:")][:1]
+        out = [
+            d for d in defs
+            if not d.startswith("CL:")
+            and not re.match(r"surname [A-Z]", d)
+            and not re.match(r"(Taiwan pr\.|also pr\.|pr\.)\s*\[", d)
+        ][:1]
     return out[:4]
 
 
@@ -413,7 +409,7 @@ def fold_listed_twice(words: list[dict]) -> int:
     "twice", so that it never comes as a new word, and its part of speech joins the earlier entry's
     where that has one (好: adjective, adverb). Words written alike (same_hanzi) are then counted
     among the course's own words alone, since the page of each shows its part of speech to tell
-    them apart. Their request of 2026-12-06. Returns the number of entries folded."""
+    them apart. Returns the number of entries folded."""
     data = tomllib.loads((CONTENT_DIR / "listed_twice.toml").read_text(encoding="utf-8"))
     by_id = {w["id"]: w for w in words}
     for entry in data.get("twice", []):
@@ -432,6 +428,32 @@ def fold_listed_twice(words: list[dict]) -> int:
     return len(data.get("twice", []))
 
 
+def _syllable_caps(pinyin: str, sylls: list[py.Syllable]) -> list[bool]:
+    """Whether each syllable starts with a capital letter in `pinyin` (e.g. Hànyǔ -> [True, False])."""
+    letters = re.sub(r"[\s'’-]", "", unicodedata.normalize("NFC", pinyin))
+    pos, caps = 0, []
+    for s in sylls:
+        n = len(unicodedata.normalize("NFC", s.marked())) if s.tone is not None else 0
+        caps.append(bool(n and pos < len(letters) and letters[pos].isupper()))
+        pos += n
+    return caps
+
+
+def apply_plain_meanings(words: list[dict]) -> int:
+    """Fill empty CC-CEDICT meanings from content/plain_meanings.toml so no HSK word has empty meanings."""
+    data = tomllib.loads((CONTENT_DIR / "plain_meanings.toml").read_text(encoding="utf-8"))
+    by_id: dict[str, list[str]] = defaultdict(list)
+    for entry in data.get("meaning", []):
+        if "text" in entry:
+            by_id[entry["id"]].append(entry["text"])
+    filled = 0
+    for w in words:
+        if not w["meanings"] and w["id"] in by_id:
+            w["meanings"] = by_id[w["id"]]
+            filled += 1
+    return filled
+
+
 def character_entries(words: list[dict], cedict: Cedict) -> list[dict]:
     """An entry of its own for each character of an HSK word that the HSK list has as no word (欢 and 喜
     of 喜欢, 候 of 时候), so that it can come as a new word before the first word built with it
@@ -440,16 +462,17 @@ def character_entries(words: list[dict], cedict: Cedict) -> list[dict]:
     huān for the huan of 喜欢), and takes CC-CEDICT's meanings for that reading. Its id is "C-" and the
     character, its source "char", its level 0 (no HSK level), and its place in the course (ord) that of
     the word. A character the HSK list has as a word read otherwise gets none (觉 is jiào, to sleep; jué
-    in 觉得). Their request of 2026-12-11, when 喜欢 came without 欢."""
+    in 觉得), and a bound/phonetic-only character with no standalone meaning gets none either."""
     listed = {w["hanzi"] for w in words if len(w["hanzi"]) == 1}
     out: dict[str, dict] = {}
     for w in sorted((w for w in words if w["source"] == "hsk" and len(w["hanzi"]) > 1), key=lambda w: w["ord"]):
-        for ch, said in zip(w["hanzi"], tones.syllables(w["hanzi"], w["pinyin"]) or []):
+        sylls = tones.syllables(w["hanzi"], w["pinyin"]) or []
+        caps = _syllable_caps(w["pinyin"], sylls)
+        for ch, said, name in zip(w["hanzi"], sylls, caps):
             if ch in listed or ch in out or said.tone is None:  # no tone: a final 儿 said as an r
                 continue
-            # A name's entries (capitalised pinyin) count only for a word that is a name, and come
+            # A name's entries (capitalised pinyin) count only for a capitalised syllable, and come
             # first for it: 汉 is "Chinese (language)" in 汉语 Hànyǔ, and otherwise "man".
-            name = w["pinyin"] != w["pinyin"].lower()
             readings: dict[str, list[tuple[bool, list[str]]]] = defaultdict(list)  # (a name's?, senses)
             sounds: list[tuple[py.Syllable, str]] = []
             for _trad, _simp, pnum, defs in cedict.by_simp.get(ch, []):
@@ -470,7 +493,7 @@ def character_entries(words: list[dict], cedict: Cedict) -> list[dict]:
                 # CC-CEDICT lists as a variant ("hubbub", from 讙, a variant of 歡, for 欢)
                 entries = [e for e in entries if not any("variant of" in x for x in e[1])] or entries
                 meanings = clean_defs([x for _name, defs in entries for x in defs])
-                if not meanings:  # a name's senses alone, all surnames
+                if not meanings or not mn.plain(meanings):  # no standalone meaning (surnames / "used in ..." only)
                     continue
                 out[ch] = {"id": f"C-{ch}", "hanzi": ch, "pinyin": same[0], "meanings": meanings,
                            "pos": None, "level": 0, "source": "char", "freq": None, "ord": w["ord"], "same_hanzi": 0}
@@ -478,13 +501,24 @@ def character_entries(words: list[dict], cedict: Cedict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- characters
-# Make Me a Hanzi's dictionary.txt asks, under the GNU Lesser General Public License 3, that a changed
-# copy say that it was changed and when (since 2026-12-11; build_strokes.NOTICE for graphics.txt)
+# LGPL-3.0 modification notice for Make Me a Hanzi's dictionary.txt (see build_strokes.NOTICE for graphics.txt).
 CHARS_NOTICE = ("The chars table's pinyin, definition, decomposition, etym_type, etym_hint, semantic and phonetic "
                 "columns are those of Make Me a Hanzi's dictionary.txt (https://github.com/skishore/makemeahanzi). "
                 "tools/build_content.py converted them from its JSON lines into this table on {when}, joining the "
-                "readings of each character with commas, and changed nothing else. They are under the GNU Lesser "
-                "General Public License 3: licences/makemeahanzi/LGPL.")
+                "readings of each character with commas and normalising whitespace around inline characters in "
+                "etym_hint, and changed nothing else. They are under the GNU Lesser General Public License 3: "
+                "licences/makemeahanzi/LGPL.")
+
+
+def _clean_hint(hint: str | None) -> str | None:
+    if not hint:
+        return hint
+    h = hint.replace("\xa0", " ")
+    h = re.sub(r"([A-Za-z0-9])([\u2e80-\u2fdf\u3400-\u9fff\uf900-\ufaff])", r"\1 \2", h)
+    h = re.sub(r"([\u2e80-\u2fdf\u3400-\u9fff\uf900-\ufaff])([A-Za-z0-9])", r"\1 \2", h)
+    h = re.sub(r"\s+", " ", h).strip()
+    h = re.sub(r"\s+([,;:.!?])", r"\1", h)
+    return h
 
 
 def load_chars() -> list[dict]:
@@ -505,7 +539,7 @@ def load_chars() -> list[dict]:
                     "definition": d.get("definition") or "",
                     "decomposition": d.get("decomposition") or "",
                     "etym_type": ety.get("type"),
-                    "etym_hint": ety.get("hint"),
+                    "etym_hint": _clean_hint(ety.get("hint")),
                     "semantic": ety.get("semantic"),
                     "phonetic": ety.get("phonetic"),
                     "hsk_level": levels.get(d["character"]),
@@ -856,6 +890,47 @@ def build_sentences(
                     return w
         return cands[0]
 
+    def unstress(reading: str) -> str:
+        """The first syllable of a reading in the neutral tone."""
+        return py.mark(py.split_marked(reading)[0].base, py.NEUTRAL)
+
+    def said(tokens: list[list]) -> list[str]:
+        """The words of the sentence's pinyin line: each token's reading, except where speech drops
+        a tone into the neutral tone: 个 after 这, 那, or 哪 (nàge), and a verb of DOUBLED said
+        twice (看看 kànkan, 看一看 kàn yi kàn), including when the second starts a verb compound
+        (看 看好 -> kànkan hǎo) or separable verb (散 散步 -> sànsan bù). Excludes verbs before 得,
+        four-character reduplications (吃吃喝喝), 等等 (et cetera), and NOT_DOUBLED."""
+        text = [t[0] for t in tokens]
+        out: list[str] = []
+        i = 0
+        while i < len(tokens):
+            a, reading = text[i], tokens[i][2] or text[i]
+            b = text[i + 1] if i + 1 < len(text) else ""
+            after = text[i + 2] if i + 2 < len(text) else ""
+            if a in ("这", "那", "哪") and b == "个":
+                out.append(reading + unstress(tokens[i + 1][2]))
+                i += 2
+                continue
+            if a in DOUBLED and tokens[i][1] and b[:1] == a and (text[i - 1] if i else "", a) not in NOT_DOUBLED:
+                fours = after != "" and text[i + 3 : i + 4] == [after] or i >= 2 and text[i - 2] == text[i - 1]
+                etc = a == "等" and "、" in text[:i]
+                if b == a and after != "得" and not fours and not etc:
+                    out.append(reading + unstress(tokens[i + 1][2]))
+                    i += 2
+                    continue
+                if len(b) > 1 and (not kinds.get(b) or "V" in kinds[b]) and after != b[-1]:
+                    sylls = [s.marked() for s in py.split_marked(tokens[i + 1][2])]
+                    out += [reading + unstress(sylls[0]), joined(sylls[1:])]
+                    i += 2
+                    continue
+            if a in DOUBLED and tokens[i][1] and b == "一" and after == a:
+                out += [reading, unstress(tokens[i + 1][2])]
+                i += 2
+                continue
+            out.append(reading)
+            i += 1
+        return out
+
     sentences, needs = [], []
     for sid, zh, en in raw:
         tokens_out, need, ok = [], [], True
@@ -929,7 +1004,7 @@ def build_sentences(
                     need.append(w["id"])
         if not ok or not need:
             continue
-        pin = " ".join(t[2] if t[2] else t[0] for t in tokens_out)
+        pin = " ".join(said(tokens_out))
         pin = re.sub(r"\s+([，。！？、：；,.!?:;”’）)])", r"\1", pin)
         pin = re.sub(r"([“‘（(])\s+", r"\1", pin)
         sentences.append(
@@ -950,7 +1025,8 @@ def main() -> None:
     teaching_order(hsk)
     for w in hsk:
         w["source"] = "hsk"
-    log.info("HSK 3.0: %d words", len(hsk))
+    log.info("HSK 3.0: %d words (%d empty meanings filled from plain_meanings.toml)",
+             len(hsk), apply_plain_meanings(hsk))
     log.info("Entries listed again for an earlier one, folded into it: %d", fold_listed_twice(hsk))
     characters = character_entries(hsk, cedict)
     log.info("Characters of HSK words that the list has as no word, as entries of their own: %d", len(characters))
@@ -964,45 +1040,50 @@ def main() -> None:
 
     raw = load_tatoeba(cedict)
     log.info("Tatoeba: %d simplified sentences with English", len(raw))
-    sentences, needs = build_sentences(raw, hsk, cedict)
+    sentences, needs = build_sentences(raw, [w for w in hsk if w["source"] == "hsk"], cedict)
     log.info("Sentences made only of known vocabulary: %d", len(sentences))
 
     tmp = CONTENT_DB.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
     db = sqlite3.connect(tmp)
-    db.executescript(SCHEMA)
-    db.executemany(
-        "INSERT INTO words VALUES (:id,:hanzi,:pinyin,:meanings,:pos,:level,:source,:freq,:ord,:same_hanzi)",
-        [
-            {
-                **{"freq": None, "ord": None, "same_hanzi": 0},
-                **w,
-                "meanings": json.dumps(w["meanings"], ensure_ascii=False),
-            }
-            for w in hsk + characters
-        ],
-    )
-    db.executemany(
-        "INSERT INTO chars VALUES (:ch,:pinyin,:definition,:decomposition,:etym_type,:etym_hint,:semantic,:phonetic,"
-        ":hsk_level,:readings)",
-        chars,
-    )
-    db.executemany("INSERT INTO sentences VALUES (?,?,?,?,?,?)", sentences)
-    db.executemany("INSERT INTO sentence_need VALUES (?,?)", needs)
-    db.executemany(
-        "INSERT INTO poems VALUES (:id,:ord,:title,:title_pinyin,:title_en,:author,:dynasty,:lines,:pinyin,:translation,:note,:required_chars,:glossed)",
-        poems,
-    )
-    built = time.strftime("%Y-%m-%d %H:%M")
-    db.executemany(
-        "INSERT INTO meta VALUES (?,?)",
-        [("built_at", built), ("chars_notice", CHARS_NOTICE.format(when=built))],
-    )
-    db.commit()
-    log.info("Stroke data: %d characters", add_strokes(db))
-    log.info("Words a look-alike character also makes: %d", add_twins(db))
-    db.close()
-    tmp.replace(CONTENT_DB)
+    try:
+        db.executescript(SCHEMA)
+        db.executemany(
+            "INSERT INTO words VALUES (:id,:hanzi,:pinyin,:meanings,:pos,:level,:source,:freq,:ord,:same_hanzi)",
+            [
+                {
+                    **{"freq": None, "ord": None, "same_hanzi": 0},
+                    **w,
+                    "meanings": json.dumps(w["meanings"], ensure_ascii=False),
+                }
+                for w in hsk + characters
+            ],
+        )
+        db.executemany(
+            "INSERT INTO chars VALUES (:ch,:pinyin,:definition,:decomposition,:etym_type,:etym_hint,:semantic,:phonetic,"
+            ":hsk_level,:readings)",
+            chars,
+        )
+        db.executemany("INSERT INTO sentences VALUES (?,?,?,?,?,?)", sentences)
+        db.executemany("INSERT INTO sentence_need VALUES (?,?)", needs)
+        db.executemany(
+            "INSERT INTO poems VALUES (:id,:ord,:title,:title_pinyin,:title_en,:author,:dynasty,:lines,:pinyin,:translation,:note,:required_chars,:glossed)",
+            poems,
+        )
+        built = time.strftime("%Y-%m-%d %H:%M")
+        db.executemany(
+            "INSERT INTO meta VALUES (?,?)",
+            [("built_at", built), ("chars_notice", CHARS_NOTICE.format(when=built))],
+        )
+        db.commit()
+        log.info("Stroke data: %d characters", add_strokes(db))
+        log.info("Words a look-alike character also makes: %d", add_twins(db))
+        db.close()
+        tmp.replace(CONTENT_DB)
+    except BaseException:
+        db.close()
+        tmp.unlink(missing_ok=True)
+        raise
     log.info("Wrote %s in %.0f s", CONTENT_DB, time.time() - t0)
 
 

@@ -19,11 +19,6 @@ DAO3, DAO4 = "L2-0109", "L2-0111"  # 倒 dǎo, to fall; 倒 dào, to pour: both 
 YIHUIR, YIHUIR2 = "L1-0432", "L2-0649"  # 一会儿 at HSK 1 and 2: the same word listed twice (content/listed_twice.toml)
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 def due(store, *ids):
     for wid in ids:
         store.learn(wid, store.study_day() - timedelta(days=3))
@@ -373,3 +368,29 @@ def test_the_window_shows_the_word_not_tested_again_filled_in_beside_the_repeat_
     assert [r.word.id for r in win.results] == [DAO3] and win.results[0].score == 1.0
     win._next()
     assert len(store.tries(DAO4, day)) == 1  # nothing recorded for the word shown
+
+
+def test_with_same_written_keeps_stolen_due_test_non_family_and_bring_other_readings_checks_family_and_speak(store):
+    from chinese_daily.session import Step
+
+    due(store, DAO3, DAO4)
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0))
+    # DAO3 on a family page steals DAO4's real due lesson test; DAO4 must keep family=None and practice=False
+    s.queue = [Step("test", DAO3, practice=True, family="kind:test"), Step("test", DAO4)]
+    s._group = []
+    page = s.group()
+    assert [(st.ref, st.practice, st.family) for st in page] == [
+        (DAO3, True, "kind:test"), (DAO4, False, None)
+    ]
+    s.answer_group([Attempt(1.0), Attempt(0.0)])
+    assert any(st.ref == DAO4 and not st.practice for st in s.queue)  # missed due test still returns!
+
+    # _bring_other_readings scans a full family page (> _most("read")) and hanzi-only speaking tests
+    not_due(store, DE, AI, AIHAO, BA)
+    s2 = Session(store, Settings(new_per_day=0, sentences_per_day=0), speaking=True)
+    s2.queue = [Step("test", w, practice=True, family="kind:wide") for w in (AI, AIHAO, BA, DAO3, DE)]
+    s2._group = []
+    assert (s2.current().kind, s2.current().ref) == ("intro", DI)
+    s2.queue = [Step("test", DE, direction="speak", prompt="hanzi")]
+    s2._group = []
+    assert (s2.current().kind, s2.current().ref) == ("intro", DI)

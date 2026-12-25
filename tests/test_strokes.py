@@ -89,8 +89,15 @@ def test_strokes_from_the_pen_a_straight_line_is_not_taken_for_a_sweeping_stroke
               (417, 328), (455, 319), (495, 311), (537, 303), (579, 292), (620, 281), (651, 276), (661, 277)]
     w = Writing(store.strokes("是"))
     assert w.add(horizontal).stroke == 4
-    assert not w.add(rising).ok
-    assert w.labels == [4]
+    # Once nearly-right tries all open candidates, `rising` is at most nearly-right ("Too long") for
+    # 日's bottom bar (ratio ~2.45 <= 2.5) and never relabels `horizontal` into the sweeping stroke 8.
+    v = w.add(rising)
+    assert w.labels[0] == 4 and (not v.ok or (v.stroke == 3 and v.nearly == "Too long"))
+    # Clearly past NEARLY length limit, it fails outright and leaves labels untouched.
+    w2 = Writing(store.strokes("是"))
+    assert w2.add(horizontal).stroke == 4
+    too_long = [(280 + (x - 280) * 1.2, y) for x, y in rising]
+    assert not w2.add(too_long).ok and w2.labels == [4]
 
 
 @pytest.mark.parametrize("ch,first,shift", [("我", 2, (200, 0)), ("是", 0, (0, 150)), ("的", 5, (-150, 60))])
@@ -159,8 +166,9 @@ def test_the_same_stroke_twice_is_already_written(store):
 def test_another_characters_strokes_mostly_fail(store, ch, other):
     w = Writing(store.strokes(ch))
     medians = store.strokes(other).medians
-    accepted = sum(w.add(written(m, seed=n)).ok for n, m in enumerate(medians))
-    assert accepted < len(medians) / 2 and not w.complete  # shared strokes, such as a long horizontal, may pass
+    for n, m in enumerate(medians):
+        w.add(written(m, seed=n))
+    assert sum(w.shares()) < len(medians) / 2 and not w.complete  # shared strokes, such as a long horizontal, may pass
 
 
 def test_every_course_character_has_strokes(store):
@@ -407,3 +415,50 @@ def test_printed_strokes_meet_near_an_end_and_not_in_the_middle(store):
 def test_hooks_are_not_corners(store):
     corners = {ch: [len(legs(m)) // 2 for m in store.strokes(ch).medians] for ch in "对我口马"}
     assert corners == {"对": [1, 0, 0, 0, 0], "我": [0] * 7, "口": [0, 1, 0], "马": [1, 2, 0]}  # 亅 and 戈 hook
+
+
+def test_joined_zi_strokes_with_shallow_bend_split_instead_of_flick_trimming(store):
+    """Logged on 好 (2026-12-24): 子's ㇇ and 亅 drawn in one continuous stroke had only a ~41°
+    bend at the ㇇→亅 join and looked like 亅 alone once without_flicks trimmed 15% off the start.
+    The strict multi-stroke split at the shallower bend must beat the flick-trimmed or loose
+    single-stroke match, and messy() must also rescue it when shifted out of place."""
+    hao = store.strokes("好")
+    # Logged third stroke of 好 (㇇ + 亅 in one), shifted into Make Me a Hanzi coordinates
+    joined = [
+        (584, 179), (620, 171), (661, 170), (702, 171), (742, 172), (783, 175), (820, 183),
+        (809, 218), (786, 251), (759, 282), (730, 310), (711, 344), (715, 384), (719, 425),
+        (721, 465), (722, 506), (723, 547), (722, 588), (718, 628), (717, 669), (718, 710),
+        (712, 750), (706, 791), (704, 832), (696, 871), (659, 883), (619, 888), (578, 889),
+        (537, 886), (500, 871),
+    ]
+    w = Writing(hao, given=frozenset({0, 1, 2}))
+    v = w.add(joined)
+    assert v.ok and not v.nearly and {3, 4} <= w.done
+
+    # Shifted far enough to fail add(), messy() still splits and rescues both strokes
+    w_messy = Writing(hao, given=frozenset({0, 1, 2}))
+    shifted = [(x + 150, y + 160) for x, y in joined]
+    assert not w_messy.add(shifted).ok
+    assert w_messy.messy([shifted]) == {0: [3, 4]}
+
+
+@pytest.mark.parametrize("ch, pair", [("字", (3, 4)), ("孩", (0, 1)), ("好", (3, 4)), ("了", (0, 1))])
+def test_printed_zi_component_drawn_in_one_splits_at_shallow_bend(store, ch, pair):
+    """字 and 孩 have printed ㇇→亅 joins under 60°, so drawing them in one stroke relies on the
+    softer-bend fallback."""
+    char = store.strokes(ch)
+    a, b = pair
+    others = frozenset(set(range(len(char.medians))) - {a, b})
+    w = Writing(char, given=others)
+    v = w.add(list(char.medians[a]) + list(char.medians[b][1:]))
+    assert v.ok and w.complete
+
+
+def test_hooked_single_stroke_drawn_first_is_not_falsely_split(store):
+    """A single hooked stroke (到's 亅 or 间's 𠃌) that matches strictly untrimmed must not be split
+    into two strokes just because without_flicks also offers a hook-trimmed variant."""
+    for ch, k in (("到", 7), ("间", 2)):
+        char = store.strokes(ch)
+        w = Writing(char)
+        v = w.add(written(char.medians[k]))
+        assert v.ok and len(w.done) == 1, (ch, w.done)

@@ -317,11 +317,12 @@ class Ear(QObject):
     def warm(self):
         self.warmed += 1
 
-    def ask(self, samples, pinyin, word_id=""):
+    def ask(self, samples, pinyin, word_id="", hanzi=""):
         from PySide6.QtCore import QTimer
 
         self.n += 1
         n = self.n
+        self.last_hanzi = hanzi
         if self.broken:
             QTimer.singleShot(0, lambda: self.failed.emit(n, "broken"))
             return n
@@ -379,6 +380,7 @@ def test_a_word_is_said_and_checked_as_soon_as_it_is_heard(app, tmp_path, monkey
     assert not win.inputs  # nothing to type
     mic.hear()
     settle(app)
+    assert ear.last_hanzi == "我"
     assert win.results is not None and not mic.listening
     r, = win.results
     assert r.direction == "speak" and r.score == 1 and r.pinyin == "wo3" and r.recording.endswith(".wav")
@@ -929,11 +931,11 @@ class Says(Ear):
         super().__init__()
         self.said, self.k, self.logged = list(said), -1, []
 
-    def ask(self, samples, pinyin, word_id="", same_as=None, log=True):
+    def ask(self, samples, pinyin, word_id="", same_as=None, log=True, hanzi=""):
         if same_as is None:  # a new utterance; else the same one judged as another word
             self.k += 1
         self.wrong = set() if py.to_numbered(pinyin) == py.to_numbered(self.said[self.k]) else {word_id}
-        return super().ask(samples, pinyin, word_id)
+        return super().ask(samples, pinyin, word_id, hanzi=hanzi)
 
     def log_answer(self, n, others=()):
         self.logged.append((n, list(others)))

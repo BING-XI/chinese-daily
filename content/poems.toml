@@ -1,6 +1,5 @@
-# Classical poems that unlock when you know their characters.
-# The build marks rare characters (outside HSK 3.0 levels 1-4) as glossed:
-# they are explained when the poem unlocks and don't block it.
+# Classical poems that unlock once you know at least three quarters of their characters.
+# Any characters you do not know yet are glossed when the poem unlocks.
 # Pinyin uses citation tones, as dictionaries do.
 
 [[poem]]
@@ -73,7 +72,7 @@ dynasty = "Three Kingdoms (Wei)"
 lines = ["煮豆燃豆萁", "豆在釜中泣", "本是同根生", "相煎何太急"]
 pinyin = ["zhǔ dòu rán dòu qí", "dòu zài fǔ zhōng qì", "běn shì tóng gēn shēng", "xiāng jiān hé tài jí"]
 translation = ["Beans are boiled over a fire of bean stalks;", "the beans weep in the pot.", "We grew from the same root:", "why are you in such a hurry to cook me?"]
-note = "The story that Cao Pi ordered his brother to compose this within seven steps comes from the 5th-century Shishuo Xinyu, not from Cao Zhi's own works (history episode 23)."
+note = "The story that Cao Pi ordered his brother to compose this within seven steps comes from the 5th-century Shishuo Xinyu, not from Cao Zhi's own works."
 
 [[poem]]
 id = "jiang-xue"
@@ -119,6 +118,6 @@ title_en = "Beyond the Frontier"
 author = "Wang Changling"
 dynasty = "Tang"
 lines = ["秦时明月汉时关", "万里长征人未还", "但使龙城飞将在", "不教胡马度阴山"]
-pinyin = ["Qín shí míng yuè Hàn shí guān", "wàn lǐ cháng zhēng rén wèi huán", "dàn shǐ Lóngchéng fēi jiàng zài", "bù jiào hú mǎ dù Yīn Shān"]
+pinyin = ["Qín shí míng yuè Hàn shí guān", "wàn lǐ cháng zhēng rén wèi huán", "dàn shǐ Lóngchéng fēi jiàng zài", "bù jiāo hú mǎ dù Yīn Shān"]
 translation = ["The moon of Qin times, the passes of Han times;", "the men who marched ten thousand li have not come back.", "If only the Flying General of Dragon City were here,", "the nomads' horses would not cross the Yin Mountains."]
-note = "The Flying General is usually taken to be the Han general Li Guang, who fought the Xiongnu under Emperor Wu (history episode 9)."
+note = "The Flying General is usually taken to be the Han general Li Guang, who fought the Xiongnu under Emperor Wu."

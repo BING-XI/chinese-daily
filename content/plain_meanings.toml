@@ -2,7 +2,8 @@
 # dictionary's glosses.
 # Keyed by word id (c.words.id in data/content.sqlite). Each entry is one numbered meaning;
 # `example` and `english` show it in use, and `accept` lists extra answers the test takes
-# without showing them. The dictionary's glosses are still accepted as answers too.
+# without showing them. Words with `text` entries accept only those meanings, their `accept`
+# answers and any meanings added by the learner (not unrelated dictionary glosses).
 # An entry with no `text` only adds answers, and the word keeps the dictionary's meanings.
 
 [[meaning]]
@@ -111,7 +112,7 @@ english = "I'm going too."
 
 [[meaning]]
 id = "L1-0425"  # 也
-text = "either (with “not”)"
+text = "either (with 'not')"
 example = "我也不知道。"
 english = "I don't know either."
 
@@ -164,10 +165,6 @@ id = "L1-0232"  # 没
 text = "to not have; no"
 example = "没钱"
 english = "no money"
-
-[[meaning]]
-id = "L1-0234"  # 没什么
-accept = ["nevermind"]
 
 [[meaning]]
 id = "L1-0254"  # 那
@@ -295,18 +292,10 @@ id = "L1-0160"  # 会; the noun, L2-0245, had these four as well until 2026-12-0
 text = "meeting; gathering"
 
 [[meaning]]
-id = "L1-0134"  # 还有
-accept = ["still have"]
-
-[[meaning]]
 id = "L1-0442"  # 有的: the dictionary's "some (exist)" was read as "to exist"
 text = "some (not all)"
 example = "有的人喜欢喝茶，有的人喜欢喝咖啡。"
 english = "Some people like tea, and some like coffee."
-
-[[meaning]]
-id = "L1-0441"  # 有: 有鬼吗？ "Do ghosts exist?"
-accept = ["exist", "to exist"]
 
 [[meaning]]
 id = "L1-0113"  # 干 gàn: the dictionary starts with "tree trunk", which 干 means only inside words like 树干
@@ -1449,6 +1438,7 @@ id = "L2-0376"  # 米
 text = "metre"
 example = "一百米"
 english = "a hundred metres"
+accept = ["meter"]
 
 [[meaning]]
 id = "L2-0376"  # 米
@@ -2028,3 +2018,208 @@ text = "much better"
 example = "我好多了。"
 english = "I'm much better."
 accept = ["a lot better", "far better"]
+
+# Entries whose CC-CEDICT gloss was only a grammar/usage note, or missing altogether.
+
+[[meaning]]
+id = "L4-0531"  # 哪 na
+text = "emphatic particle (after -n)"
+example = "天哪！"
+english = "Good heavens!"
+accept = ["particle", "exclamation", "emphasis", "oh"]
+
+[[meaning]]
+id = "L7-0710"  # 大厦
+text = "large building; mansion; tower"
+example = "帝国大厦"
+english = "the Empire State Building"
+accept = ["building", "edifice", "skyscraper", "grand building"]
+
+[[meaning]]
+id = "L1-0044"  # 车上
+text = "on the bus; in the car; on board"
+example = "我在车上。"
+english = "I'm on the bus."
+accept = ["in a car", "on a bus", "on the train", "in the vehicle", "on the vehicle"]
+
+[[meaning]]
+id = "L2-0034"  # 不太
+text = "not very; not too"
+example = "我不太喜欢。"
+english = "I don't like it very much."
+accept = ["not so", "not quite", "not really", "hardly"]
+
+[[meaning]]
+id = "L2-0044"  # 不一会儿
+text = "in a moment; before long; soon"
+example = "不一会儿，他就回来了。"
+english = "Before long, he came back."
+accept = ["in a little while", "shortly", "after a while", "a moment later"]
+
+[[meaning]]
+id = "L2-0264"  # 见过
+text = "to have met; to have seen"
+example = "我见过他。"
+english = "I've met him before."
+accept = ["met before", "seen before", "have met", "have seen"]
+
+[[meaning]]
+id = "L2-0507"  # 送到
+text = "to deliver to; to take to; to send to"
+example = "请送到我家。"
+english = "Please deliver it to my home."
+accept = ["to deliver", "to send", "to escort to"]
+
+[[meaning]]
+id = "L2-0722"  # 这时候
+text = "at this time; at this moment"
+example = "这时候天黑了。"
+english = "At this moment it got dark."
+accept = ["right now", "now", "by this time"]
+
+[[meaning]]
+id = "L3-0192"  # 放到
+text = "to put into; to place onto"
+example = "把书放到桌子上。"
+english = "Put the book on the table."
+accept = ["to put in", "to put on", "to place in", "to place on"]
+
+[[meaning]]
+id = "L3-0508"  # 能不能
+text = "can … or not; whether one can"
+example = "你明天能不能来？"
+english = "Can you come tomorrow or not?"
+accept = ["can or not", "able to or not", "could you", "can you", "whether or not"]
+
+[[meaning]]
+id = "L4-0853"  # 眼里
+text = "in one's eyes; in one's view"
+example = "在我眼里，他还是个孩子。"
+english = "In my eyes, he's still a child."
+accept = ["in the eyes of", "in one's opinion", "in the eyes"]
+
+[[meaning]]
+id = "L4-0897"  # 有劲儿
+text = "energetic; strong; interesting"
+example = "这本书真有劲儿。"
+english = "This book is really absorbing."
+accept = ["full of energy", "lively", "fun", "enthusiastic", "have strength"]
+
+[[meaning]]
+id = "L5-0108"  # 城里
+text = "in the city; downtown; in town"
+example = "他住在城里。"
+english = "He lives in the city."
+accept = ["city", "inside the city", "urban area"]
+
+[[meaning]]
+id = "L6-0376"  # 很难说
+text = "hard to say"
+example = "这件事很难说。"
+english = "It's hard to say about this."
+accept = ["difficult to say", "hard to tell", "difficult to tell"]
+
+[[meaning]]
+id = "L6-0957"  # 一番
+text = "a round of; a spell of; some"
+example = "经过一番努力，他成功了。"
+english = "After a round of hard work, he succeeded."
+accept = ["a bout of", "a burst of", "a kind of", "a bit of", "one round"]
+
+[[meaning]]
+id = "L6-1079"  # 指着
+text = "pointing at; pointing to"
+example = "他指着地图说。"
+english = "He said, pointing at the map."
+accept = ["to point at", "to point to", "relying on", "counting on"]
+
+[[meaning]]
+id = "L7-0253"  # 不利于
+text = "unfavourable to; harmful to; bad for"
+example = "抽烟不利于健康。"
+english = "Smoking is bad for your health."
+accept = ["unfavorable to", "disadvantageous to", "not good for", "not conducive to"]
+
+[[meaning]]
+id = "L7-0283"  # 不肯
+text = "to refuse; unwilling to"
+example = "他不肯答应。"
+english = "He refused to agree."
+accept = ["refuse to", "not willing to", "won't"]
+
+[[meaning]]
+id = "L7-0286"  # 不难
+text = "not difficult; easy"
+example = "这个问题不难。"
+english = "This question isn't difficult."
+accept = ["not hard"]
+
+[[meaning]]
+id = "L7-0290"  # 不如说
+text = "rather say; it is better to say"
+example = "与其说他聪明，不如说他努力。"
+english = "Rather than saying he's clever, it's better to say he works hard."
+accept = ["might as well say", "better to say", "more accurately"]
+
+[[meaning]]
+id = "L7-0443"  # 趁着
+text = "while; taking advantage of"
+example = "趁着天好，我们出去走走。"
+english = "While the weather's good, let's go out for a walk."
+accept = ["to take advantage of", "making use of"]
+
+[[meaning]]
+id = "L7-0896"  # 定为
+text = "to set as; to designate as; to fix as"
+example = "会议定为下周一召开。"
+english = "The meeting is set for next Monday."
+accept = ["to decide on", "to determine as", "to classify as", "to define as"]
+
+[[meaning]]
+id = "L7-1092"  # 飞往
+text = "to fly to; bound for (by air)"
+example = "飞往北京的航班"
+english = "the flight bound for Beijing"
+accept = ["to fly towards", "to fly toward", "flying to"]
+
+[[meaning]]
+id = "L7-1362"  # 公益性
+text = "public-welfare nature; non-profit"
+example = "公益性活动"
+english = "a public-welfare event"
+accept = ["public welfare", "public interest", "charitable", "nonprofit"]
+
+[[meaning]]
+id = "L7-1743"  # 怀着
+text = "harbouring; cherishing; holding (a feeling)"
+example = "他怀着希望出发了。"
+english = "He set off full of hope."
+accept = ["harboring", "carrying", "feeling", "to cherish", "to harbor", "to harbour"]
+
+[[meaning]]
+id = "L7-2972"  # 难以想象
+text = "hard to imagine; unimaginable"
+example = "这里的条件难以想象。"
+english = "The conditions here are hard to imagine."
+accept = ["unthinkable", "beyond imagination", "difficult to imagine", "inconceivable"]
+
+[[meaning]]
+id = "L7-3152"  # 凭着
+text = "relying on; based on; by means of"
+example = "凭着多年的经验"
+english = "relying on years of experience"
+accept = ["to rely on", "depending on", "through"]
+
+[[meaning]]
+id = "L7-3893"  # 说起来
+text = "speaking of; come to think of it"
+example = "说起来，我也很久没见他了。"
+english = "Come to think of it, I haven't seen him for a long time either."
+accept = ["talking of", "when it comes to", "now that you mention it", "to tell the truth"]
+
+[[meaning]]
+id = "L7-5538"  # 着眼于
+text = "to focus on; to have one's eye on"
+example = "我们应该着眼于未来。"
+english = "We should focus on the future."
+accept = ["to keep in mind", "to look to", "to aim at", "to center on", "to centre on"]

@@ -17,5 +17,19 @@ def test_every_meaning_shown_is_taken(tmp_path):
     spec = importlib.util.spec_from_file_location("audit_meanings", TOOL)
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
-    found = tool.audit(Store(progress_path=tmp_path / "p.sqlite"))
-    assert [r for r in found if r[0] not in tool.KNOWN] == []
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    assert tool.KNOWN == set()
+    found = tool.audit(store)
+    assert found == []
+
+
+def test_no_empty_hsk_meanings_and_clean_char_entries_and_hints(tmp_path):
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    empty_hsk = store.db.execute("SELECT id FROM c.words WHERE source='hsk' AND meanings='[]'").fetchall()
+    assert empty_hsk == []
+    tw_pr = store.db.execute(
+        "SELECT id FROM c.words WHERE source IN ('hsk', 'char') AND meanings LIKE '%Taiwan pr.%'"
+    ).fetchall()
+    assert tw_pr == []
+    huan = store.char("还")
+    assert huan is not None and huan.etym_hint and "\xa0" not in huan.etym_hint and "不moving" not in huan.etym_hint

@@ -1,19 +1,14 @@
-"""Say words with Qwen3-TTS in voices cloned from recordings, for tools/make_hearing_clips.py.
+"""Synthesise Mandarin word clips with Qwen3-TTS in cloned voices for tools/make_hearing_clips.py.
 
     QWEN_PYTHON -I tools/qwen_say.py JOBS.json
 
-This runs in another Python environment, one that has the qwen-tts package, which needs
-transformers 4.57 while the app's speech judge needs 5; so it imports nothing from the app.
-JOBS.json holds {"voices": {name: {"audio": [wav files], "text": [the word said in each]}},
-"words": [{"hanzi": "冰箱", "voice": name, "out": wav file}]}. Each voice is cloned from its
-recordings joined with short pauses. A word whose file is already there is skipped. The model now
-and then runs on without stopping (once, 655 s for one word), so a word is cut at five seconds;
-the speech judge then leaves it out. The model is loaded from the Hugging Face cache by its repo id.
-"""
+Runs in an isolated Python environment with qwen-tts (importing nothing from chinese_daily),
+skipping existing files and capping generation length to avoid runaway audio. See docs/speech-models.md."""
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,6 +27,8 @@ def reference(files: list[str]) -> tuple[np.ndarray, int]:
     """The recordings joined with pauses, at the rate of the first. Every recording must be in
     it, since the text it is cloned with names each one's word: given text for a recording left
     out, the model says more than the word asked for."""
+    if not files:
+        raise ValueError("reference requires at least one recording")
     parts, rate = [], None
     for f in files:
         audio, r = sf.read(f, dtype="float32")
@@ -60,7 +57,13 @@ def main() -> int:
         wavs, rate = model.generate_voice_clone(text=job["hanzi"] + "。", language="Chinese",
                                                 voice_clone_prompt=prompts[job["voice"]], max_new_tokens=MOST_TOKENS)
         out.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(out, wavs[0], rate)
+        tmp = out.with_name(f".{out.stem}.{os.getpid()}.tmp.wav")
+        try:
+            sf.write(tmp, wavs[0], rate)
+            os.replace(tmp, out)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         done += 1
         if done % 100 == 0:
             print(f"said {done} of {len(jobs['words'])}", flush=True)

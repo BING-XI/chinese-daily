@@ -1,75 +1,7 @@
-"""
-Memory scores: how sure the app is that you know a word, from recall and consolidation.
+"""Memory model for tracking recall, consolidation, score bounds, and review intervals.
 
-Recall is what you would remember now. It is 100% on the day a word's test is passed, and halves
-every `half_life` days after that.
-
-Consolidation is how far the word has been proved. `days` counts the right days, less what misses took
-away, and consolidation rises with it on a log-odds curve, so that each right day closes less of the
-gap to 100%: one perfect day gives 75%, ten in a row give 99%, and 100% is never reached.
-
-    days             -4     -2      0      1      2      3      4      5      6      8     10     15
-    consolidation  30.1%  48.3%  67.0%  75.0%  81.6%  86.7%  90.6%  93.4%  95.4%  97.9%  99.0%  99.9%
-
-Scores are shown rounded down, so that 99.9% shows as 99%.
-
-    score = consolidation × recall
-
-A word is tested on every day its score is below THRESHOLD, so a word learned today is tested again
-tomorrow, and a word you keep getting right comes back after 1, 1, 1, 3, 7, 14, 31, 64 ... days.
-
-Every try scores from 0 to 1. A reading try is scored on the meaning and on the initial, final and tone
-of each syllable (grading.py); a writing try on the strokes written from memory and how close each came
-to the printed stroke (drawing.py). A try under MISS (½) is a miss, and one at RIGHT (90%) or more is
-right. A writing try is right from WRITE_RIGHT (75%), since the test is to show that you know what the
-characters look like, not that you write them neatly, while its score still shows how well they were
-written. A speaking try is right from the same mark: the judge puts a word said rightly in every sound
-and tone at 75% or more, by how sure it was of them, and any other below (speaking.py). A word is
-passed for the day when the tries since its last miss add up to 2 (a right one counting 1 and any other
-its score), ending with a right one; a word learned before that is right on its first try is passed at
-once.
-
-The day a word is first passed by a lesson sets its memory from the mean score of that day's tries,
-practice included: `days` is the mean, and the half-life is FIRST_HALF_LIFE (1.7 days: 75% today, 50%
-tomorrow) times 2 to the power of (mean − 1), so that a day of misses halves it.
-
-On a later day, the day's tries in the lesson and in practice move the memory from where it stood
-before the first of them. They make one grade, a mean in which each try weighs a tenth of the one
-before, so that the first try, the one made after the gap, decides at least nine tenths of it. A grade
-of ½ leaves the memory as it was. Above ½ the half-life grows, up to double at 1, and `days` rises, up
-to a day at 1. Below ½ the half-life shrinks, down to a quarter at 0 (but never below MIN_HALF_LIFE),
-and `days` falls, down to a day or half the days at 0, whichever is more. The change runs smoothly
-between these ends (`_step`). A rise counts in proportion to how far the word had come towards its next
-test, so that a test before the word is due raises it less; a fall always counts in full.
-
-A word learned today is read again the same day, after gaps that widen by the clock (FOLLOW_UPS: 5
-minutes, 30 minutes, 3 hours), whenever the lesson window is next open after a gap has run out
-(`follow_up`). Each gap runs from the word's last reading try; a right try made after the gap moves on
-to the next gap, and a miss starts the gaps again. These are practice tries, so on the day a word is
-learned they count in its mean.
-
-A score is also given as a range (Memory.bounds), for how sure the app can be of it. The half-life is
-an estimate, and the true one may be SPREAD times shorter or longer after one day of tests, less the
-more days a word has been tested (SPREAD ** (1/√n) after n days). The low end is the score with the
-shortest half-life, and the high end with the longest, so that on the day of a test both are the score
-itself; with each day after it the low end falls faster than the score (you may have forgotten the
-word) and the high end more slowly (you may still know it). The range weighs the draw of practice rounds
-(see session.py), but a word falls due by the score itself.
-
-Each word has three memories, kept by the same rules: reading (the characters shown, type the pinyin
-and meaning), writing (the pinyin and meaning shown, write the characters; for a word well learned, one
-of them shown and the other typed besides, see session.py) and speaking (the characters shown, say the
-word; see speaking.py). Each is moved only by tests in its own direction, since writing is far harder
-than reading, a writing test usually shows the tones that a reading test asks for, and saying a tone is
-another skill than knowing which one it is.
-
-Writing a word is writing its characters, so a word of two or more characters shares what is known of
-them. Until its own writing is passed, a word whose characters are each written well in other words
-(writing consolidation KNOWN or more, two right days) starts its first writing test from the writing
-memory of its least well written character (`inherit`): the test is a review of that memory, so one
-right try passes it. Each character written rightly in such a word counts as a practice writing try of
-the word of that character alone (see session.py).
-"""
+Maintains separate reading, writing, and speaking memories per word, computes pass thresholds,
+same-day follow-up gaps, and writing inheritance from known characters. See docs/memory.md."""
 
 from __future__ import annotations
 
@@ -156,12 +88,23 @@ def _next_test(half_life: float, days: float, last_day: date) -> date:
 def follow_up(tries: list[tuple[datetime, float]]) -> datetime | None:
     """When a word learned today is to be read again, from the day's reading tries at it so far
     ((when, score) each, in order); None once it has been read right after each gap of FOLLOW_UPS.
-    A right try counts for a gap when it comes at least that long after the try before it, a miss
-    starts the gaps again, and the gap to wait runs from the last try, whatever it scored."""
+    Initial learning tries up to and including the try that first passes the word do not consume
+    post-learning follow-up slots. After that, a right try counts for a gap when it comes at least
+    that long after the try before it, a miss starts the gaps again, and the gap to wait runs from
+    the last try, whatever it scored."""
     if not tries:
         return None
+    scores: list[float] = []
+    passed_at: int | None = None
+    for i, (_at, score) in enumerate(tries):
+        scores.append(score)
+        if passes(scores, False):
+            passed_at = i
+            break
+    if passed_at is None:
+        return None
     gap = 0
-    for (before, _), (at, score) in zip(tries, tries[1:]):
+    for (before, _), (at, score) in zip(tries[passed_at:], tries[passed_at + 1 :]):
         if missed(score):
             gap = 0
         elif right(score) and gap < len(FOLLOW_UPS) and at - before >= FOLLOW_UPS[gap]:
@@ -186,7 +129,7 @@ class Start:
         """How far the word had come towards its next test, from 0 on the day it was passed
         to 1 on the day it was due (or later)."""
         interval = (_next_test(self.half_life, self.days, self.last_day) - self.last_day).days
-        return min(1.0, (self.day - self.last_day).days / interval)
+        return min(1.0, max(0, (self.day - self.last_day).days) / interval)
 
 
 @dataclass

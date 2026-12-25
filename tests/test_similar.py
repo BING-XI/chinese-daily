@@ -24,11 +24,6 @@ SHI, ZAI = "L1-0337", "L1-0455"  # 是, 在: in "be"
 HE, YE = "L1-0145", "L1-0425"  # 和, 也: in "and"
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 def learn(store, *ids, days_ago=0):
     for wid in ids:
         store.learn(wid, store.study_day() - timedelta(days=days_ago))
@@ -291,14 +286,13 @@ def test_the_page_teaches_each_word_then_the_test_fills_gaps(app, store):
     assert win.direction == "similar" and len(win.gaps) == SIMILAR_GAPS
     assert win.title.text() == "First comparison"
     assert "＿＿" in page_text(win)
+    win._enter()  # untouched page within TEST_PAUSE: still blocked
+    assert not win.gaps_checked
     for gap in win.gaps:  # the number keys fill the first empty gap
         win._pick_key([w.id for w in win.choices].index(gap.fits[0]) + 1)
     assert all(g.picked for g in win.gaps)
     assert ACCENT not in "".join(zh.text() for zh, _pin, _buttons in win.gap_views)  # the words picked, in ink
-    win._enter()  # too soon after the test appeared
-    assert not win.gaps_checked
-    win.shown_at -= 1.0
-    win._enter()
+    win._enter()  # filling gaps unlocks Check immediately
     assert win.gaps_checked and "100%" in page_text(win)
     win._enter()  # Next
     assert store.attempts("come-go-arrive", store.study_day(), direction="similar") == [1.0]
@@ -761,3 +755,27 @@ def test_a_comparison_test_asks_for_each_word_where_a_sentence_takes_it_alone(tm
         gaps = session.gaps("really")
         assert len(gaps) == SIMILAR_GAPS
         assert ["L1-0470"] in [fits for _ex, fits in gaps] and ["L1-0471"] in [fits for _ex, fits in gaps]
+
+
+def test_example_filled_adds_apostrophe_and_empty_gaps_never_loops(store):
+    from chinese_daily.session import Step
+    from chinese_daily.store import Example, SimilarGroup
+
+    ex = Example("[平]安", "[píng]ān", "safe")
+    assert ex.filled("平") == ("平安", "píng'ān")
+
+    # A group whose examples yield zero usable gaps for the learned words must not queue a test
+    learn(store, "L1-0001", "L1-0003")
+    g = SimilarGroup("empty-gaps", "none", ["L1-0001", "L1-0003"], {"L1-0001": "a", "L1-0003": "b"},
+                     [Example("[不]去", "[bù] qù", "not go")])
+    store._similar = [g]
+    store._similar_learned = store._learned()
+    s = session(store)
+    assert s.gaps("empty-gaps") == []
+    s.queue = [Step("similar", "empty-gaps")]
+    s.finish_similar()
+    assert not any(st.direction == "similar" for st in s.queue)
+    assert "empty-gaps" not in store.due_similar(s.day)
+    # Twins table stores (hanzi, ch, other) so overlapping lookalike groups don't over-exclude
+    cols = [r[1] for r in store.db.execute("PRAGMA c.table_info(twins)")]
+    assert cols == ["hanzi", "ch", "other"]

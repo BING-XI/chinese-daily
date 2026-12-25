@@ -1,5 +1,5 @@
-"""Number badge on the pinned Task Manager icon (the Unity LauncherEntry D-Bus signal KDE listens for).
-Windows has no such signal, so there the badge is not shown (since 2026-12-07, for friends on Windows)."""
+"""Number badge on the pinned Task Manager icon via the Unity LauncherEntry D-Bus signal on KDE.
+Windows has no equivalent signal, so no badge is shown there."""
 
 from __future__ import annotations
 

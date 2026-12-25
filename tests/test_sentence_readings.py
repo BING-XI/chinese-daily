@@ -41,13 +41,28 @@ def test_a_word_split_into_course_words_is_read_as_a_whole_word(db, sentence, wo
 
 
 @pytest.mark.parametrize("word, pinyin", [
-    ("这个", "zhè gè"),  # CC-CEDICT: zhè ge, but the course teaches no toneless 个
+    ("这个", "zhè gè"),  # CC-CEDICT: zhè ge, but the course teaches no toneless 个 (the pinyin line has zhège)
     ("变得", "biàn de"),  # the course teaches 得 de
     ("脱衣服", "tuō yīfu"),  # 衣服 keeps the course's reading
 ])
 def test_a_tone_is_dropped_only_as_the_course_teaches_it(db, word, pinyin):
     (sentence,) = db.execute("SELECT zh FROM sentences WHERE zh LIKE ? ORDER BY id LIMIT 1", (f"%{word}%",)).fetchone()
     assert reading(db, sentence, word) == pinyin
+
+
+@pytest.mark.parametrize("sentence, pinyin", [
+    ("我能看看那个吗？", "wǒ néng kànkan nàge ma？"),
+    ("让我想一想。", "ràng wǒ xiǎng yi xiǎng。"),
+    ("我只是去散散步。", "wǒ zhǐshì qù sànsan bù。"),  # the second 散 starts 散步
+    ("一盏电灯不亮了，你帮我来看看好吗？", "yī zhǎn diàn dēng bù liàng le， nǐ bāng wǒ lái kànkan hǎo ma？"),
+    ("我喜欢画画。", "wǒ xǐhuan huà huà。"),  # to draw pictures
+    ("把你的名字用大写写下来。", "bǎ nǐ de míngzi yòng dà xiě xiě xiàlái。"),  # 大写, capitals
+    ("谁这么说说得不对。", "shéi zhème shuō shuō de bùduì。"),  # 说 说得不对
+    ("听众中有学生、老师还有职员，等等。", "tīngzhòng zhōng yǒu xuéshēng、 lǎoshī hái yǒu zhíyuán， děng děng。"),
+])
+def test_the_pinyin_line_says_a_doubled_verb_and_ge_without_their_tone(db, sentence, pinyin):
+    (line,) = db.execute("SELECT pinyin FROM sentences WHERE zh=?", (sentence,)).fetchone()
+    assert line == pinyin
 
 
 @pytest.mark.parametrize("sentence, word, pinyin", [

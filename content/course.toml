@@ -6,16 +6,16 @@ text = """
 Mandarin syllables are said with tones which are just as important as the vowels and consonants themselves. Tones change meaning: mā 妈 is ‘mother’, má 麻 ‘hemp’, mǎ 马 ‘horse’ and mà 骂 ‘to scold’.
 
 Tone 1 is high and level.
-Tone 2 rises
-Tone 3 is low with a nadir
+Tone 2 rises.
+Tone 3 is low, dipping at the bottom.
 Tone 4 falls.
 Tone 5, the neutral tone, is short and light, and comes only after other syllables.
 
-Tones are only pitch, not loudness or length.
+Tones are mainly pitch; the neutral tone is also shorter and lighter.
 """
 
 [listen]
-1 = "High, level and even. The first of two First Tone syllables is often a little lower and shorter."
+1 = "High, level and even. The first of two first-tone syllables is often a little lower and shorter."
 4 = "Listen for a sharp drop from high to low, like a firm ‘No!’. It is the shortest of the four tones, and the fall is over quickly."
 2 = "Listen for a climb from the middle of the voice to the top, like the end of a surprised ‘What?’. The vowel ends higher than it starts."
 3 = "Listen for the lowest voice of the four, often with a creak in it. Said alone it may rise again at the very end, but what gives it away is how low it goes first."

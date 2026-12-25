@@ -109,11 +109,6 @@ def test_short_glosses():
 needs_content = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 @needs_content
 def test_the_course_gives_readings_their_meanings(store):
     assert store.char_readings("只")["zhī"][0] == "measure word"  # from the course's 只 zhī, before the dictionary's
@@ -176,3 +171,25 @@ def test_the_etymology_panel_gives_each_reading_its_own_meanings_the_words_first
 
     assert readings("L1-0066") == ["de  -ly", "dì  earth; ground; field"]  # 地 de, the particle
     assert readings("L1-0069") == ["dì  earth; ground; field", "de  -ly"]  # 地 dì, earth
+
+
+def test_neutral_note_uses_matching_toned_reading_not_unrelated_own():
+    listed = {"暖": "nuǎn", "和": "hé"}
+    readings = {"和": {"hé": ["and"], "huò": ["to mix into a paste"]}}
+    [(c, note)] = tones.notes("暖和", "nuǎnhuo", listed, readings)
+    assert c == "和" and "instead of huò" in note and "hé" not in note
+
+
+def test_yi_sandhi_before_multipliers_and_neutral_ge():
+    listed = {"一": "yī", "百": "bǎi", "千": "qiān", "万": "wàn", "亿": "yì", "个": "gè", "劲": "jìn", "儿": "ér"}
+    assert [(c.index, c.rule, c.said) for c in tones.changes("一百", "yībǎi", listed, {})] == [(0, "yi", 4)]
+    assert [(c.index, c.rule, c.said) for c in tones.changes("一千", "yīqiān", listed, {})] == [(0, "yi", 4)]
+    assert [(c.index, c.rule, c.said) for c in tones.changes("一万", "yīwàn", listed, {})] == [(0, "yi", 2)]
+    assert [(c.index, c.rule, c.said) for c in tones.changes("一亿", "yīyì", listed, {})] == [(0, "yi", 2)]
+    yi_changes = [c for c in tones.changes("一个劲儿", "yīge jìnr", listed, {}) if c.index == 0]
+    assert len(yi_changes) == 1 and yi_changes[0].rule == "yi" and yi_changes[0].said == 2
+
+
+@needs_content
+def test_store_tone_notes_omits_inherent_neutral_suffixes(store):
+    assert store.tone_notes(store.word("L1-0381")) == []  # 我们: 们 has no tone of its own

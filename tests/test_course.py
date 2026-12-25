@@ -34,19 +34,29 @@ PAIRS = {BINGXIANG: ("冰箱", "bīngxiāng"), GAOFENG: ("高峰", "gāofēng"),
          DONGXI: ("东西", "dōngxi"), MINGTIAN: ("明天", "míngtiān")}
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
-def write_clips(words: dict, voices=("cloned-A", "cloned-B"), tones: dict | None = None, pitch: bool = False):
+def write_clips(words: dict, voices=("cloned-A", "cloned-B"), tones: dict | None = None,
+                pitch: bool | dict = False):
     """An index of clips of these words in these voices (the files need not exist); `tones` gives
-    a word's judged tones, as the tool lists them, and `pitch` lists a level pitch for each syllable."""
+    a word's judged tones, as the tool lists them, and `pitch` lists a pitch per syllable (when
+    True, fourth tones fall cleanly and other tones are level)."""
+    from chinese_daily import pinyin as py
+
     hearing.FOLDER.mkdir(parents=True, exist_ok=True)
-    clips = [{"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": v, "file": f"{v}/{wid}.ogg",
-              **({"tones": tones[wid]} if tones and wid in tones else {}),
-              **({"pitch": [[1.0] * 5] * len(hz)} if pitch else {})}
-             for wid, (hz, pin) in words.items() for v in voices]
+
+    def clip_pitch(wid: str, pin: str):
+        if isinstance(pitch, dict):
+            return pitch.get(wid)
+        if not pitch:
+            return None
+        return [[5.0, 3.5, 2.0, 0.5, -1.0] if s.tone == 4 else [1.0] * 5 for s in py.split_marked(pin)]
+
+    clips = []
+    for wid, (hz, pin) in words.items():
+        p = clip_pitch(wid, pin)
+        for v in voices:
+            clips.append({"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": v, "file": f"{v}/{wid}.ogg",
+                          **({"tones": tones[wid]} if tones and wid in tones else {}),
+                          **({"pitch": p} if p is not None else {})})
     hearing.INDEX.write_text(json.dumps({"voices": {}, "clips": clips}, ensure_ascii=False), encoding="utf-8")
 
 
@@ -58,7 +68,7 @@ def footer(win) -> list[str]:
     return [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
 
 
-def test_tone_units_open_one_after_another(store):
+def test_tone_units_open_one_after_another_and_stay_open_monotonically(store):
     first, fourth, second = (crs.Unit("tone", t) for t in "142")
     assert [u.label for u in crs.tone_units()] == ["1", "4", "2", "3", "5"]
     assert crs.is_open(store, first) and not crs.is_open(store, fourth)
@@ -67,39 +77,112 @@ def test_tone_units_open_one_after_another(store):
     assert not crs.progress(store, first).hearing_passed
     store.record_course(first.id, "hear", "x.ogg", "1", True)
     assert crs.progress(store, first).hearing_passed and not crs.progress(store, first).passed
+    # Without a microphone, passing hearing alone opens the next tone unit
+    assert not crs.is_open(store, fourth, can_say=True)
+    assert crs.is_open(store, fourth, can_say=False) and not crs.is_open(store, second, can_say=False)
     for right in (True, False, True, True, True, True):
         store.record_course(first.id, "say", "w", "w1", right)
     assert crs.progress(store, first).passed
     assert crs.is_open(store, fourth) and not crs.is_open(store, second)
+    # Later misses must never re-lock a passed unit or later units
+    for _ in range(10):
+        store.record_course(first.id, "hear", "x.ogg", "2", False)
+        store.record_course(first.id, "say", "w", "w1", False)
+    assert crs.progress(store, first).hearing_passed
+    assert crs.progress(store, first).saying_passed
+    assert crs.progress(store, first).passed
+    assert crs.is_open(store, fourth)
 
 
-def test_a_tone_question_offers_the_tones_learned_and_another_and_plays_its_own_half_the_time(store):
+def test_a_tone_question_offers_all_five_tones_and_plays_its_own_half_the_time(store):
     write_clips(SINGLES)
     keys = {t: [c.key for c in crs.tone_choices(crs.Unit("tone", t))] for t in "14235"}
-    assert keys == {"1": ["1", "0"], "4": ["1", "4", "0"], "2": ["1", "2", "4", "0"], "3": ["1", "2", "3", "4"],
-                    "5": ["5", "0"]}
-    assert [c.name for c in crs.tone_choices(crs.Unit("tone", "4"))] == ["First tone", "Fourth tone", "Another tone"]
+    assert keys == {t: ["1", "2", "3", "4", "5"] for t in "14235"}
+    assert [c.name for c in crs.tone_choices(crs.Unit("tone", "4"))] == [
+        "First tone", "Second tone", "Third tone", "Fourth tone", "Neutral tone"]
     store.learn(SHU1, store.study_day())  # begun: never played
     rng = random.Random(1)
     fourth = crs.Unit("tone", "4")
     answers = Counter()
-    for _ in range(600):
+    for _ in range(1000):
         q = crs.question(store, fourth, {}, rng=rng)
         answers[q.answer] += 1
+        assert [c.key for c in q.choices] == ["1", "2", "3", "4", "5"]
         assert q.clip.word_id != SHU1 and q.clip.tone is not None
-        assert q.clip.tone == int(q.answer) if q.answer != crs.OTHER else q.clip.tone in (2, 3)
-    assert 0.44 < answers["4"] / 600 < 0.56 and 0.19 < answers["1"] / 600 < 0.31
+        assert q.clip.tone == int(q.answer)
+    assert 0.44 < answers["4"] / 1000 < 0.56
+    for other in ("1", "2", "3"):
+        assert 0.11 < answers[other] / 1000 < 0.23
+    # Filtering `avoid` before picking a distractor avoids repeating an exhausted tone's words
+    avoid_tone3 = {"L5-0709", "L3-0472"}  # every Tone 3 word in SINGLES
+    seen_non4 = {crs.question(store, fourth, {}, avoid=avoid_tone3, rng=random.Random(k)).clip.word_id
+                 for k in range(100)}
+    assert not (seen_non4 & avoid_tone3)
 
 
-def test_the_neutral_unit_asks_about_the_second_syllable_on_clips_the_judge_was_sure_of(store):
+def test_the_neutral_unit_asks_about_the_second_syllable_with_distinct_full_tone_answers(store):
     neutral, full, unsure = [0.1, 0, 0, 0, 0.8], [0.9, 0, 0, 0, 0.02], [0.5, 0, 0, 0, 0.3]
-    write_clips(PAIRS, tones={DONGXI: [neutral, neutral], BINGXIANG: [full, full], GAOFENG: [full, unsure],
-                              GUANJI: [full, full]})
+    jiqiao = "L4-0363"  # 技巧 jìqiǎo (4+3)
+    words = {**PAIRS, jiqiao: ("技巧", "jìqiǎo")}
+    write_clips(words, tones={DONGXI: [neutral, neutral], BINGXIANG: [full, full], GAOFENG: [full, unsure],
+                              GUANJI: [full, full], jiqiao: [full, full]})
     seen = Counter()
-    for k in range(200):
+    for k in range(300):
         q = crs.question(store, crs.Unit("tone", "5"), {}, rng=random.Random(k))
+        assert [c.key for c in q.choices] == ["1", "2", "3", "4", "5"]
         seen[(q.clip.word_id, q.answer)] += 1
-    assert set(seen) == {(DONGXI, "5"), (BINGXIANG, "0"), (GUANJI, "0")}  # 高峰 unsure, 明天 not judged
+    assert set(seen) == {(DONGXI, "5"), (BINGXIANG, "1"), (GUANJI, "1"), (jiqiao, "3")}  # 高峰 unsure, 明天 not judged
+    # Saying clips for Tone 5 must only include verified neutral-second clips
+    assert set(crs.say_clips(store, crs.Unit("tone", "5"))) == {DONGXI}
+    write_clips({DONGXI: ("东西", "dōngxi")}, tones={DONGXI: [full, unsure]})
+    assert crs.say_clips(store, crs.Unit("tone", "5")) == {}
+
+
+def test_tone4_single_clips_require_falling_pitch_and_neutral_example_works(store):
+    neutral = [0.1, 0, 0, 0, 0.8]
+    words = {SHU1: ("书", "shū"), CHANG4: ("唱", "chàng"), "L5-0490": ("骂", "mà"), DONGXI: ("东西", "dōngxi")}
+    write_clips(words, tones={DONGXI: [neutral, neutral]},
+                pitch={SHU1: [[1.0] * 5], CHANG4: [[5.0, 3.5, 2.0, 0.5, -1.0]], "L5-0490": [[1.0] * 5]})
+    seen = {crs.question(store, crs.Unit("tone", "4"), {}, rng=random.Random(k)).clip.word_id for k in range(100)}
+    assert CHANG4 in seen and "L5-0490" not in seen  # flat fourth tone excluded
+    # Picking Neutral wrongly on Tone 1–4 finds a real neutral-tone example
+    ex = crs.example(crs.Unit("tone", "1"), "5", "cloned-A")
+    assert ex is not None and ex.word_id == DONGXI
+
+
+def test_sound_questions_drop_dead_distractors_and_fallback_when_unbegun_runs_dry(store):
+    write_clips(SINGLES)
+    unit = crs.Unit("initial", "sh")
+    record = {("initial", "sh"): snd.Tally(tries=15, right=12, heard=Counter({"x": 3}))}
+    q = crs.question(store, unit, record, rng=random.Random(0))
+    # 's' is paired with 'sh' in notes but has no clip in SINGLES -> omitted from choices
+    assert [c.key for c in q.choices] == ["sh", "x"]
+    # Mark every sh word in SINGLES as begun so unbegun(store) runs dry for sh
+    for wid, (_, pin) in SINGLES.items():
+        if snd.has(pin, "initial", "sh"):
+            store.learn(wid, store.study_day())
+    q2 = crs.question(store, unit, record, rng=random.Random(0))
+    assert q2 is not None and q2.answer in ("sh", "x")
+
+
+def test_current_advances_without_mic_and_skips_units_with_no_clips(store):
+    write_clips(SINGLES)
+    first = crs.Unit("tone", "1")
+    for _ in range(crs.HEAR_LAST):
+        store.record_course(first.id, "hear", "x.ogg", "1", True)
+    # Without mic: hearing passed on Tone 1 advances straight to Tone 4
+    assert crs.current(store, can_say=False) == crs.Unit("tone", "4")
+    # With mic, Tone 1 has no 2-syllable saying clips in SINGLES, so current() skips to open sound unit
+    store.add_course_units(["initial:sh"])
+    assert crs.current(store, can_say=True) == crs.Unit("initial", "sh")
+
+
+def test_check_next_falls_back_to_avoid_when_only_one_word_has_an_untried_sound(store):
+    write_clips({CHANG4: ("唱", "chàng")})
+    record = {(kind, label): snd.Tally(tries=5, right=5) for kind in ("initial", "final") for label in snd.ORDER[kind]}
+    del record[("initial", "ch")]
+    clip, new = crs.check_next(store, record, avoid={CHANG4}, rng=random.Random(0))
+    assert clip.word_id == CHANG4 and [u.id for u in new] == ["initial:ch"]
 
 
 def test_failed_sounds_become_units_worst_first_and_stay(store):
@@ -159,7 +242,7 @@ class TonedEar(Ear):
     """The made-up listening process, with how likely each tone was: the word's own surely,
     except in the words named in `wrong`."""
 
-    def ask(self, samples, pinyin, word_id=""):
+    def ask(self, samples, pinyin, word_id="", hanzi=""):
         from PySide6.QtCore import QTimer
 
         self.n += 1
@@ -203,9 +286,9 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
         for k in range(crs.RUN):
             assert win.page == "course-hear" and "Which tone do you hear?" in page_text(win)
             choices = [b.text() for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "choice"]
-            assert choices == ["1   First tone", "0   Another tone"]
+            assert choices == ["1   First tone", "2   Second tone", "3   Third tone", "4   Fourth tone", "5   Neutral tone"]
             q = win.course_ask.question
-            given = q.answer if k or run else ("1" if q.answer == "0" else "0")  # the very first one wrong
+            given = q.answer if k or run else ("2" if q.answer == "1" else "1")  # the very first one wrong
             win._pick_key(int(given))
             last = "Done  ⏎" if k == crs.RUN - 1 else "Next  ⏎"
             assert win.course_ask.given == given and footer(win)[-1] == last

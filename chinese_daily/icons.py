@@ -1,6 +1,4 @@
-"""A Hare on a rounded tile, with a red dot while today's lesson is waiting: a new Hare at every
-start, another every hour after that, and the launcher's icon changed at the start too. Without any
-Hare pictures (data/hare-icons/implemented-hare-icons) it shows the 学 tile instead."""
+"""Tray, window, and launcher icons: a Hare tile with an optional red dot, or a 学 tile fallback."""
 
 from __future__ import annotations
 
@@ -10,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 
-from .paths import HARE_DIR, LAUNCHER_HARE, LAUNCHER_ICON
+from .paths import HARE_DIR, IS_MAIN_DATA, LAUNCHER_HARE, LAUNCHER_ICON, WINDOWS
 
 INK = QColor("#263238")
 PAPER = QColor("#f6e7c8")
@@ -50,30 +48,38 @@ def pinned() -> Path | None:
 
 
 def pin(hare: Path | None = None) -> Path | None:
-    """Make this Hare (the first one unless given) the launcher's icon, and remember which it is."""
+    """Write this Hare (or the first one) as the launcher icon and record which one was chosen."""
     hare = hare or first()
     if hare is None:
         return None
+    LAUNCHER_ICON.parent.mkdir(parents=True, exist_ok=True)
+    pm = draw(256, dot=False, hare=hare)
     part = LAUNCHER_ICON.with_name(LAUNCHER_ICON.name + ".part")
-    if not draw(256, dot=False, hare=hare).save(str(part), "PNG"):
+    if not pm.save(str(part), "PNG"):
         part.unlink(missing_ok=True)
         return None
-    part.replace(LAUNCHER_ICON)  # whole at once: the panel never reads a half-written icon
+    part.replace(LAUNCHER_ICON)  # atomic replace so the panel never reads a partial icon
+    if WINDOWS:
+        ico = LAUNCHER_ICON.with_suffix(".ico")
+        ico_part = ico.with_name(ico.name + ".part")
+        if pm.save(str(ico_part), "ICO"):
+            ico_part.replace(ico)
+        else:
+            ico_part.unlink(missing_ok=True)
     LAUNCHER_HARE.write_text(hare.name + "\n", encoding="utf-8")
     return hare
 
 
-def choose() -> Path | None:
-    """The Hare for the icons. A start takes a new one, never the one the launcher shows, and makes it
-    the launcher's too, so that every icon changes together; after that, a new one at random each
-    hour, with the launcher's left as it was at the start."""
+def choose(persist: bool | None = None) -> Path | None:
+    """Pick a Hare icon for this session, avoiding repeats; persists to the launcher on start."""
     global _shown, _opened
     if _opened:
         _shown = _another(current())
     else:
         _opened = True
         _shown = _another(pinned()) or first()
-        pin(_shown)
+        if IS_MAIN_DATA if persist is None else persist:
+            pin(_shown)
     return _shown
 
 
@@ -103,7 +109,8 @@ def draw(size: int, dot: bool, hare: Path | None = None) -> QPixmap:
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.setRenderHint(QPainter.TextAntialiasing)
     rect = _tile(size).boundingRect()
-    img = _fitted_to_tile(hare or current(), max(1, round(rect.width()))) if (hare or current()) else QImage()
+    chosen = hare or current()
+    img = _fitted_to_tile(chosen, max(1, round(rect.width()))) if chosen else QImage()
     if img.isNull():  # no pictures (or the file just went away): the 学 tile
         p.fillPath(_tile(size), INK)
         font = QFont("Noto Serif CJK SC")
@@ -130,6 +137,7 @@ def draw(size: int, dot: bool, hare: Path | None = None) -> QPixmap:
 
 def icon(dot: bool) -> QIcon:
     ic = QIcon()
+    chosen = current()
     for s in (16, 22, 24, 32, 48, 64, 128, 256):
-        ic.addPixmap(draw(s, dot))
+        ic.addPixmap(draw(s, dot, hare=chosen))
     return ic

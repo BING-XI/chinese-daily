@@ -1,17 +1,9 @@
-"""Check the judging of spoken words against recordings of native speakers
-(data/sources/lingua-libre, see tools/fetch_recordings.py).
+"""Benchmark the spoken-word judge (speaking.py) against native Lingua Libre recordings.
 
     venv/bin/python -I tools/check_speaking.py [--limit 100] [--speaker NAME] [--wrong]
 
-Each recording is judged as the word it says, which should come out right: the share that
-doesn't is the judge's rate of false alarms, by sound and by tone, and the scores of the rest
-show what a native speaker's word is worth to the judge. Then it is judged as if it
-were meant to be another word: the same syllables with one tone changed (to each other tone, for
-a syllable not in the neutral tone), and another course word of as many syllables. Those should
-come out wrong: the share that passes is what the judge lets through. --wrong lists the
-recordings judged wrong as themselves. The tone classifier was trained on these recordings
-(tools/train_tones.py), so its own figures for speakers left out of training are the fairer ones.
-"""
+Measures false-alarm rates on matching words and false-accept rates on altered tones and wrong words.
+See docs/speaking.md and docs/development.md."""
 
 from __future__ import annotations
 
@@ -27,7 +19,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from chinese_daily import pinyin as py  # noqa: E402
-from chinese_daily.listen import Listener, read_wav  # noqa: E402
+from chinese_daily import speaking  # noqa: E402
+from chinese_daily.listen import SAMPLE_RATE, Listener, read_wav, resample  # noqa: E402
 from chinese_daily.paths import SOURCES  # noqa: E402
 
 FOLDER = SOURCES / "lingua-libre"
@@ -56,11 +49,17 @@ def main() -> int:
     scores = []  # of the recordings judged right as themselves
     by_length = collections.defaultdict(list)
     for e in index:
-        by_length[len(py.split_marked(e["pinyin"]))].append(e["pinyin"])
+        by_length[len(py.split_marked(e["pinyin"]))].append((e["pinyin"], e.get("hanzi", "")))
     for e in index:
         audio, rate = read_wav(FOLDER / e["file"])
         sylls = py.split_marked(e["pinyin"])
-        own = listener.hear(audio, rate, e["pinyin"])
+        a16 = resample(np.asarray(audio, dtype=np.float64), rate)
+        if len(a16) < SAMPLE_RATE // 10:
+            count["not heard"] += 1
+            continue
+        logp = listener.frames(a16)
+        hanzi = e.get("hanzi", "")
+        own = speaking.assess(logp, a16, e["pinyin"], hanzi=hanzi)
         if not own.found:
             count["not heard"] += 1
             continue
@@ -77,14 +76,16 @@ def main() -> int:
             if s.tone == py.NEUTRAL:
                 continue
             for tone in (1, 2, 3, 4):
-                if py.tone_accepted(sylls, k, tone):
+                if py.tone_accepted(sylls, k, tone, hanzi=hanzi):
                     continue
-                other = listener.hear(audio, rate, retoned(e["pinyin"], k, tone))
+                other = speaking.assess(logp, a16, retoned(e["pinyin"], k, tone), hanzi=hanzi)
                 count["tones changed"] += 1
                 count["tones changed, passed"] += other.right()
-        others = [p for p in by_length[len(sylls)] if py.to_numbered(p).lower() != py.to_numbered(e["pinyin"]).lower()]
+        others = [(p, h) for p, h in by_length[len(sylls)]
+                  if py.to_numbered(p).lower() != py.to_numbered(e["pinyin"]).lower()]
         if others:  # another word
-            other = listener.hear(audio, rate, random.Random(e["file"]).choice(others))
+            other_pin, other_hz = random.Random(e["file"]).choice(others)
+            other = speaking.assess(logp, a16, other_pin, hanzi=other_hz)
             count["other words"] += 1
             count["other words, passed"] += other.right()
 

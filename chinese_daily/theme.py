@@ -47,10 +47,8 @@ TONE_NAMES = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "neutral"}
 
 SERIF_CJK = "Noto Serif CJK SC"  # its Latin letters (from Source Serif) suit long English text too
 SANS_CJK = "Noto Sans CJK SC"
-# The fonts drawn in their place where they are not installed, the first one found: the same fonts
-# under the names Google Fonts and Adobe give them, and then those of Windows (宋体 SimSun is book
-# style, as the serif is, and 微软雅黑 Microsoft YaHei screen style), added on 2026-12-07 for
-# friends on Windows.
+# Fallback fonts when Noto CJK is not installed: Google Fonts / Adobe aliases first, then
+# Windows system CJK fonts (SimSun for book serif, Microsoft YaHei for screen sans).
 FONT_STANDINS = {
     SERIF_CJK: ["Noto Serif SC", "Source Han Serif SC", "SimSun"],
     SANS_CJK: ["Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei"],
@@ -62,7 +60,7 @@ def substitute_fonts() -> None:
     for family, standins in FONT_STANDINS.items():
         QFont.insertSubstitutions(family, standins)
 
-PLAY = 24  # the width and height of a play button with no words on it (the word list's, since 2026-12-15)
+PLAY = 24  # square icon-only play button size (used in the word list)
 
 STYLE = f"""
 QMainWindow, QDialog {{ background: {BG}; }}
@@ -139,7 +137,6 @@ QLineEdit#answer {{
     selection-background-color: {ACCENT};
 }}
 QLineEdit#answer:focus {{ border-color: {ACCENT}; }}
-QLineEdit#answer[unfinished="true"] {{ border-color: {INK}; }}
 QLineEdit#syllable, QLineEdit#tone {{
     background: white; color: {INK}; border: 2px solid {LINE}; padding: 8px 6px;
     selection-background-color: {ACCENT};
@@ -154,9 +151,6 @@ QLineEdit#syllable[linked="true"], QLineEdit#tone[linked="true"], QLineEdit#answ
 }}
 QProgressBar#progress {{ background: {LINE}; border: none; border-radius: 2px; }}
 QProgressBar#progress::chunk {{ background: {ACCENT}; border-radius: 2px; }}
-QProgressBar#meter, QProgressBar#meterLow {{ background: {LINE}; border: none; border-radius: 3px; }}
-QProgressBar#meter::chunk {{ background: {INK}; border-radius: 3px; }}
-QProgressBar#meterLow::chunk {{ background: {ACCENT}; border-radius: 3px; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
 QScrollBar::handle:vertical {{ background: #d6cdbd; border-radius: 3px; min-height: 30px; }}
 QScrollBar::handle:vertical:hover {{ background: #bfb4a1; }}
@@ -189,9 +183,8 @@ STRONG = "<span style='font-weight:600'>"
 
 
 def rich(text: str) -> str:
-    """Rich text with its bold (<b>) at 600, the weight of the headings and buttons. Qt draws Noto Sans
-    at 700 with about a third more ink than its own Bold face, more even than at 800 (measured on
-    5 December 2026), so bold words were blotches beside the headings until then."""
+    """Replace <b> with weight 600 to match headings and buttons, since Qt renders Noto Sans at
+    weight 700 noticeably heavier than its native Bold face."""
     return text.replace("<b>", STRONG).replace("</b>", "</span>")
 
 
@@ -238,11 +231,9 @@ def first_line(lab: QLabel) -> tuple[float, float]:
 
 
 def on_baseline(cells: list[QWidget]) -> list[QWidget]:
-    """The cells of a row, top-aligned in it, with their text on one baseline: each label lowered by
-    as much as its first line's baseline stands above the lowest (the characters', which are larger),
-    and anything else, such as a score's bar, put in a holder that lowers it to the middle of the
-    first line of the label after it. Until 5 December 2026 a row's characters sat 8 to 15 px below
-    its pinyin and meaning."""
+    """Align a row's cells on a single first-line baseline: lower smaller labels to match the
+    tallest label's ascent, and vertically centre non-label widgets (such as score meters) against
+    the first line of the label that follows."""
     lines = {i: first_line(c) for i, c in enumerate(cells) if isinstance(c, QLabel)}
     if not lines:
         return cells
@@ -332,6 +323,10 @@ class Stepper(QWidget):
 class Select(QComboBox):
     """A list to pick from, with a chevron drawn by itself (the style sheet hides the style's arrow)."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setFocusPolicy(Qt.NoFocus)
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         p = QPainter(self)
@@ -361,10 +356,8 @@ def frame(name: str, margins=(16, 12, 16, 12), spacing: int = 6) -> tuple[QFrame
 
 
 class RangeMeter(QWidget):
-    """A score as a bar: filled to the low end of its range, lighter on to the high end, with a
-    tick at the score itself, all in ink, and a notch at the threshold under which a word is due.
-    (Until 2026-12-04 the bar was green from the threshold up and red under it, the colours of the
-    third and first tones, and a list of words mostly due was a list of red bars.)"""
+    """A score as a neutral-ink bar: filled to the low bound, lighter to the high bound, with a
+    tick at the score itself and a notch at the due threshold."""
 
     def __init__(self, low: float, score: float, high: float, threshold: float, width: int = 60):
         super().__init__()
@@ -426,10 +419,11 @@ class Fold(QWidget):
 class Flow(QLayout):
     """Widgets in a row that wraps onto more rows where the width runs out."""
 
-    def __init__(self, spacing: int = 8):
+    def __init__(self, spacing: int = 8, centre: bool = False):
         super().__init__()
         self.items: list = []
         self.gap = spacing
+        self.centre = centre
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item) -> None:
@@ -467,9 +461,8 @@ class Flow(QLayout):
         return size
 
     def _place(self, rect: QRect, move: bool) -> int:
-        """The height of the items in lines across `rect`, and with `move` their places, each centred
-        on its line: until 5 December 2026 each stood at the top of its line, and a result card's
-        chips stood 5 px above the middle of the Listen button beside them."""
+        """Compute wrapped row height across `rect` and optionally position items, vertically
+        centring each widget on its row."""
         lines: list[list] = [[]]
         x = rect.x()
         for item in self.items:
@@ -483,7 +476,11 @@ class Flow(QLayout):
         for n, line in enumerate(lines):
             tall = max((hint.height() for _, hint in line), default=0)
             if move:
-                x = rect.x()
+                if self.centre and line:
+                    line_w = sum(hint.width() for _, hint in line) + self.gap * (len(line) - 1)
+                    x = rect.x() + max(0, (rect.width() - line_w) // 2)
+                else:
+                    x = rect.x()
                 for item, hint in line:
                     item.setGeometry(QRect(QPoint(x, y + (tall - hint.height()) // 2), hint))
                     x += hint.width() + self.gap
@@ -514,20 +511,19 @@ class _ColumnsGrid(QGridLayout):
 
 class Columns(QWidget):
     """Widgets in as many columns as fit, each at least `min_width` wide and at most `most` of
-    them. They move between columns as the width changes. They are placed row by row, or with
-    `down` down each column in turn (for a list); with `even` the widgets in a row are made as
-    tall as each other; with `stack` each column stacks its widgets (the first, the n+1th, …)
-    whatever the height of those beside them; `head` makes a heading for the top of each column."""
+    them. They move between columns as the width changes. They are placed row by row; with `even`
+    the widgets in a row are made as tall as each other; with `stack` each column stacks its
+    widgets (the first, the n+1th, …) whatever the height of those beside them; `head` makes a
+    heading for the top of each column."""
 
     def __init__(self, widgets: list[QWidget], min_width: int, most: int = 3, spacing: tuple[int, int] = (24, 12),
-                 even: bool = False, down: bool = False, stack: bool = False,
+                 even: bool = False, stack: bool = False,
                  head: Callable[[], QWidget] | None = None):
         super().__init__()
         self.widgets = widgets
         self.min_width = min_width
         self.most = max(1, min(most, len(widgets)))
         self.even = even
-        self.down = down
         self.stack = stack
         self.stacks: list[QVBoxLayout] = []
         self.head = head
@@ -576,10 +572,9 @@ class Columns(QWidget):
                 self.stacks.append(s)
             self.columns = n
             return
-        rows = -(-len(self.widgets) // n)
         align = Qt.Alignment() if self.even else Qt.AlignTop
         for i, w in enumerate(self.widgets):
-            row, col = (i % rows, i // rows) if self.down else (i // n, i % n)
+            row, col = i // n, i % n
             self.grid.addWidget(w, top + row, col, align)
         self.columns = n
 
@@ -613,23 +608,21 @@ class Columns(QWidget):
         if self.stack:
             return top + max(stacked(self.widgets[c::n]) for c in range(n))
         rows = -(-len(self.widgets) // n)
-        if self.down:
-            lines = [[self.widgets[i] for i in range(len(self.widgets)) if i % rows == r] for r in range(rows)]
-        else:
-            lines = [self.widgets[r * n:(r + 1) * n] for r in range(rows)]
+        lines = [self.widgets[r * n:(r + 1) * n] for r in range(rows)]
         heights = [max((tall(w) for w in line), default=0) for line in lines]
         return top + sum(heights) + down * max(0, len(heights) - 1)
 
 
 class Prose(QTextBrowser):
-    """Rich text that sizes itself to its content, with real line spacing (QLabel can't do that).
-    Its lines are 115% of the font's own spacing apart, and its paragraphs 16 px further: until
-    5 December 2026 they were 135% and 10 px, lines 33 px apart at 12.5 pt, close to double spacing,
-    and a paragraph's gap hardly larger than a line's."""
+    """Auto-sizing rich text block with explicit line spacing (115% by default) and paragraph gaps
+    (16 px), which QLabel cannot control directly."""
 
     def __init__(self, html_text: str, size: float = 13, family: str | None = None, line_height: int = 115,
                  paragraph_gap: int = 16):
         super().__init__()
+        self._measure_doc: QTextDocument | None = None
+        self._measure_width = -1
+        self._measure_height = 0
         self.setFrameShape(QFrame.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -653,9 +646,13 @@ class Prose(QTextBrowser):
         return True
 
     def heightForWidth(self, width: int) -> int:
-        doc = self.document().clone()
-        doc.setTextWidth(width)
-        return int(doc.size().height()) + 2
+        if width != self._measure_width:
+            if self._measure_doc is None:
+                self._measure_doc = self.document().clone(self)
+            self._measure_doc.setTextWidth(width)
+            self._measure_width = width
+            self._measure_height = int(self._measure_doc.size().height()) + 2
+        return self._measure_height
 
     def sizeHint(self) -> QSize:
         return QSize(400, self.heightForWidth(self.width() if self.width() > 50 else 400))
@@ -723,11 +720,8 @@ def pair_shapes(first: int, second: int) -> list[list[tuple[float, float]]]:
     before another third rises like a second (35), and before any other tone stays low (21, the
     half third); a fourth tone before another fourth falls only halfway (53); a neutral tone is
     short, at a height set by the tone before it (NEUTRAL_AFTER); and a first tone after a fourth
-    is level at the middle of the voice (33), not at the top. That is where the clips of the
-    questions on hearing say it: 0.3 semitones above the middle, against 2 to 3 above it for a
-    first tone in the first syllable (the medians of 131 clips of the pair in 14 voices, measured
-    on 2026-12-04). Until then it was drawn at the top, as it is said alone, while the picture of
-    a clip (LessonWindow._clip_pitch) showed it at the middle."""
+    is level near the middle of the voice (33), matching natural coarticulation in spoken clips
+    rather than an isolated high 55 contour."""
     if first == 3:
         a = TONE_SHAPES[2] if second == 3 else [(0, 2), (1, 1)]
     elif first == 4 and second == 4:
@@ -736,7 +730,7 @@ def pair_shapes(first: int, second: int) -> list[list[tuple[float, float]]]:
         a = TONE_SHAPES[first]
     if second == 5:
         level = NEUTRAL_AFTER[first]
-        b = [(0, level), (0.45, level - 0.4)]
+        b = [(0, level), (0.45, max(1.0, level - 0.4))]
     elif (first, second) == (4, 1):
         b = [(0, 3), (1, 3)]
     else:
@@ -793,7 +787,7 @@ class ToneCard(QFrame):
         lay.addWidget(label(f"{TONE_NAMES[tone].capitalize()} tone  ·  {tone}", 9, MUTED, bold=True,
                             align=Qt.AlignCenter))
         lay.addWidget(ToneLine(tone))
-        # the syllable in the sans, as pinyin is everywhere else (in the serif until 5 December 2026)
+        # Render the pinyin syllable in the default sans font for consistency across the app.
         lay.addWidget(label(f"<span style='color:{colour}'>{syllable}</span>&nbsp; "
                             f"<span style='font-family:\"{SERIF_CJK}\"'>{hanzi}</span>", 20, align=Qt.AlignCenter))
         lay.addWidget(label(meaning, 10, MUTED, align=Qt.AlignCenter))

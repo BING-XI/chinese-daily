@@ -133,44 +133,65 @@ def test_only_words_said_as_written_can_be_asked_with_two_tones():
     assert hearing.fits(one, (1, 4)) and hearing.fits(one, (1, 3))
 
 
-def test_the_contrasts_open_one_after_another_as_each_is_passed():
-    assert hearing.open_contrasts({}) == [(1, 4)]
+def test_all_contrasts_are_always_open_and_passing_is_monotonic():
+    assert hearing.open_contrasts({}) == list(hearing.CONTRASTS)
     nearly = [True] * 15 + [False] * 5
-    assert hearing.open_contrasts({(1, 4): nearly}) == [(1, 4)]  # 15 of 20
+    assert not hearing.passed(nearly)  # 15 of 20
+    assert hearing.open_contrasts({(1, 4): nearly}) == list(hearing.CONTRASTS)
     passed = [False] * 30 + [True] * 16 + [False, True, True, True]  # the last 20: 19 right
-    assert hearing.open_contrasts({(1, 4): passed}) == [(1, 4), (2, 4)]
-    assert hearing.open_contrasts({c: [True] * 20 for c in hearing.CONTRASTS}) == []
+    assert hearing.passed(passed)
+    # Later misses never un-pass a contrast
+    assert hearing.passed(passed + [False] * 30)
+    assert hearing.open_contrasts({c: [True] * 20 for c in hearing.CONTRASTS}) == list(hearing.CONTRASTS)
 
 
-def test_the_first_stage_asks_two_tones_and_counts_them_apart_from_the_five(store):
+def test_questions_offer_all_five_tones_while_contrast_drills_count_separately(store):
     write_clips()
     day = store.study_day()
     s = Session(store, Settings(new_per_day=0, sentences_per_day=0))
     step = s._tone_question()
-    assert step.tones == (1, 4) and step.ref in (BINGXIANG, GAOFENG, GUANJI)  # 1+1: first and fourth only
-    s.queue = [step]
-    s.answer_tone("14", False)
+    assert step.tones == ()  # always all five tones, no stage-1 lock gate
+    clip, choices = hearing.question(store, day, rng=random.Random(0))
+    assert clip is not None and choices is None
+    # Explicit contrast drills still record `choices` and stay separate from 5-tone tallies
+    store.record_tone(BINGXIANG, day, "hear", None, "14", False, voice="cloned-A", choices="14")
     assert store.db.execute("SELECT typed, choices FROM tone_tries").fetchall() == [("14", "14")]
     assert hearing.contrast_record(store) == {(1, 4): [True, False]}
     assert hearing.tallies(store, day) == ({}, {})  # the pairs and tones count five choices only
-    pass_first_stage(store)
-    assert s._tone_question().tones == ()  # all five
     store.record_tone(JIQIAO, day, "hear", None, "34", False, voice="cloned-A", choices="34")
     record = hearing.contrast_record(store)
     assert record[(3, 4)][-2:] == [False, False]  # 技巧 is 4 + 3
 
 
-def test_a_contrast_got_wrong_comes_more_often_than_one_passed(store):
+def test_tone3_contrast_balances_pair_weights_across_syllables(store):
     day = store.study_day()
-    for _ in range(10):
-        store.record_tone(BINGXIANG, day, "hear", None, "11", True, voice="cloned-A", choices="14")
-    for _ in range(10):  # 冰箱 in the second contrast: all wrong
-        store.record_tone(BINGXIANG, day, "hear", None, "22", False, voice="cloned-A", choices="24")
-    assert hearing.open_contrasts(hearing.contrast_record(store)) == [(1, 4), (2, 4)]
-    write_clips({**WORDS, "L1-0421": ("学校", "xuéxiào")})  # 2 + 4: second against fourth
-    contrasts = Counter(hearing.question(store, day, rng=random.Random(i))[1] for i in range(300))
-    # first against fourth: no wrong syllable of 20, weight 1/22; second against fourth: 20 of 20, 21/22
-    assert contrasts[(2, 4)] > 10 * contrasts[(1, 4)] > 0
+    # (1, 1), (1, 3), (3, 1); (3, 3) is excluded by fixed()
+    words = {BINGXIANG: ("冰箱", "bīngxiāng"), "L1-0174": ("机场", "jīchǎng"),
+             "L1-0213": ("老师", "lǎoshī"), KEYI: ("可以", "kěyǐ")}
+    write_clips(words)
+    tone_counts = Counter()
+    for i in range(600):
+        clip = hearing.pick(store, day, contrast=(1, 3), rng=random.Random(i))
+        assert clip.pair in ((1, 1), (1, 3), (3, 1))
+        for t in clip.pair:
+            tone_counts[t] += 1
+    # Balanced so Tone 3 is ~45.5% of syllables (rather than 33% under uniform pair weights)
+    share_3 = tone_counts[3] / (tone_counts[1] + tone_counts[3])
+    assert 0.41 < share_3 < 0.50
+
+
+def test_falls_handles_single_syllables_and_voices_of_filters_flat_fourth_tones():
+    falling = (5.0, 4.0, 2.5, 1.0, 0.0)
+    flat = (1.5, 1.4, 1.2, 1.0, 0.8)
+    assert hearing.falls(hearing.Clip("x", "唱", "chàng", "v", "v/x.ogg", pitch=(falling,)))
+    assert not hearing.falls(hearing.Clip("x", "唱", "chàng", "v", "v/x.ogg", pitch=(flat,)))
+    assert not hearing.falls(hearing.Clip("x", "唱", "chàng", "v", "v/x.ogg", pitch=((),)))
+    assert hearing.falls(hearing.Clip("x", "唱", "chàng", "v", "v/x.ogg", pitch=None))
+    # voices_of filters out another voice whose fourth tone does not fall
+    write_clips({"L1-0040": ("唱", "chàng")}, voices=("cloned-A", "cloned-B", "cloned-C"),
+                pitch={"cloned-A": [list(falling)], "cloned-B": [list(flat)], "cloned-C": [list(falling)]})
+    clip_a = next(c for c in hearing.clips() if c.voice == "cloned-A")
+    assert [c.voice for c in hearing.voices_of(clip_a)] == ["cloned-C"]
 
 
 def test_with_no_clips_a_lesson_asks_no_tone_question(store):

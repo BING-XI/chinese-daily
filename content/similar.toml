@@ -44,7 +44,7 @@ examples = [
     ["我[是]中国人。", "Wǒ [shì] Zhōngguó rén.", "I'm Chinese."],
     ["我[在]家。", "Wǒ [zài] jiā.", "I'm at home."],
     ["你的书[在]桌子上。", "Nǐ de shū [zài] zhuōzi shang.", "Your book is on the table."],
-    ["王老师[在]吗？", "Wáng lǎoshī [zài] ma?", "Is Mr Wang in?"],
+    ["王老师[在]吗？", "Wáng lǎoshī [zài] ma?", "Is Teacher Wang in?"],
     ["我[有]一个妹妹。", "Wǒ [yǒu] yī gè mèimei.", "I have a younger sister."],
     ["这儿[有]人吗？", "Zhèr [yǒu] rén ma?", "Is there anyone here?"],
     ["我没[有]钱。", "Wǒ méi [yǒu] qián.", "I haven't got any money."],
@@ -87,7 +87,7 @@ id = "also-still"
 shared = "also, still"
 words = [
     ["L1-0425", "也", "‘Also’ or ‘too’: a second person or thing shares in what has just been said (他去，我也去: he is going, and I am too)."],
-    ["L1-0132", "还", "‘Still’ (他还在睡觉: he is still asleep), and ‘as well’ or ‘in addition’: one more thing on top of what has been said (我还要一杯: I should like another cup)."],
+    ["L1-0132", "还", "‘Still’ (他还在睡觉: he is still asleep), and ‘as well’ or ‘in addition’: one more thing on top of what has been said (我还要一杯: I’d like another cup)."],
 ]
 examples = [
     ["你去，我[也]去。", "Nǐ qù, wǒ [yě] qù.", "If you go, I'll go too."],
@@ -103,7 +103,7 @@ id = "want"
 shared = "to want"
 words = [
     ["L1-0423", "要", "It asks for something firmly, or states a want (我要这个: I will have this one). It is ‘will’ and ‘must’ as well."],
-    ["L1-0400", "想", "To want gently: ‘should like’ (我想去: I should like to go). It is used for thinking too, and for missing someone."],
+    ["L1-0400", "想", "To want gently: ‘would like’ (我想去: I’d like to go). It is used for thinking too, and for missing someone."],
 ]
 examples = [
     ["我[要]一杯茶。", "Wǒ [yào] yī bēi chá.", "I'll have a cup of tea."],
@@ -190,13 +190,13 @@ examples = [
 id = "question-endings"
 shared = "the endings that make a question"
 words = [
-    ["L1-0005", "吧", "It makes a suggestion (‘let us ...’), or asks someone to agree (‘..., right?’, ‘..., are you not?’)."],
+    ["L1-0005", "吧", "It makes a suggestion (‘let us …’), or asks someone to agree (‘…, right?’, ‘…, are you not?’)."],
     ["L1-0227", "吗", "It turns a statement into a plain question, one that can be answered yes or no."],
-    ["L1-0269", "呢", "It asks the same question of someone or something else (‘and you?’, ‘what about ...?’), or asks where something is (我的书呢?: where is my book?)."],
+    ["L1-0269", "呢", "It asks the same question of someone or something else (‘and you?’, ‘what about …?’), or asks where something is (我的书呢?: where is my book?)."],
 ]
 examples = [
     ["我们走[吧]！", "Wǒmen zǒu [ba]!", "Let's go!"],
-    ["你是王老师[吧]？", "Nǐ shì Wáng lǎoshī [ba]?", "You're Mr Wang, aren't you?"],
+    ["你是王老师[吧]？", "Nǐ shì Wáng lǎoshī [ba]?", "You're Teacher Wang, aren't you?"],
     ["我们一起吃饭[吧]。", "Wǒmen yīqǐ chīfàn [ba].", "Let's eat together."],
     ["你是老师[吗]？", "Nǐ shì lǎoshī [ma]?", "Are you a teacher?"],
     ["他在家[吗]？", "Tā zài jiā [ma]?", "Is he at home?"],
@@ -230,7 +230,7 @@ examples = [
 id = "time"
 shared = "time"
 words = [
-    ["L1-0333", "时候", "The time at which something happens: a point in time, as in 什么时候 (when?) and ...的时候 (when ..., while ...)."],
+    ["L1-0333", "时候", "The time at which something happens: a point in time, as in 什么时候 (when?) and …的时候 (when …, while …)."],
     ["L1-0334", "时间", "Time as an amount you have, spend or lack (有时间: to have time; 没时间: to have no time)."],
 ]
 examples = [
@@ -311,7 +311,7 @@ examples = [
 id = "look-for-find"
 shared = "to look for, to find"
 words = [
-    ["L1-0462", "找", "To look for: the search itself, whether or not it succeeds. It is used, besides, to go and see someone (我找王老师: I am looking for Mr Wang)."],
+    ["L1-0462", "找", "To look for: the search itself, whether or not it succeeds. It is used, besides, to go and see someone (我找王老师: I am looking for Teacher Wang)."],
     ["L1-0463", "找到", "Finding: the search succeeds."],
 ]
 examples = [
@@ -414,7 +414,7 @@ examples = [
     ["小朋友，[你]几岁了？", "Xiǎopéngyǒu, [nǐ] jǐ suì le?", "How old are you, little one?"],
     ["[你]是我最好的朋友。", "[Nǐ] shì wǒ zuì hǎo de péngyou.", "You're my best friend."],
     ["小王，[你]去哪儿？", "Xiǎo Wáng, [nǐ] qù nǎr?", "Where are you off to, Xiao Wang?"],
-    ["老师，[您]好！", "Lǎoshī, [nín] hǎo!", "Good morning, sir! (to your teacher)"],
+    ["老师，[您]好！", "Lǎoshī, [nín] hǎo!", "Hello, Teacher!"],
     ["[您]贵姓？", "[Nín] guìxìng?", "May I ask your surname?"],
     ["爷爷，[您]请坐。", "Yéye, [nín] qǐng zuò.", "Grandad, please have a seat."],
 ]
@@ -628,7 +628,7 @@ examples = [
     ["我昨天[见]了一个老朋友。", "Wǒ zuótiān [jiàn] le yī gè lǎo péngyou.", "I saw an old friend yesterday."],
     ["我想[见]你。", "Wǒ xiǎng [jiàn] nǐ.", "I want to see you."],
     ["我跟他[见面]了。", "Wǒ gēn tā [jiànmiàn] le.", "I met him."],
-    ["我和朋友在门口[见面]。", "Wǒ hé péngyou zài ménkǒu [jiànmiàn].", "My friend and I met at the door."],
+    ["我和朋友在门口[见面]。", "Wǒ hé péngyou zài ménkǒu [jiànmiàn].", "My friend and I are meeting at the door."],
 ]
 
 [[group]]
@@ -684,7 +684,7 @@ id = "how"
 shared = "how"
 words = [
     ["L1-0460", "怎么", "It asks how to do something (怎么走?: how do I get there?), and why, in surprise (你怎么不吃?: why are you not eating?)."],
-    ["L2-0710", "怎么样", "What something is like, or how it is going (你怎么样?: how are you?), or a suggestion (‘how about ...?’)."],
+    ["L2-0710", "怎么样", "What something is like, or how it is going (你怎么样?: how are you?), or a suggestion (‘how about …?’)."],
 ]
 examples = [
     ["这个字[怎么]读？", "Zhège zì [zěnme] dú?", "How do you read this character?"],
@@ -756,14 +756,14 @@ examples = [
 id = "still-or"
 shared = "still"
 words = [
-    ["L1-0132", "还", "‘Still’ (他还在睡觉: he is still asleep), ‘as well’ (我还要一杯: I should like another cup), and ‘even’ in comparisons (他比我还高: he is even taller than I am)."],
+    ["L1-0132", "还", "‘Still’ (他还在睡觉: he is still asleep), ‘as well’ (我还要一杯: I’d like another cup), and ‘even’ in comparisons (他比我还高: he is even taller than I am)."],
     ["L1-0133", "还是", "It means ‘or’ in a question that offers a choice (茶还是咖啡? tea or coffee?) and ‘had better’ (我们还是走吧: we had better go). It is ‘still’ as well, when something stays as it was in spite of what happened (他还是没来: he still did not come)."],
 ]
 examples = [
     ["你喝茶[还是]咖啡？", "Nǐ hē chá [háishi] kāfēi?", "Would you like tea or coffee?"],
     ["我们[还是]走吧。", "Wǒmen [háishi] zǒu ba.", "We'd better go."],
     ["他比我[还]高。", "Tā bǐ wǒ [hái] gāo.", "He's even taller than me."],
-    ["我会说中文，[还]会说一点儿日文。", "Wǒ huì shuō Zhōngwén, [hái] huì shuō yīdiǎnr Rìwén.", "I can speak Chinese, and a little Japanese as well."],
+    ["我会说中文，[还]会说一点儿日语。", "Wǒ huì shuō Zhōngwén, [hái] huì shuō yīdiǎnr Rìyǔ.", "I can speak Chinese, and a little Japanese as well."],
     ["他[还|还是]没来。", "Tā [hái|háishi] méi lái.", "He still hasn't come."],
 ]
 

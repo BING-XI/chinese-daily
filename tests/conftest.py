@@ -1,11 +1,75 @@
-"""Settings shared by all tests."""
+"""Shared pytest fixtures and test helpers for Chinese Daily."""
 
-import pytest
+from datetime import datetime, timedelta, timezone
+import os
+import re
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+
+
+class Clock:
+    """Controllable clock starting at 10:00 local time on 23 November 2026."""
+
+    def __init__(self):
+        self.t = datetime(2026, 11, 23, 10, 0).astimezone().astimezone(timezone.utc)
+
+    def __call__(self):
+        return self.t
+
+    def advance(self, **kw):
+        self.t += timedelta(**kw)
+
+
+class SilentSpeech:
+    """No-op audio.Speech stub for tests."""
+
+    voice = "zf_001"
+
+    def __getattr__(self, name):
+        return lambda *a, **k: False
+
+
+def page_text(win) -> str:
+    """Join all QLabel text inside the window's scroll widget."""
+    from PySide6.QtWidgets import QLabel
+
+    return " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
+
+
+def plain_page_text(win) -> str:
+    """Join all QLabel text with HTML tags stripped."""
+    return re.sub(r"<[^>]+>", "", page_text(win))
+
+
+def footer_buttons(win) -> list[str]:
+    """Visible button labels in the window footer."""
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    QApplication.processEvents()
+    return [b.text() for b in win.footer.findChildren(QPushButton) if b.isVisibleTo(win)]
+
+
+@pytest.fixture
+def app():
+    """Shared QApplication instance for widget tests."""
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def store(tmp_path):
+    """Fresh isolated progress Store backed by data/content.sqlite."""
+    from chinese_daily.store import Store
+
+    return Store(progress_path=tmp_path / "p.sqlite")
 
 
 @pytest.fixture(autouse=True, scope="session")
 def glyph_cache(tmp_path_factory):
-    """Keep the tests' glyph splits out of the real data/glyphs.sqlite."""
+    """Keep test glyph splits out of the real data/glyphs.sqlite."""
     from chinese_daily import glyphs
 
     glyphs.CACHE_FILE = tmp_path_factory.mktemp("glyphs") / "glyphs.sqlite"
@@ -14,8 +78,7 @@ def glyph_cache(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def no_hearing_clips(tmp_path, monkeypatch):
-    """Keep the real clips of questions on hearing (data/audio/hearing) out of the tests: a test
-    that needs clips writes its own index (tests/test_hearing.py, write_clips)."""
+    """Isolate tests from data/audio/hearing so tests write their own clip index when needed."""
     from chinese_daily import hearing
 
     folder = tmp_path / "hearing"
@@ -26,8 +89,7 @@ def no_hearing_clips(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_reader(monkeypatch):
-    """Keep the real reader of characters drawn whole (recognise.py, a model in the shared models
-    folder) out of the tests: a test that needs one gives the pad its own."""
+    """Disable the shared PaddleOCR ONNX model in tests unless a test supplies its own Reader."""
     from pathlib import Path
 
     from chinese_daily import recognise
@@ -37,8 +99,7 @@ def no_reader(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_family_tests(monkeypatch):
-    """Keep family tests (families.py) out of the lessons the tests build, whose queues they check;
-    tests/test_families.py lets them in."""
+    """Disable daily family tests by default so lesson queue tests remain deterministic."""
     from chinese_daily import families
 
     monkeypatch.setattr(families, "FAMILIES_A_DAY", 0)
@@ -46,10 +107,7 @@ def no_family_tests(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_grading_process(tmp_path, monkeypatch):
-    """Keep the grading process (translation.py), and the llama.cpp server it would ask, out of the
-    tests: without it the word check grades a sentence's English, as it did before 2026-12-15. A
-    test that needs a grader gives the window its own; the language model's kept work goes to a
-    folder of the test's."""
+    """Disable the external sentence-grading worker, llama-server HTTP, and NLI model in tests."""
     from chinese_daily import translation
 
     def no_nli():
@@ -57,8 +115,9 @@ def no_grading_process(tmp_path, monkeypatch):
 
     monkeypatch.setattr(translation, "ENABLED", False)
     monkeypatch.setattr(translation, "CACHE_FILE", tmp_path / "translation_grades.sqlite")
+
     def no_server(*args, **kwargs):
         raise OSError("no llama.cpp server in the tests")
 
-    monkeypatch.setattr(translation, "_http", no_server)  # a Grader made in a test reaches no server
-    monkeypatch.setattr(translation, "Nli", no_nli)  # nor the NLI model
+    monkeypatch.setattr(translation, "_http", no_server)
+    monkeypatch.setattr(translation, "Nli", no_nli)

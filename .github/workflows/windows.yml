@@ -1,6 +1,5 @@
-# The tests on Windows, at each push (since 2026-12-07, for friends who use the app on Windows; the
-# tests are run on Linux where the app is written). Installed as the README says, with the
-# content-building packages that some tests use, and without the speech packages.
+# Run the test suite on Windows using the locked core and build dependencies
+# (without the optional speech packages).
 name: Windows tests
 
 on:
@@ -15,8 +14,7 @@ jobs:
     env:
       UV_PROJECT_ENVIRONMENT: venv
       QT_QPA_PLATFORM: offscreen
-      # Qt's offscreen platform on Windows looks for fonts only here; without it every letter is a
-      # box an em wide, and text measures about twice its width (the first runs, 2026-12-07)
+      # Qt's offscreen platform on Windows needs an explicit font directory to measure text accurately.
       QT_QPA_FONTDIR: 'C:\Windows\Fonts'
     steps:
       - uses: actions/checkout@v4
@@ -24,9 +22,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install
-        run: |
-          uv sync --locked --extra build
-          uv pip install --python venv\Scripts\python.exe pytest
+        run: uv sync --locked --extra build --extra dev
       - name: Test
         env:
           CHINESE_DAILY_DATA: ${{ runner.temp }}\chinese-daily-data

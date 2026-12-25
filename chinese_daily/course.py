@@ -1,45 +1,7 @@
-"""
-A course in hearing and saying the tones and the sounds of Mandarin, asked for on 2026-12-02 by a
-learner who could tell no tone from another and had several sounds heard as others in speaking
-tests. It is a list of units, each an explainer page with questions on hearing and words to say.
+"""Guided course for hearing and pronouncing Mandarin tones and problem sounds.
 
-Tone units come one at a time, in the order of TONES: the first tone, which learners hear most
-easily, then the fourth, the second and the third, which they hear least easily (a study of English
-speakers learning to identify tones, Frontiers in Psychology 2024, doi 10.3389/fpsyg.2024.1403816),
-and last the neutral tone. A unit opens once the one before it is passed.
-
-Hearing. A question plays a syllable said alone (a clip of hearing.py, of a word not begun) and
-offers the tones learned so far, this unit's among them, and "Another tone" while any are left: the
-first unit asks "first tone or another?", the second "first, fourth or another?". Half its clips are
-in the unit's tone, and the rest in the other answers offered, evenly. The neutral unit plays words
-of two syllables and asks whether the second is in the neutral tone or a full one, on clips whose
-second syllable the judge found neutral at least NEUTRAL_SURE likely or under FULL_UNDER likely.
-Hearing is passed once HEAR_RIGHT of the last HEAR_LAST answers are right, which guessing between
-two reaches about one time in 170.
-
-Saying. You say course words of two syllables in the unit's tone (SAY_PAIRS), each with a clip to
-hear first. The judge is least sure of a syllable said alone, where it found a third tone at least
-10% likely in two of five second tones said by native speakers; in words of two syllables it found
-the tone of 89% to 96% of their syllables at least SAY_SURE likely, and another tone that likely in
-at most 5% (for the neutral tone 77% and 3%), measured on 2026-12-02 on Lingua Libre's recordings
-with each speaker judged by a classifier trained on the others. A word said counts as right if
-each of its syllables in the unit's tone is at least SAY_SURE likely in that tone; its sounds don't
-count. Saying is passed once SAY_RIGHT of the last SAY_LAST words are right.
-
-Sound units are the initials and finals you have failed: said at least FAIL_TRIES times in speaking
-tests and practice (data/speech.jsonl, sounds.tally) and heard right in under FAIL_SHARE of them.
-They are added to the course (course_units in the store) worst first, and stay once added; each is
-open at once. A question plays a syllable alone that has the sound or one of the sounds you said
-instead (your record's "heard as", else the sounds the notes pair it with, two at most), half of
-them the unit's own, and offers those sounds. Its words are course words with the sound, and one
-counts as right if the sound is heard right wherever the word has it. The pass marks are those of
-the tones.
-
-The check of sounds not yet said has you say course words with the initials and finals said fewer
-than FAIL_TRIES times, common words with at least two of them first, until each has been said that
-often; any you then fail becomes a unit. Words to say are chosen among the commonest: those you have
-begun, then by their place in the course.
-"""
+Manages unit progression, hearing clip selection, pronunciation pass thresholds, and the baseline
+check for untested initials and finals. See docs/speaking.md for the course rules."""
 
 from __future__ import annotations
 
@@ -66,7 +28,6 @@ RUN = 10  # questions in a run of hearing
 SAY_RUN = 6  # words in a run of saying
 FIRST_WORDS = 8  # the next word to say is one of this many, the commonest first
 CHECK_SOUNDS = 2  # a word of the check has at least this many sounds not yet said, if any word has
-OTHER = "0"  # the key of "Another tone" and "Full tone"
 CHECK = "check"  # the id of the check of sounds not yet said
 SAY_PAIRS = {
     1: {(1, 1)},
@@ -136,9 +97,23 @@ def sound_units(store, record: dict) -> list[Unit]:
     return [Unit.parse(u) for u in have]
 
 
+def ever_passed(marks: list[bool], last: int, right: int) -> bool:
+    """Whether any contiguous window of `last` marks achieved at least `right` right."""
+    if len(marks) < last:
+        return False
+    count = sum(marks[:last])
+    if count >= right:
+        return True
+    for i in range(last, len(marks)):
+        count += int(marks[i]) - int(marks[i - last])
+        if count >= right:
+            return True
+    return False
+
+
 def passed(marks: list[bool], last: int, right: int) -> bool:
-    tail = marks[-last:]
-    return len(tail) == last and sum(tail) >= right
+    """Monotonic pass check: once any contiguous window of `last` marks reaches `right`, it stays passed."""
+    return ever_passed(marks, last, right)
 
 
 @dataclass
@@ -171,34 +146,43 @@ def progress(store, unit: Unit) -> Progress:
     return Progress(store.course_marks(unit.id, "hear"), store.course_marks(unit.id, "say"))
 
 
-def is_open(store, unit: Unit) -> bool:
-    """A tone unit opens once the ones before it are passed; a sound unit is open at once."""
+def is_open(store, unit: Unit, can_say: bool = True) -> bool:
+    """A tone unit opens once the ones before it are passed (hearing alone when `can_say` is False);
+    a sound unit is open at once."""
     if unit.kind != "tone":
         return True
     before = TONES[: TONES.index(unit.tone)]
-    return all(progress(store, Unit("tone", str(t))).passed for t in before)
+    return all(
+        progress(store, Unit("tone", str(t))).passed if can_say
+        else progress(store, Unit("tone", str(t))).hearing_passed
+        for t in before
+    )
 
 
-def current(store, can_say: bool = True) -> Unit | None:
+def current(store, can_say: bool = True, record: dict | None = None) -> Unit | None:
     """The course's current lesson: the first unit open and not passed, the tones before the
-    sounds added so far, if there is something in it to do: a question on hearing to ask, or, once
+    sounds added so far, that has something in it to do: a question on hearing to ask, or, once
     its hearing is passed, a word to say (with `can_say`: a microphone and the speech model)."""
+    rec = record or {}
     for unit in tone_units() + [Unit.parse(u) for u in store.course_units()]:
-        if not is_open(store, unit):
+        if not is_open(store, unit, can_say=can_say):
             continue
         p = progress(store, unit)
         if p.passed:
             continue
         if not p.hearing_passed:
-            return unit if question(store, unit, {}) is not None else None
-        return unit if can_say and say_next(store, unit) is not None else None
+            if question(store, unit, rec) is not None:
+                return unit
+            continue
+        if can_say and say_next(store, unit) is not None:
+            return unit
     return None
 
 
 # ------------------------------------------------------------ hearing
 @dataclass(frozen=True)
 class Choice:
-    key: str  # a tone as a digit, OTHER, or a sound's label
+    key: str  # a tone as a digit ("1" to "5"), or a sound's label
     name: str
 
 
@@ -211,16 +195,9 @@ class Question:
 
 
 def tone_choices(unit: Unit) -> tuple[Choice, ...]:
-    """The answers a tone unit's questions offer: the tones learned so far by the course's order,
-    this one's among them, by number, and "Another tone" while any are left."""
+    """The answers a tone unit's questions offer: all five tones, in numerical order."""
     notes = snd.notes()
-    if unit.tone == 5:
-        return Choice("5", notes.sound("tone", "5").name), Choice(OTHER, "Full tone")
-    learned = TONES[: TONES.index(unit.tone) + 1]
-    out = [Choice(str(t), notes.sound("tone", str(t)).name) for t in sorted(learned)]
-    if len(learned) < 4:
-        out.append(Choice(OTHER, "Another tone"))
-    return tuple(out)
+    return tuple(Choice(str(t), notes.sound("tone", str(t)).name) for t in (1, 2, 3, 4, 5))
 
 
 def instead(unit: Unit, record: dict) -> list[str]:
@@ -249,26 +226,30 @@ def neutral_second(clip: hr.Clip) -> bool | None:
     likely = clip.tones[1][4]
     if clip.pair[1] == 5 and likely >= NEUTRAL_SURE:
         return True
-    if clip.pair[1] != 5 and likely < FULL_UNDER and hr.fixed(clip.pinyin):
+    if clip.pair[1] != 5 and likely < FULL_UNDER and hr.fixed(clip.pinyin, clip.hanzi):
         return False
     return None
 
 
-def _pool(store, unit: Unit, choices: tuple[Choice, ...]) -> dict[str, dict[str, list[hr.Clip]]]:
-    """The clips each answer of a question may be played from, in groups drawn evenly (the tones
-    that "Another tone" stands for)."""
+def _pool(store, unit: Unit, choices: tuple[Choice, ...],
+          clips: list[hr.Clip] | None = None) -> dict[str, dict[str, list[hr.Clip]]]:
+    """The clips each answer of a question may be played from, grouped by sub-category."""
     pool: dict[str, dict[str, list[hr.Clip]]] = {c.key: {} for c in choices}
     keys = {c.key for c in choices}
-    for clip in hr.unbegun(store):
+    for clip in (hr.unbegun(store) if clips is None else clips):
         if unit.tone == 5:
             neutral = neutral_second(clip)
-            if neutral is not None:
-                pool["5" if neutral else OTHER].setdefault("", []).append(clip)
+            if neutral is True:
+                pool["5"].setdefault("5", []).append(clip)
+            elif neutral is False:
+                k = str(clip.pair[1])
+                if k in keys:
+                    pool[k].setdefault(k, []).append(clip)
         elif unit.kind == "tone":
-            if clip.tone:
-                key = str(clip.tone) if str(clip.tone) in keys else OTHER
-                if key in keys:
-                    pool[key].setdefault(str(clip.tone), []).append(clip)
+            if clip.tone and (clip.tone != 4 or hr.falls(clip)):
+                k = str(clip.tone)
+                if k in keys:
+                    pool[k].setdefault(k, []).append(clip)
         elif clip.tone:  # a sound unit: a syllable alone with exactly one of the sounds offered
             has = [c.key for c in choices if snd.has(clip.pinyin, unit.kind, c.key)]
             if len(has) == 1:
@@ -286,21 +267,47 @@ def question(store, unit: Unit, record: dict, avoid: set[str] = frozenset(),
     own = str(unit.tone) if unit.kind == "tone" else unit.label
     have = [c.key for c in choices if pool.get(c.key)]
     others = [k for k in have if k != own]
+    if unit.kind != "tone" and (own not in have or not others):
+        pool = _pool(store, unit, choices, clips=hr.clips())
+        have = [c.key for c in choices if pool.get(c.key)]
+        others = [k for k in have if k != own]
     if own not in have or not others:
         return None
-    key = own if rng.random() < TARGET_SHARE else rng.choice(others)
-    group = pool[key][rng.choice(sorted(pool[key]))]
+    if unit.kind != "tone":
+        choices = tuple(c for c in choices if c.key in have)
+    fresh_others = [k for k in others if any(c.word_id not in avoid for grp in pool[k].values() for c in grp)] or others
+    key = own if rng.random() < TARGET_SHARE else rng.choice(fresh_others)
+    subgroups = sorted(pool[key])
+    fresh_subgroups = [g for g in subgroups if any(c.word_id not in avoid for c in pool[key][g])] or subgroups
+    group = pool[key][rng.choice(fresh_subgroups)]
     fresh = [c for c in group if c.word_id not in avoid] or group
     return Question(unit, rng.choice(fresh), choices, key)
 
 
 def _is(clip: hr.Clip, unit: Unit, key: str) -> bool:
-    """Whether a clip is an example of a question's answer `key` (OTHER only for the neutral unit)."""
+    """Whether a clip is an example of a question's answer `key`."""
     if unit.tone == 5:
-        return neutral_second(clip) is (key == "5")
+        if key == "5":
+            return neutral_second(clip) is True
+        if key in ("1", "2", "3", "4"):
+            return neutral_second(clip) is False and clip.pair is not None and clip.pair[1] == int(key)
+        return False
     if unit.kind == "tone":
-        return key != OTHER and clip.tone == int(key)
+        if key == "5":
+            return neutral_second(clip) is True
+        if key in ("1", "2", "3", "4"):
+            return clip.tone == int(key) and (key != "4" or hr.falls(clip))
+        return False
     return bool(clip.tone) and snd.has(clip.pinyin, unit.kind, key)
+
+
+def voices_of(clip: hr.Clip, unit: Unit) -> list[hr.Clip]:
+    """The word's clips in its other voices that meet the same quality bar for `unit`."""
+    if unit.tone == 5:
+        want = neutral_second(clip)
+        if want is not None:
+            return hr.voices_of(clip, ok=lambda c: neutral_second(c) is want)
+    return hr.voices_of(clip)
 
 
 def examples(unit: Unit, key: str | None = None, most: int = 4) -> list[hr.Clip]:
@@ -320,7 +327,7 @@ def examples(unit: Unit, key: str | None = None, most: int = 4) -> list[hr.Clip]
 
 def example(unit: Unit, key: str, voice: str, rng: random.Random | None = None) -> hr.Clip | None:
     """A clip of the answer `key`, in `voice` if there is one, to hear what a wrong answer sounds
-    like; None for "Another tone"."""
+    like."""
     found = [c for c in hr.clips() if _is(c, unit, key)]
     same = [c for c in found if c.voice == voice] or found
     return (rng or random).choice(same) if same else None
@@ -329,12 +336,14 @@ def example(unit: Unit, key: str, voice: str, rng: random.Random | None = None) 
 # ------------------------------------------------------------ saying
 def say_clips(store, unit: Unit) -> dict[str, list[hr.Clip]]:
     """The words a unit has you say, by id, each with its clips: course words of two syllables in
-    the unit's tone (SAY_PAIRS, with no tone that speech changes), or course words with the unit's
-    sound, that the judge can hear."""
+    the unit's tone (SAY_PAIRS, with no tone that speech changes, and neutral second syllables
+    verified for Tone 5), or course words with the unit's sound, that the judge can hear."""
     out: dict[str, list[hr.Clip]] = {}
     for clip in hr.clips():
         if unit.kind == "tone":
-            fits = clip.pair in SAY_PAIRS[unit.tone] and hr.fixed(clip.pinyin)
+            fits = clip.pair in SAY_PAIRS[unit.tone] and hr.fixed(clip.pinyin, clip.hanzi)
+            if fits and unit.tone == 5:
+                fits = neutral_second(clip) is True
         else:
             fits = snd.has(clip.pinyin, unit.kind, unit.label)
         if fits and store.speakable(clip.word_id):
@@ -359,7 +368,7 @@ def say_next(store, unit: Unit, avoid: set[str] = frozenset(), rng: random.Rando
 
 
 def say_right(unit: Unit, heard) -> bool:
-    """Whether a word said counts as right for the unit (see the top of this file): every syllable
+    """Whether a word said counts as right for the unit (see docs/speaking.md): every syllable
     in its tone found at least SAY_SURE likely in it, or its sound heard right wherever it is."""
     word = ph.word_sounds(heard.pinyin) if heard.found else None
     if not word or len(word) != len(heard.syllables):
@@ -400,22 +409,24 @@ def check_next(store, record: dict, avoid: set[str] = frozenset(),
                rng: random.Random | None = None) -> tuple[hr.Clip, list[Unit]] | None:
     """The next word for the check, and its sounds not yet said: of the course words with clips
     that have the most of those sounds, up to CHECK_SOUNDS, one of the first FIRST_WORDS, words
-    begun before the rest and then by their place in the course. None once every sound has been
+    begun before the rest and then by their place in the course. Falls back to ignoring `avoid`
+    if every remaining word for an untried sound is in `avoid`. None once every sound has been
     said FAIL_TRIES times, or no word has any of those left."""
     rng = rng or random.Random()
     left = untried(record)
     if not left:
         return None
-    found: dict[str, list[tuple[hr.Clip, list[Unit]]]] = {}
+    all_found: dict[str, list[tuple[hr.Clip, list[Unit]]]] = {}
     for clip in hr.clips():
-        if clip.word_id in avoid or not store.speakable(clip.word_id):
+        if not store.speakable(clip.word_id):
             continue
         sounds = sounds_in(clip.pinyin)
         has = [u for u in left if (u.kind, u.label) in sounds]
         if has:
-            found.setdefault(clip.word_id, []).append((clip, has))
-    if not found:
+            all_found.setdefault(clip.word_id, []).append((clip, has))
+    if not all_found:
         return None
+    found = {w: v for w, v in all_found.items() if w not in avoid} or all_found
     most = min(CHECK_SOUNDS, max(len(v[0][1]) for v in found.values()))
     begun = {m.word_id for m in store.all_memory()}
     first = sorted((w for w, v in found.items() if len(v[0][1]) >= most), key=lambda w: (w not in begun, w))

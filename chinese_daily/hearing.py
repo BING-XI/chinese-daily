@@ -1,34 +1,8 @@
-"""
-Questions on hearing tones, asked on words you have not begun.
+"""Tone-hearing questions built from unbegun words.
 
-A learned word gives its tones away: you remember them as soon as you know the word, so a question on
-its sound would test your memory and not your ear. The questions therefore play course words of two
-syllables that you have not begun, and that share no character with a word you have begun, each in one
-of several voices.
-
-The clips are made by tools/make_hearing_clips.py and listed in data/audio/hearing/index.json, with
-clips of words of one syllable besides for the course (course.py), which these questions leave out.
-Qwen3-TTS says each word in voices cloned from Lingua Libre speakers, and Lingua Libre's own
-recordings of words of two syllables are added besides. A clip is kept only if the speech judge
-(speaking.py) hears the word's sounds and tones in it.
-
-Each word belongs to a tone pair, the tones its pinyin writes: 20 pairs, since a first syllable is
-never in the neutral tone. A question's pair is drawn by its share of wrong answers over the last DAYS
-days, each pair starting with one wrong and one right, so that a pair got wrong comes more often. Its
-word is one of that pair's words asked least today, and its voice one of the word's at random.
-
-The questions start with a first stage of two tones at a time, at their request of 2026-12-02, when
-they could tell no tone from another (3 of 21 syllables right out of five choices). A question of it
-offers two tones, a CONTRAST, and plays a word whose syllables are all in those two tones, and none in
-a tone that speech may change (a third before a third, 一, 不), so that the tone heard is the one asked
-for. The six contrasts open one after another, in the order of CONTRASTS, each once the one before is
-passed: PASS_RIGHT of its last PASS_LAST syllables heard rightly. Questions are on the contrasts open,
-each drawn by its share of wrong syllables among its last PASS_LAST, so that the newest comes most and
-the others come back now and then. Once all six are passed, questions offer all five tones. Answers in
-the first stage are recorded with the two tones offered (tone_tries.choices), and count only for the
-contrasts, not for the pairs and tones, since choosing between two is easier than choosing between
-five.
-"""
+Loads clips indexed in data/audio/hearing/index.json (made by tools/make_hearing_clips.py), tracks
+progress through the two-tone contrasts and five-tone pairs, and selects the next clip to play.
+See docs/speaking.md for the hearing-practice rules."""
 
 from __future__ import annotations
 
@@ -153,9 +127,17 @@ def find(file: str) -> Clip | None:
     return next((c for c in clips() if c.file == file), None)
 
 
-def voices_of(clip: Clip) -> list[Clip]:
-    """The word's clips in its other voices."""
-    return [c for c in clips() if c.word_id == clip.word_id and c.voice != clip.voice]
+def voices_of(clip: Clip, ok=None) -> list[Clip]:
+    """The word's clips in its other voices, keeping only those that satisfy `ok` (if given) and
+    whose fourth tones fall (`falls`) when `clip`'s do."""
+    check_fall = falls(clip)
+    return [
+        c for c in clips()
+        if c.word_id == clip.word_id
+        and c.voice != clip.voice
+        and (not check_fall or falls(c))
+        and (ok is None or ok(c))
+    ]
 
 
 def tallies(store, day: date) -> tuple[dict[tuple[int, int], Tally], dict[int, Tally]]:
@@ -174,7 +156,7 @@ def tallies(store, day: date) -> tuple[dict[tuple[int, int], Tally], dict[int, T
         pairs[pair].right += right
         sylls = py.split_marked(w.pinyin)
         for i, (s, given) in enumerate(zip(sylls, typed)):
-            if not given.isdigit() or any(py.tone_accepted(sylls, i, t) for t in range(1, 6) if t != s.tone):
+            if not given.isdigit() or any(py.tone_accepted(sylls, i, t, hanzi=w.hanzi) for t in range(1, 6) if t != s.tone):
                 continue
             tones[s.tone].tries += 1
             if int(given) == s.tone:
@@ -188,6 +170,25 @@ def miss_share(tally: Tally | None) -> float:
     """A pair's share of wrong answers, counting one wrong and one right besides."""
     tries, right = (tally.tries, tally.right) if tally else (0, 0)
     return (tries - right + 1) / (tries + 2)
+
+
+def _contrast_weights(pairs: list[tuple[int, int]], contrast: tuple[int, int],
+                      tally: dict[tuple[int, int], Tally]) -> list[float]:
+    """Pair weights for a two-tone contrast drill. When one homogeneous pair is unavailable (such
+    as (3, 3), which changes to 2+3), downweight the lone homogeneous pair so the two tones appear
+    roughly equally often across syllables instead of 67%/33%."""
+    a, b = contrast
+    pair_set = set(pairs)
+    has_aa, has_bb = (a, a) in pair_set, (b, b) in pair_set
+    n_mixed = int((a, b) in pair_set) + int((b, a) in pair_set)
+    lone_same = (a, a) if (has_aa and not has_bb) else ((b, b) if (has_bb and not has_aa) else None)
+    weights = []
+    for p in pairs:
+        w = miss_share(tally.get(p))
+        if lone_same is not None and n_mixed and p == lone_same:
+            w *= 0.1 * n_mixed
+        weights.append(w)
+    return weights
 
 
 def pick(store, day: date, avoid: set[str] = frozenset(), pair: tuple[int, int] | None = None,
@@ -206,7 +207,9 @@ def pick(store, day: date, avoid: set[str] = frozenset(), pair: tuple[int, int] 
         return None
     tally, _ = tallies(store, day)
     pairs = sorted(by_pair)
-    chosen = rng.choices(pairs, weights=[miss_share(tally.get(p)) for p in pairs])[0]
+    weights = (_contrast_weights(pairs, contrast, tally) if contrast is not None
+               else [miss_share(tally.get(p)) for p in pairs])
+    chosen = rng.choices(pairs, weights=weights)[0]
     asked = store.tone_counts(day)
     words = by_pair[chosen]
     least = min(asked.get(wid, 0) for wid in words)
@@ -214,23 +217,25 @@ def pick(store, day: date, avoid: set[str] = frozenset(), pair: tuple[int, int] 
     return rng.choice(words[wid])
 
 
-def fixed(pinyin: str) -> bool:
+def fixed(pinyin: str, hanzi: str = "") -> bool:
     """Whether every syllable is said in the tone it is written with: no third tone before a third,
     no 一 or 不, whose tones speech changes."""
     try:
         sylls = py.split_marked(pinyin)
     except ValueError:
         return False
-    return not any(py.tone_accepted(sylls, i, t) for i, s in enumerate(sylls) for t in range(1, 6) if t != s.tone)
+    return not any(py.tone_accepted(sylls, i, t, hanzi=hanzi) for i, s in enumerate(sylls) for t in range(1, 6) if t != s.tone)
 
 
 def falls(clip: Clip) -> bool:
     """Whether each fourth tone in the clip falls FALL semitones or more, as measured (Clip.pitch):
-    from the highest point of the first half of its syllable to the lowest of the second. A clip
-    not measured counts as falling; a fourth tone too little voiced to follow does not."""
-    if not clip.pitch or not clip.pair:
+    from the highest point of the first half of its syllable to the lowest of the second. Works for
+    both two-syllable (`clip.pair`) and single-syllable (`clip.tone`) clips. A clip not measured
+    counts as falling; a fourth tone too little voiced to follow does not."""
+    tones = clip.pair if clip.pair is not None else ((clip.tone,) if clip.tone is not None else None)
+    if not clip.pitch or not tones:
         return True
-    for tone, contour in zip(clip.pair, clip.pitch):
+    for tone, contour in zip(tones, clip.pitch):
         if tone != 4:
             continue
         half = len(contour) // 2
@@ -240,12 +245,10 @@ def falls(clip: Clip) -> bool:
 
 
 def fits(clip: Clip, contrast: tuple[int, int]) -> bool:
-    """Whether a question offering only the two tones of `contrast` can be asked on this clip: its
-    syllables are all in those tones, none in a tone that speech changes, and each fourth tone in
-    it clearly falls (`falls`). Some fourth tones barely fall in the clip itself (a quarter of
-    those in the first-or-fourth clips fell under FALL semitones on 2026-12-04), and a question
-    between two tones on such a clip asks for a difference that cannot be heard in it."""
-    return bool(clip.pair) and set(clip.pair) <= set(contrast) and fixed(clip.pinyin) and falls(clip)
+    """Whether a two-tone contrast question can use this clip: every syllable belongs to `contrast`,
+    no syllable undergoes tone sandhi, and any fourth tone falls clearly (`falls`) so the contrast
+    is genuinely audible in the clip."""
+    return bool(clip.pair) and set(clip.pair) <= set(contrast) and fixed(clip.pinyin, clip.hanzi) and falls(clip)
 
 
 def contrast_record(store) -> dict[tuple[int, int], list[bool]]:
@@ -260,40 +263,30 @@ def contrast_record(store) -> dict[tuple[int, int], list[bool]]:
 
 
 def passed(heard: list[bool]) -> bool:
-    last = heard[-PASS_LAST:]
-    return len(last) == PASS_LAST and sum(last) >= PASS_RIGHT
+    """Whether any contiguous window of PASS_LAST syllables achieved at least PASS_RIGHT right."""
+    if len(heard) < PASS_LAST:
+        return False
+    right = sum(heard[:PASS_LAST])
+    if right >= PASS_RIGHT:
+        return True
+    for i in range(PASS_LAST, len(heard)):
+        right += int(heard[i]) - int(heard[i - PASS_LAST])
+        if right >= PASS_RIGHT:
+            return True
+    return False
 
 
-def open_contrasts(record: dict[tuple[int, int], list[bool]]) -> list[tuple[int, int]]:
-    """The contrasts the first stage asks about now: those passed and the first not passed, in the
-    order of CONTRASTS; [] once all are passed (the first stage is over)."""
-    out = []
-    for c in CONTRASTS:
-        out.append(c)
-        if not passed(record.get(c, [])):
-            return out
-    return []
+def open_contrasts(record: dict[tuple[int, int], list[bool]] | None = None) -> list[tuple[int, int]]:
+    """All six two-tone contrasts are always open as optional two-syllable drills."""
+    return list(CONTRASTS)
 
 
 def question(store, day: date, avoid: set[str] = frozenset(),
              rng: random.Random | None = None) -> tuple[Clip, tuple[int, int] | None] | None:
-    """The clip of the next question on hearing and the two tones it offers: in the first stage,
-    of a contrast open, drawn by its share of wrong syllables among its last PASS_LAST (counting
-    one wrong and one right besides); after it, of a pair drawn by its misses, offering all five
-    tones (None). None if no clip fits."""
-    rng = rng or random.Random()
-    record = contrast_record(store)
-    contrasts = open_contrasts(record)
-    if not contrasts:
-        clip = pick(store, day, avoid, rng=rng)
-        return (clip, None) if clip else None
-    have = [c for c in contrasts if pick(store, day, avoid, contrast=c, rng=rng)]
-    if not have:
-        return None
-    weights = [(sum(not ok for ok in record.get(c, [])[-PASS_LAST:]) + 1) / (len(record.get(c, [])[-PASS_LAST:]) + 2)
-               for c in have]
-    contrast = rng.choices(have, weights=weights)[0]
-    return pick(store, day, avoid, contrast=contrast, rng=rng), contrast
+    """The clip of the next question on hearing, offering all five tones (None), drawn by each
+    pair's share of misses; None if no clip fits."""
+    clip = pick(store, day, avoid, rng=rng)
+    return (clip, None) if clip else None
 
 
 def example(pair: tuple[int, int], store, rng: random.Random | None = None) -> Clip | None:

@@ -1,26 +1,11 @@
-"""
-Family tests: a page that tests together the words you have begun that belong together, asked for
-on 2026-12-03 ("For new characters like this one, I'd like to be tested with groups of similar words
-in terms of the constituent characters and sub-characters"), of three kinds:
+"""Word-family grouping and scheduling for combined reading tests.
 
-- the words with a character: 什么 and 怎么 have 么, 人们 and 大人 have 人;
-- the words with a part: 怎, 作 and 昨 have 乍, and 想, 您 and 忙 have 心, its side form 忄 counting as
-  the part (SIDE_FORMS), from each character's parts in Make Me a Hanzi (Store.char, decomposition),
-  together with the word that is the part itself (大 with 天 and 太); a part that means nothing of
-  its own there, or is in too many characters, makes no family (NO_FAMILY);
-- the words of a kind: question words, pronouns, opposites (content/families.toml).
-
-A family with the same words as another is left out, kinds kept before characters and characters
-before parts. A family is tested once FAMILY_LEAST of its words are begun, again whenever a word has joined it
-since its last test, and again FAMILY_DAYS days after that; at most FAMILIES_A_DAY a day (`due`),
-the families a word begun today has joined first. A test is a reading test of up to FAMILY_MOST of
-its words on one page (`test_words`): the words begun today first, then the weakest. Its answers
-are practice tries, and a word got wrong on it does not come back for it, so that a family test
-never lengthens a lesson by more than its page (session.py).
-"""
+Groups begun words by shared category (content/families.toml), shared character, or shared
+component, and selects which families are due for practice. See docs/reading.md and docs/lesson.md."""
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections import Counter
 from dataclasses import dataclass
@@ -37,15 +22,16 @@ FAMILY_MOST = 6  # words on a family's page, at most
 FAMILY_DAYS = 14  # a family is tested again this many days after its last test
 FAMILIES_A_DAY = 3  # family tests in a day, at most
 # a part's side form, as it stands at the side of a character, and the part it is
-SIDE_FORMS = {"忄": "心", "亻": "人", "氵": "水", "扌": "手", "讠": "言", "饣": "食", "钅": "金", "纟": "糸",
-              "灬": "火", "刂": "刀", "犭": "犬", "礻": "示", "衤": "衣", "⺮": "竹", "艹": "艸", "⻊": "足"}
+SIDE_FORMS = {"忄": "心", "⺗": "心", "亻": "人", "氵": "水", "扌": "手", "讠": "言", "饣": "食", "钅": "金",
+              "糸": "纟", "灬": "火", "刂": "刀", "犭": "犬", "礻": "示", "衤": "衣", "⺮": "竹", "艸": "艹",
+              "⻊": "足", "⺼": "肉"}
+RARE_SIDE = frozenset("艸糸⺗")  # shown in the label only when a word in the family actually uses it
 STROKES = set("一丨丿丶乙亅乛㇏？")  # single strokes, and Make Me a Hanzi's unknown part, which make no family
-# Parts that make no family (since 2026-12-04). Four are fragments that mean nothing of their own in
-# the characters they are in: 厶 in 去, 能 and 么; 丷 in 来 and 前; 冂 in 用 and 两; 寸 in 对, 过 and
-# 时. 人, with its side form 亻, is in so many characters (20 of their first 122 words: 你, 他, 们,
-# 个, 会, 做 …) that it sets no words apart from the rest.
+# Parts excluded from family grouping: four meaningless fragments (厶 in 去/能/么, 丷 in 来/前,
+# 冂 in 用/两, 寸 in 对/过/时) and 人/亻, which appears in too many common words to group meaningfully.
 NO_FAMILY = set("厶丷冂寸人")
 IDS = set("⿰⿱⿲⿳⿴⿵⿶⿷⿸⿹⿺⿻")  # how parts are put together, not parts
+WORD_ID_RE = re.compile(r"L\d+-\d+")
 
 
 @dataclass(frozen=True)
@@ -68,53 +54,101 @@ def kinds(path: Path = CONTENT_DIR / "families.toml") -> list[tuple[str, str, tu
 
 def resolve(store, entry: str) -> list[str]:
     """The course words a listed word stands for: those with its characters, and with its reading
-    if it gives one ("长:cháng")."""
-    hanzi, _, reading = entry.partition(":")
+    ("长:cháng") or explicit word id ("两:L1-0215", "L1-0215") if it gives one."""
+    if WORD_ID_RE.fullmatch(entry):
+        rows = store.db.execute("SELECT id FROM c.words WHERE id=? AND source='hsk'", (entry,)).fetchall()
+        return [wid for (wid,) in rows]
+    hanzi, _, spec = entry.partition(":")
+    if spec and WORD_ID_RE.fullmatch(spec):
+        rows = store.db.execute("SELECT id FROM c.words WHERE id=? AND hanzi=? AND source='hsk'",
+                                (spec, hanzi)).fetchall()
+        return [wid for (wid,) in rows]
     rows = store.db.execute("SELECT id, pinyin FROM c.words WHERE hanzi=? AND source='hsk' ORDER BY ord",
                             (hanzi,)).fetchall()
-    return [wid for wid, pin in rows if not reading or py.to_numbered(pin) == py.to_numbered(reading)]
+    return [wid for wid, pin in rows if not spec or py.to_numbered(pin) == py.to_numbered(spec)]
+
+
+def _parts_from(ch: str, decomp: str) -> set[str]:
+    found = {SIDE_FORMS.get(c, c) for c in decomp if c not in IDS}
+    return {c for c in found if c not in STROKES and c not in NO_FAMILY and c != ch}
 
 
 def parts(store, ch: str) -> set[str]:
     """A character's parts, a side form as its part (忄 as 心); none for a part that is a stroke
     or makes no family (NO_FAMILY)."""
     info = store.char(ch)
-    found = {SIDE_FORMS.get(c, c) for c in (info.decomposition if info else "") if c not in IDS}
-    return {c for c in found if c not in STROKES and c not in NO_FAMILY and c != ch}
+    return _parts_from(ch, info.decomposition if info else "")
 
 
 def families(store) -> list[Family]:
     """Every family with FAMILY_LEAST or more words begun: of characters, parts and kinds."""
-    begun = store.db.execute("SELECT w.id, w.hanzi FROM memory m JOIN c.words w ON w.id = m.word_id ORDER BY w.ord").fetchall()
-    ids = [wid for wid, _ in begun]
+    begun = store.db.execute(
+        "SELECT w.id, w.hanzi, w.pinyin, w.source FROM memory m JOIN c.words w ON w.id = m.word_id ORDER BY w.ord"
+    ).fetchall()
+    ids = [wid for wid, _hz, _pin, _src in begun]
+    id_pos = {wid: i for i, wid in enumerate(ids)}
+    by_id = {wid: (hz, pin) for wid, hz, pin, _src in begun}
+    hsk_by_id = {wid: (hz, pin) for wid, hz, pin, src in begun if src == "hsk"}
+    hsk_by_hanzi: dict[str, list[tuple[str, str]]] = {}
+    for wid, hz, pin, src in begun:
+        if src == "hsk":
+            hsk_by_hanzi.setdefault(hz, []).append((wid, pin))
+
+    all_chars = {c for _wid, hz, _pin, _src in begun for c in hz}
+    decomps: dict[str, str] = {}
+    if all_chars:
+        marks = ",".join("?" * len(all_chars))
+        decomps = dict(store.db.execute(
+            f"SELECT ch, coalesce(decomposition, '') FROM c.chars WHERE ch IN ({marks})", tuple(all_chars)
+        ).fetchall())
+    char_parts = {ch: _parts_from(ch, decomps.get(ch, "")) for ch in all_chars}
+
     out = []
     by_char: dict[str, list[str]] = {}
     by_part: dict[str, list[str]] = {}
-    for wid, hanzi in begun:
+    for wid, hanzi, _pin, _src in begun:
         for ch in dict.fromkeys(hanzi):
             by_char.setdefault(ch, []).append(wid)
-            for part in parts(store, ch):
+            for part in char_parts[ch]:
                 if wid not in by_part.setdefault(part, []):
                     by_part[part].append(wid)
-    for wid, hanzi in begun:  # the word that is the part itself belongs with the words that have it: 大 with 天 and 太
+    for wid, hanzi, _pin, _src in begun:  # the word that is the part itself belongs with the words that have it: 大 with 天 and 太
         if hanzi in by_part and wid not in by_part[hanzi]:
-            by_part[hanzi] = sorted(by_part[hanzi] + [wid], key=ids.index)
+            by_part[hanzi] = sorted(by_part[hanzi] + [wid], key=id_pos.__getitem__)
     for ch, words in by_char.items():
         if len(words) >= FAMILY_LEAST:
-            # the readings its words give it, the commonest first (until 2026-12-04 Make Me a Hanzi's
-            # first reading, which titled the words with 地 dì "Words with 地 de")
-            said = Counter(py.mark(s.plain, s.tone) for w in map(store.word, words)
-                           for c, s in zip(w.hanzi, tones.syllables(w.hanzi, w.pinyin) or []) if c == ch)
+            # Readings this character takes across the family's words, most common first,
+            # so a family built on 地 dì is not titled with Make Me a Hanzi's first reading (de).
+            said = Counter(py.mark(s.plain, s.tone) for wid in words
+                           for c, s in zip(by_id[wid][0], tones.syllables(*by_id[wid]) or [])
+                           if c == ch and s.tone is not None)
+            if ch == "儿" and "ér" in said:
+                said.pop("er", None)
             reading = ", ".join(r for r, _n in said.most_common())
             out.append(Family(f"char:{ch}", "char", f"Words with {ch} {reading}".strip(), tuple(words)))
     side = {part: [s for s, p in SIDE_FORMS.items() if p == part] for part in by_part}
     for part, words in by_part.items():
         if len(words) >= FAMILY_LEAST:
-            forms = " or ".join([part] + side[part])
+            used_raw = {c for wid in words for ch in by_id[wid][0] for c in decomps.get(ch, "")}
+            shown_sides = [s for s in side[part] if s not in RARE_SIDE or s in used_raw]
+            forms = " or ".join([part] + shown_sides)
             out.append(Family(f"part:{part}", "part", f"Words with the part {forms}", tuple(words)))
+
+    def resolve_begun(entry: str) -> list[str]:
+        if WORD_ID_RE.fullmatch(entry):
+            return [entry] if entry in hsk_by_id else []
+        hanzi, _, spec = entry.partition(":")
+        if spec and WORD_ID_RE.fullmatch(spec):
+            return [spec] if spec in hsk_by_id and hsk_by_id[spec][0] == hanzi else []
+        rows = hsk_by_hanzi.get(hanzi, ())
+        if not spec:
+            return [wid for wid, _pin in rows]
+        want = py.to_numbered(spec)
+        return [wid for wid, pin in rows if py.to_numbered(pin) == want]
+
     for fid, name, listed in kinds():
-        words = [wid for entry in listed for wid in resolve(store, entry) if wid in ids]
-        words = sorted(dict.fromkeys(words), key=ids.index)
+        words = [wid for entry in listed for wid in resolve_begun(entry)]
+        words = sorted(dict.fromkeys(words), key=id_pos.__getitem__)
         if len(words) >= FAMILY_LEAST:
             out.append(Family(f"kind:{fid}", "kind", name, tuple(words)))
     # a family with the same words as another is the same test: kinds kept first, then characters
@@ -128,7 +162,7 @@ def families(store) -> list[Family]:
 
 
 def due(store, day: date) -> list[Family]:
-    """The families to test on `day` (see the top of this file), the most urgent first: those a
+    """The families to test on `day` (see docs/reading.md), the most urgent first: those a
     word begun today has joined, of kinds, then characters, then parts; then those joined by
     another word since their last test, or never tested; then those tested FAMILY_DAYS ago or more,
     the longest ago first. None once FAMILIES_A_DAY have been tested that day."""

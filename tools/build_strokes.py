@@ -1,23 +1,13 @@
-"""Add stroke data for every character in the course to data/content.sqlite.
+"""Populate stroke outlines, medians, and component part indices in data/content.sqlite.
 
     venv/bin/python -I tools/build_strokes.py
 
-Reads Make Me a Hanzi's graphics.txt (data/sources/makemeahanzi/): each character's strokes as
-SVG outlines and medians (the centre line of each stroke, in drawing order), on a 1024-unit
-square with y pointing up. From its dictionary.txt it takes which part of the character each
-stroke belongs to: the top-level parts of the decomposition (亻 and 也 for 他), and for each
-stroke the number of its part, or null where Make Me a Hanzi doesn't say.
-build_content.py calls this too, so a rebuild keeps them.
-
-graphics.txt is under the Arphic Public License, since Make Me a Hanzi made it from Arphic's fonts,
-and dictionary.txt under the GNU Lesser General Public License 3: both are in
-licences/makemeahanzi/. The Arphic Public License asks that a changed copy say how and when it
-was changed (its section 2a), so the meta table gets a notice (NOTICE) each time the strokes
-table is made. Until 2026-12-11 this said graphics.txt was under the LGPL.
-"""
+Reads Make Me a Hanzi's graphics.txt (Arphic Public License) and dictionary.txt (LGPL-3.0) and
+writes the required modification notice to the meta table. See docs/development.md and docs/licences.md."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import sys
@@ -90,13 +80,14 @@ def add_strokes(db: sqlite3.Connection, graphics: Path = GRAPHICS, dictionary: P
     table (add_notice); returns how many."""
     wanted = set("".join(r[0] for r in db.execute("SELECT hanzi FROM words")))
     parts = stroke_parts(dictionary)
-    db.execute("DROP TABLE IF EXISTS strokes")
-    db.execute("CREATE TABLE strokes(ch TEXT PRIMARY KEY, outlines TEXT NOT NULL, medians TEXT NOT NULL,"
-               " parts TEXT)")
     rows = []
     with open(graphics, encoding="utf-8") as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
+            if not line.strip():
+                continue
             entry = json.loads(line)
+            if not isinstance(entry, dict) or not {"character", "strokes", "medians"} <= entry.keys():
+                raise ValueError(f"{graphics}:{lineno}: invalid stroke entry")
             ch = entry["character"]
             if ch in wanted:
                 p = parts.get(ch)
@@ -104,16 +95,20 @@ def add_strokes(db: sqlite3.Connection, graphics: Path = GRAPHICS, dictionary: P
                     p = None
                 rows.append((ch, json.dumps(entry["strokes"]), json.dumps(entry["medians"]),
                              json.dumps(p, ensure_ascii=False) if p else None))
-    db.executemany("INSERT INTO strokes VALUES (?,?,?,?)", rows)
-    add_notice(db, time.strftime("%Y-%m-%d %H:%M"))
-    db.commit()
+    if wanted and not rows:
+        raise ValueError(f"{graphics}: no stroke entries matched {len(wanted)} course characters")
+    with db:
+        db.execute("DROP TABLE IF EXISTS strokes")
+        db.execute("CREATE TABLE strokes(ch TEXT PRIMARY KEY, outlines TEXT NOT NULL, medians TEXT NOT NULL,"
+                   " parts TEXT)")
+        db.executemany("INSERT OR REPLACE INTO strokes VALUES (?,?,?,?)", rows)
+        add_notice(db, time.strftime("%Y-%m-%d %H:%M"))
     return len(rows)
 
 
 def main() -> int:
-    db = sqlite3.connect(CONTENT_DB)
-    n = add_strokes(db)
-    db.close()
+    with contextlib.closing(sqlite3.connect(CONTENT_DB)) as db:
+        n = add_strokes(db)
     print(f"strokes for {n} characters in {CONTENT_DB}")
     return 0
 

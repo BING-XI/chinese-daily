@@ -75,3 +75,11 @@ def test_with_tones_not_tested_a_tone_typed_wrong_or_left_out_costs_nothing():
 
 def test_a_test_of_the_meaning_alone_scores_by_the_meaning():
     assert [reading_score(None, m, pinyin_asked=False) for m in (1, 0.5, 0)] == [1, 0.5, 0]
+
+
+def test_wrong_final_does_not_charge_tone_cost_when_tones_are_off():
+    with_tones = pinyin_score(py.check("wǒ", "wa3", tones=True))
+    without_tones = pinyin_score(py.check("wǒ", "wa3", tones=False))
+    assert with_tones == pytest.approx(0.2)  # FINAL_COST + TONE_COST
+    assert without_tones == pytest.approx(0.7)  # FINAL_COST only
+    assert pinyin_score(py.check("nǐ hǎo", "ni3r hao3r")) < 1.0

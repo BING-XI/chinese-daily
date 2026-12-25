@@ -1,28 +1,8 @@
-"""
-The pinyin of a test typed into a box for each syllable, each with a box for its tone number beside
-it (their request of 2026-12-03, after the syllables of answers typed in one box were taken for the
-wrong ones). Typing goes on as in one box: letters go into the syllable's box, a tone number (0 to 5)
-into its tone box and on to the next syllable, a space or an apostrophe on to the next syllable
-without a tone, and Backspace in an empty box back into the box before it, taking its last
-character. Letters typed into a tone box go on into the next syllable's box, and from the last
-syllable's tone box into the word's meaning box (`after`; their request of 2026-12-18, when they
-went back into the last syllable's box). An r typed there after the tone number of a word that ends
-in an erhua r (na3r for 哪儿 nǎr) joins the syllable. A syllable's box that holds the letters of
-several syllables when its tone is typed ("zuihao" then 3) has them spread over the empty boxes after
-it, the tone going with the last. With tones not tested there are no tone boxes, and a number moves
-on to the next syllable.
+"""Per-syllable pinyin and tone input boxes for reading and writing tests.
 
-`text()` gives what was typed as one answer ("zui4 hao3"), which is checked as one box's answer was
-(pinyin.check), and `setText()` spreads an answer over the boxes.
-
-A syllable can be linked to a syllable of another word's boxes (`link`): it shows what is typed
-there and takes no typing or focus, and typing passes over it. A page links the syllable of a
-character that an earlier word on it has in the same reading (LessonWindow._pinyin_boxes). `fill()`
-shows an answer in all the boxes in the same way, for a word shown on a page and not tested on it.
-`give()` shows one syllable's letters in the same way, with or without its tone number: given
-without it, the syllable's tone box alone is typed into (a re-test, which fills in what the try
-before it got right: LessonWindow._fill_in_right).
-"""
+Handles fluid typing across syllable and tone fields (auto-advancing on digits or spaces,
+spreading multi-syllable input, erhua `r`), plus linked, filled, and pre-given syllables for
+shared-character pages and re-tests. See docs/reading.md."""
 
 from __future__ import annotations
 
@@ -55,7 +35,7 @@ class _Box(QLineEdit):
         if tone:
             self.setMaxLength(1)
             self.setAlignment(Qt.AlignCenter)
-        self.textEdited.connect(lambda _text: owner.edited.emit())
+        self.textEdited.connect(lambda _text: owner._on_edited())
 
     def keyPressEvent(self, event):
         if not self.owner.key(self, event):
@@ -178,9 +158,8 @@ class PinyinBoxes(QWidget):
         return bool(typed_in) and not any(s.text().strip() for s in typed_in)
 
     def keyPressEvent(self, event):
-        """A key sent to the whole goes to the first box. A key a box did not take (Ctrl+Z with
-        nothing to undo, say) comes up from it and goes on up; until 4 December it was sent back
-        to the box, over and over, until Python's recursion limit stopped it."""
+        """Forward key presses on the container to the first box, ignoring events bubbling back up
+        from an unhandled child key (such as Ctrl+Z with nothing to undo) to prevent recursion."""
         boxes = self.boxes()
         if self.passing or any(b.hasFocus() for b in boxes) or not boxes:
             event.ignore()
@@ -317,8 +296,14 @@ class PinyinBoxes(QWidget):
             self.tones[last].setText(tone)
         return last
 
+    def _on_edited(self) -> None:
+        self.extra = ""
+        self.edited.emit()
+
     def key(self, box: _Box, event) -> bool:
         """Handle a key typed into one of the boxes; whether it was handled here."""
+        if box.isReadOnly():
+            return False
         text = event.text()
         if event.matches(QKeySequence.Paste):
             self.setText(QApplication.clipboard().text())
@@ -326,14 +311,16 @@ class PinyinBoxes(QWidget):
             self.edited.emit()
             return True
         if event.key() == Qt.Key_Backspace and box.cursorPosition() == 0 and not box.hasSelectedText():
+            if box.tone and box.text():
+                box.clear()
+                self._on_edited()
+                return True
             before = self._before(box)
             if before is None:
                 return False
-            if box.tone and box.text():
-                return False  # takes its own number
             self._go(before)
             before.backspace()
-            self.edited.emit()
+            self._on_edited()
             return True
         if not text or not text.isprintable() or event.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             return False  # Backspace, Delete, arrows and shortcuts as in any box
@@ -343,7 +330,7 @@ class PinyinBoxes(QWidget):
                 box.setText(text)
                 if nxt is not None:
                     self._go(nxt)
-                self.edited.emit()
+                self._on_edited()
                 return True
             if text.isdigit():
                 return True  # no tone
@@ -356,7 +343,7 @@ class PinyinBoxes(QWidget):
                     and box.index not in self.given and not letters.text().strip().lower().endswith("r")):
                 letters.end(False)
                 letters.insert(text)  # na3r; the cursor stays, so that the meaning goes on into its box
-                self.edited.emit()
+                self._on_edited()
                 return True
             # letters go on into the next syllable's box, after the last into the word's meaning box,
             # and with neither back into this syllable's box, unless its letters are given, where
@@ -368,13 +355,14 @@ class PinyinBoxes(QWidget):
             QApplication.sendEvent(target, event)  # typed there
             return True
         if text.isdigit():
-            if self.tones and text in TONES:
-                self.tones[box.index].setText(text)
-                last = self._spread(box.index)
-                after = self._next_syllable(last)
-                self._go(after if after is not None else self.tones[last])
-                self.edited.emit()
-            elif nxt is not None:
+            if self.tones:
+                if text in TONES:
+                    self.tones[box.index].setText(text)
+                    last = self._spread(box.index)
+                    after = self._next_syllable(last)
+                    self._go(after if after is not None else self.tones[last])
+                    self._on_edited()
+            elif text in TONES and nxt is not None:
                 self._go(nxt)
             return True
         if text in NEXT:

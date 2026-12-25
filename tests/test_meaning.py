@@ -276,3 +276,57 @@ def test_a_word_is_shown_by_a_sentences_english_that_has_one_of_its_meanings():
     assert shows(["to walk; to leave"], "he left yesterday") is False  # left is no form the checker knows
     assert shows(["to walk; to leave"], "he is leaving") and shows(["family member"], "my family members came")
     assert not shows(["family member"], "my family came")  # every content word of a sense
+
+
+def test_thousands_commas_question_mark_and_percentages():
+    assert m.grade_box(["1,000"], "1,000") == 1
+    assert m.grade_box(["10,000"], "10,000") == 1
+    assert m.grade_box(["100,000,000"], "100,000,000") == 1
+    assert m.grade_box(["two; three"], "2, 3") == 1
+    assert m.grade_box(["question; ? (yes or no)", "question mark", "?"], "?") == 1
+    assert m.check(["10%"], "10%") and not m.check(["10%"], "10")
+    assert not m.same_word("1000000", "2000000")
+
+
+def test_compound_one_numbers_and_adjacent_digits():
+    assert m.check(["100"], "one hundred")
+    assert m.check(["21"], "twenty one")
+    assert m.check(["1,000"], "one thousand")
+    assert not m.check(["50100"], "50 100")
+    assert not m.check(["1"], "someone")
+
+
+def test_expanded_negations_are_not_accepted_for_positive_glosses():
+    for neg in ("didn't eat", "won't eat", "haven't eaten", "couldn't eat", "doesn't eat",
+                "isn't eating", "nothing", "nobody", "none"):
+        assert not m.check(["to eat"], neg), neg
+
+
+def test_morphology_fixes_and_false_positive_guards():
+    assert m.check(["movie"], "movies") and m.check(["cookie"], "cookies")
+    for gloss, wrong in (("on", "only"), ("ear", "early"), ("new", "news"), ("see", "seed"),
+                         ("us", "used"), ("car", "cares"), ("not", "notes"), ("the", "thing")):
+        assert not m.same_word(gloss, wrong), (gloss, wrong)
+
+
+def test_multibox_deduplication_and_overlapping_matching():
+    # Three synonyms of one use in Box 0 + another synonym of the same use in Box 1 -> duplicate!
+    assert m.grade_boxes(KAN, ["look, watch, see", "view"], KAN_USES) == ([1, 0], {1})
+    # Overlapping multi-fit boxes ({0,1} and {1,2}) find a valid distinct assignment
+    uses = [["alpha", "amber"], ["amber", "cobalt"], ["cobalt", "gamma"]]
+    answers = ["alpha", "amber", "cobalt", "gamma"]
+    assert m.grade_boxes(answers, ["amber", "cobalt"], uses) == ([1, 1], set())
+
+
+def test_classifier_counting_lead_and_generic_things_guard():
+    assert m.check(["for counting books"], "counting books")
+    assert m.check(["for counting things"], "for counting things")
+    assert not m.check(["for counting things with handles"], "for counting things")
+
+
+def test_shows_ignores_stop_words_and_classifiers_and_matches_numbers():
+    from chinese_daily.meaning import shows
+
+    assert not shows(["a", "of", "in", "is"], "a book of stories is in the bag")
+    assert not shows(["for counting books"], "I bought three books")
+    assert shows(["three"], "I have 3 cats") and shows(["3"], "I have three cats")

@@ -320,11 +320,16 @@ def test_the_window_opened_after_a_gap_starts_with_the_word_to_read_again(app, e
 def test_a_word_added_with_learn_more_is_shown_next(env):
     store, clock = env
     day = store.study_day()
+    s, first = learn_one(store, clock)
     for wid in (DE, LE, WO, SHI):
-        store.learn(wid, day - timedelta(days=3))  # due, and not yet tested today
-    store.complete_day(day)
-    s = Session(store, settings(0))
+        if wid != first:
+            store.learn(wid, day - timedelta(days=3))  # due, and not yet tested today
+    completed_before = store._day_row(day)[0]
+    assert completed_before is not None and store.is_done(day)
+    clock.advance(minutes=6)  # follow-up for `first` is now due
     s.learn_more(1)
+    assert store.is_done(day) and store._day_row(day)[0] == completed_before  # streak / return timer preserved
     assert s.current().kind == "intro" and s.new_left == 1
-    assert {st.ref for st in s.queue[1:] if st.kind == "test"} == {DE, LE, WO, SHI}  # the due words after it
+    assert any(st.kind == "test" and st.ref == first and st.follow for st in s.queue[1:])  # follow-up comes after intro
+    assert not ({st.ref for st in s.queue[1:] if st.kind == "test" and not st.follow} & {DE, LE, WO, SHI})
 

@@ -1,13 +1,7 @@
-"""How the sounds of Mandarin are made, and how sounds often taken for one another differ
-(content/sounds.toml, written for this project).
+"""Mandarin sound notes, confusable sound pairs, and spoken-accuracy tallies.
 
-A speaking test hears each syllable's initial and final (speaking.py). When it hears another
-sound than the word's, and the two are a pair the notes know (sh and x, e and ou), the lesson
-follows the result with a page on the two sounds (Session._sounds_after). The Sounds list (V in
-the lesson window) shows every tone, initial and final with how it has fared in what was said
-(`tally`), and a page for each. A sound goes by the speech model's label for it (phones.py), with
-its kind: "initial", "final" or "tone" (labels "1" to "5").
-"""
+Loads pronunciation guides from content/sounds.toml and summarises per-sound accuracy from
+data/speech.jsonl for the Sounds list and pair explainers. See docs/speaking.md."""
 
 from __future__ import annotations
 
@@ -15,7 +9,7 @@ import json
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -101,11 +95,29 @@ class Tally:
         return self.sure / self.tries if self.tries else 0.0
 
 
-def tally(log: Path, since: date | None = None) -> dict[tuple[str, str], Tally]:
+def _study_day(at: str, day_start_hour: int = 4) -> date | None:
+    """Convert an ISO timestamp (local naive or timezone-aware) into its local study day."""
+    if not isinstance(at, str):
+        return None
+    if len(at) == 10:
+        try:
+            return date.fromisoformat(at)
+        except ValueError:
+            return None
+    try:
+        dt = datetime.fromisoformat(at)
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone()
+    return (dt - timedelta(hours=day_start_hour)).date()
+
+
+def tally(log: Path, since: date | None = None, day_start_hour: int = 4) -> dict[tuple[str, str], Tally]:
     """How each sound and tone fared in the utterances logged (data/speech.jsonl, see
-    microphone.Hearing), from the day `since` on: for (kind, label), how often it was to be said,
-    how often it was heard right, and what was heard in its place. A tone counts only where its
-    syllable's final was heard right, as in the tests."""
+    microphone.Hearing), from the study day `since` on: for (kind, label), how often it was to be
+    said, how often it was heard right, and what was heard in its place. A tone counts only where
+    its syllable's final was heard right, as in the tests."""
     out: dict[tuple[str, str], Tally] = {}
 
     def note(kind: str, label: str, ok: bool, sure: float | None, heard: str) -> None:
@@ -124,8 +136,10 @@ def tally(log: Path, since: date | None = None) -> dict[tuple[str, str], Tally]:
     for line in lines:
         try:
             row = json.loads(line)
-            if since is not None and row["at"][:10] < since.isoformat():
-                continue
+            if since is not None:
+                day = _study_day(row["at"], day_start_hour)
+                if day is None or day < since:
+                    continue
             heard = speaking.Heard.from_json(row["heard"])
         except (ValueError, KeyError, TypeError):
             continue

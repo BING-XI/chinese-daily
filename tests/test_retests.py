@@ -73,11 +73,6 @@ def test_a_syllable_given_with_its_tone_is_passed_over(app):
 pytestmark_window = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 def lesson(store, *learned, drawing=False):
     from chinese_daily import window as window_module
 

@@ -8,7 +8,8 @@ from pathlib import Path
 WINDOWS = os.name == "nt"
 PROJECT = Path(__file__).resolve().parent.parent
 CONTENT_DIR = PROJECT / "content"
-DATA = Path(os.environ.get("CHINESE_DAILY_DATA", PROJECT / "data"))
+DATA = Path(os.environ.get("CHINESE_DAILY_DATA") or (PROJECT / "data"))
+IS_MAIN_DATA = DATA.resolve() == (PROJECT / "data").resolve()
 SOURCES = PROJECT / "data" / "sources"
 CONTENT_DB = PROJECT / "data" / "content.sqlite"
 PROGRESS_DB = DATA / "progress.sqlite"
@@ -28,10 +29,7 @@ LAUNCHER_HARE = ICON_DIR / "launcher-hare.txt"  # the Hare it holds
 
 
 def hf_hub_cache() -> Path:
-    """The Hugging Face model cache, where the speech models are looked for as huggingface_hub
-    finds it: HF_HUB_CACHE, else HF_HOME's hub folder, else ~/.cache/huggingface/hub (under
-    XDG_CACHE_HOME where that is set). Until 2026-12-07 only HF_HOME was looked in, which a
-    friend's Windows machine doesn't set, so its speaking tests never came."""
+    """Return the Hugging Face Hub cache directory (HF_HUB_CACHE, HF_HOME/hub, or XDG/default)."""
     if os.environ.get("HF_HUB_CACHE"):
         return Path(os.environ["HF_HUB_CACHE"])
     home = os.environ.get("HF_HOME") or os.path.join(
@@ -40,5 +38,16 @@ def hf_hub_cache() -> Path:
 
 
 def model_cached(repo_id: str) -> bool:
-    """Whether a Hugging Face model is in the cache (hf_hub_cache)."""
-    return (hf_hub_cache() / ("models--" + repo_id.replace("/", "--"))).is_dir()
+    """Whether a Hugging Face model is in the cache (hf_hub_cache) with non-empty snapshot files."""
+    snaps = hf_hub_cache() / ("models--" + repo_id.replace("/", "--")) / "snapshots"
+    if not snaps.is_dir():
+        return False
+    for snap in snaps.iterdir():
+        if not snap.is_dir():
+            continue
+        try:
+            if any(p.is_file() and p.stat().st_size > 0 for p in snap.rglob("*")):
+                return True
+        except OSError:
+            continue
+    return False

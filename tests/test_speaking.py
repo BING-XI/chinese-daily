@@ -491,3 +491,270 @@ def test_a_word_said_as_soon_as_a_later_page_appears_is_heard():
     assert len(cutter.feed(np.concatenate([room(0.5), word(), room(1.0, seed=1)]))) == 1  # the room is known now
     cutter.reset()  # the next page
     assert len(cutter.feed(np.concatenate([room(0.05, seed=2), word(), room(1.0, seed=3)]))) == 1
+
+
+# ---------------------------------------------------------------- regression tests
+def test_omitted_initial_aligned_to_silence_is_never_marked_ok():
+    # A frame dominated by [SIL]=0.999 where 'h' happens to have the highest noise among initials
+    sil = np.full(len(ph.PHONES), 0.001 / (len(ph.PHONES) - 1))
+    sil[ph.SIL_ID] = 0.999
+    sil[ph.INDEX["h"]] *= 1.5
+    sil /= sil.sum()
+    logp = np.concatenate([np.log(np.array([sil] * 15)), frames([("ao3", 30), (ph.SIL, 10)])])
+    h = speaking.assess(logp, np.zeros(len(logp) * pitch.FOLLOW_HOP), "hǎo")
+    assert h.found and not h.syllables[0].initial_ok and h.syllables[0].initial is None
+    assert h.syllables[0].final_ok and h.numbered() == "ao3"
+
+
+def test_wrong_final_with_tones_false_does_not_charge_tone_cost():
+    s = speaking.Said("h", "ou", 3, initial_ok=True, final_ok=False, tone_ok=True)
+    assert s.score(tones=True) == pytest.approx(1 - 0.3 - 0.5)
+    assert s.score(tones=False) == pytest.approx(1 - 0.3)
+
+
+def test_voice_learn_recovers_from_nonpositive_state_and_saves_atomically(tmp_path):
+    voice = speaking.Voice(low=0.0, high=0.0, said=5)
+    voice.learn(np.linspace(150.0, 250.0, 20))
+    assert voice.said == 1 and 150 <= voice.low < voice.high <= 250
+    path = tmp_path / "voice.json"
+    voice.save(path)
+    assert speaking.Voice.load(path) == voice
+
+
+def test_phones_align_handles_empty_inputs_and_keeps_log_emissions_nonpositive():
+    assert ph.align(frames([(ph.SIL, 10)]), []) is None
+    assert ph.align(np.empty((0, len(ph.PHONES))), ph.word_sounds("mā")) is None
+    assert ph.runs(np.empty((0, len(ph.PHONES)))) == []
+
+
+def test_weng_and_yo_spell_correctly_when_heard_right():
+    assert ph.spelt(None, ("u", "eng")) == "weng"
+    assert ph.spelt(None, "eng", expected="weng") == "weng"
+    assert ph.spelt(None, "eng") == "eng"
+    assert ph.spelt(None, "o", expected="yo") == "yo"
+    assert ph.spelt(None, "o") == "o"
+    h_weng = heard("wēng", "weng1")
+    assert h_weng.right() and h_weng.numbered() == "weng1"
+    assert h_weng.check().syllables[0].typed.marked() == "wēng"
+    h_yo = heard("yō", "yo1")
+    assert h_yo.right() and h_yo.numbered() == "yo1"
+    assert h_yo.check().syllables[0].typed.marked() == "yō"
+
+
+def test_sounds_tally_uses_study_day_boundary(tmp_path):
+    from datetime import date, datetime, timezone
+
+    from chinese_daily import sounds
+
+    log = tmp_path / "speech.jsonl"
+    h = heard("shì", "shi4").to_json()
+    # 02:30 local is before 04:00 -> belongs to study day 2026-11-30
+    early = json.dumps({"at": "2026-12-01T02:30:00", "word": "w", "pinyin": "shì", "wav": "", "heard": h})
+    # Aware timestamp corresponding to 2026-12-01 10:00 local -> belongs to study day 2026-12-01
+    aware_dt = datetime(2026, 12, 1, 10, 0).astimezone().astimezone(timezone.utc)
+    aware = json.dumps({"at": aware_dt.isoformat(), "word": "w", "pinyin": "shì", "wav": "", "heard": h})
+    log.write_text(early + "\n" + aware + "\n", encoding="utf-8")
+    dec1 = sounds.tally(log, since=date(2026, 12, 1))
+    assert dec1[("initial", "sh")].tries == 1
+    nov30 = sounds.tally(log, since=date(2026, 11, 30))
+    assert nov30[("initial", "sh")].tries == 2
+
+
+def test_utterances_flush_clears_preroll_and_decode_pcm_buffers_remainder():
+    from PySide6.QtMultimedia import QAudioFormat
+
+    from chinese_daily.microphone import _decode_pcm
+
+    cutter = Utterances()
+    assert cutter.feed(np.concatenate([room(0.5), word(0.4)])) == [] and cutter.speaking
+    assert cutter.flush() is not None
+    assert cutter.blocks == []
+
+    fmt = QAudioFormat()
+    fmt.setSampleRate(RATE)
+    fmt.setChannelCount(1)
+    fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+    pcm = np.array([1000, -2000, 3000], dtype="<i2").tobytes()
+    s1, rem1 = _decode_pcm(pcm[:3], fmt)  # 1 sample + 1 stray byte
+    assert len(s1) == 1 and len(rem1) == 1
+    s2, rem2 = _decode_pcm(rem1 + pcm[3:], fmt)
+    assert len(s2) == 2 and rem2 == b""
+    assert np.allclose(np.concatenate([s1, s2]) * 32768.0, [1000, -2000, 3000])
+
+    # Stereo 48 kHz Float32 fallback resamples cleanly to 16 kHz mono
+    fmt48 = QAudioFormat()
+    fmt48.setSampleRate(48000)
+    fmt48.setChannelCount(2)
+    fmt48.setSampleFormat(QAudioFormat.SampleFormat.Float)
+    stereo = np.repeat(np.linspace(-0.5, 0.5, 480, dtype="<f4")[:, None], 2, axis=1)
+    out, rem = _decode_pcm(stereo.tobytes(), fmt48)
+    assert rem == b"" and abs(len(out) - 160) <= 2
+
+
+def test_listen_truncated_wav_and_short_resample(tmp_path):
+    import wave
+
+    from chinese_daily import listen
+
+    # Short resample (< 97 samples) must not inflate length
+    short = np.ones(20, dtype=np.float64)
+    down = listen.resample(short, 48000, 16000)
+    assert len(down) <= 10
+
+    # Truncated stereo 16-bit WAV (odd trailing byte) does not crash reshape
+    wav_path = tmp_path / "trunc.wav"
+    with wave.open(str(wav_path), "wb") as f:
+        f.setnchannels(2)
+        f.setsampwidth(2)
+        f.setframerate(16000)
+        f.writeframes(np.zeros(20, dtype="<i2").tobytes())
+    raw = wav_path.read_bytes()
+    wav_path.write_bytes(raw[:-1])  # drop 1 byte
+    data, rate = listen.read_wav(wav_path)
+    assert rate == 16000 and len(data) == 9
+
+
+def test_tts_forced_words_cleans_up_single_char_and_jieba_prefixes():
+    import logging
+
+    import jieba
+    from pypinyin import Style, lazy_pinyin, load_phrases_dict
+    from pypinyin.constants import PHRASES_DICT
+
+    from chinese_daily.tts import Speaker
+
+    jieba.setLogLevel(logging.WARNING)
+    speaker = Speaker.__new__(Speaker)
+    speaker.jieba, speaker.load_phrases_dict = jieba, load_phrases_dict
+    jieba.dt.check_initialized()
+
+    before_huan = lazy_pinyin("还", style=Style.TONE3)
+    rare = "测试生造词甲"
+    assert rare not in jieba.dt.FREQ and rare not in PHRASES_DICT
+    with speaker._forced_words([("还", ["huán"]), (rare, ["cè", "shì", "shēng", "zào", "cí", "jiǎ"])]):
+        assert lazy_pinyin("还", style=Style.TONE3) == ["huan2"]
+    assert lazy_pinyin("还", style=Style.TONE3) == before_huan
+    assert rare not in jieba.dt.FREQ and rare not in PHRASES_DICT
+
+
+def test_audio_missing_file_never_spawns_tts_and_hearing_timeout_and_reset(monkeypatch):
+    import os
+    import time
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from chinese_daily import audio, microphone
+
+    QApplication.instance() or QApplication([])
+    speech = audio.Speech("zf_001")
+    spawned = []
+    monkeypatch.setattr(speech, "_ensure_proc", lambda: spawned.append(True) or None)
+    assert speech.play("file", "/nonexistent/clip.wav") is False
+    assert spawned == [] and speech.waiting_to_play is None
+    speech.stop()
+    assert speech.player.source().isEmpty()
+
+    ear = microphone.Hearing()
+    failed = []
+    ear.failed.connect(lambda n, msg: failed.append((n, msg)))
+    ear.is_ready = True
+    ear.asked = {1: {"sent": time.monotonic() - microphone.HEAR_TIMEOUT - 1, "pinyin": "mā"}}
+    ear._check_timeouts()
+    assert len(failed) == 1 and ear.asked == {}
+    ear.unlogged[2] = ({}, {})
+    ear.reset()
+    assert ear.unlogged == {}
+
+
+def test_assess_uses_hanzi_for_yi_and_bu_sandhi():
+    # 一月 (January): 一 stays tone 1 before 月, so saying yíyuè is rejected when hanzi is passed
+    h_date_wrong = speaking.assess(*say("yi2 yue4"), "yīyuè", hanzi="一月")
+    assert h_date_wrong.found and not h_date_wrong.syllables[0].tone_ok and not h_date_wrong.right()
+    assert speaking.assess(*say("yi1 yue4"), "yīyuè", hanzi="一月").right()
+    # 衣裤 (clothes): 衣 is not 一, so tone 2 is not accepted as sandhi
+    assert not speaking.assess(*say("yi2 ku4"), "yīkù", hanzi="衣裤").right()
+    assert speaking.assess(*say("yi1 ku4"), "yīkù", hanzi="衣裤").right()
+    # 布袋 (cloth bag): 布 is not 不, whereas 不要 (don't) still accepts búyào
+    assert not speaking.assess(*say("bu2 dai4"), "bùdài", hanzi="布袋").right()
+    assert speaking.assess(*say("bu2 yao4"), "bùyào", hanzi="不要").right()
+    assert speaking.assess(*say("yi4 qi3"), "yīqǐ", hanzi="一起").right()
+
+
+def test_phones_spelt_disambiguates_confused_finals():
+    for ini in ("zh", "ch", "sh", "r", "z", "c", "s"):
+        assert ph.spelt(ini, "i") == f"{ini}i"
+        assert ph.spelt(ini, "i", disambiguate=True) == f"{ini}-i"
+    assert ph.spelt("sh", "iii", disambiguate=True) == "shi"
+    assert ph.spelt("z", "ii", disambiguate=True) == "zi"
+    for ini in ("j", "q", "x"):
+        for fin in ("u", "uan", "un"):
+            assert ph.spelt(ini, fin) == f"{ini}{fin}"
+            assert ph.spelt(ini, fin, disambiguate=True) == f"{ini}-{fin}"
+        assert ph.spelt(ini, "v", disambiguate=True) == f"{ini}u"
+        assert ph.spelt(ini, "van", disambiguate=True) == f"{ini}uan"
+        assert ph.spelt(ini, "vn", disambiguate=True) == f"{ini}un"
+
+
+def test_heard_disambiguates_wrong_final_that_would_look_like_expected():
+    # shì expects sh + iii4; saying sh + i4 must render as sh-ì instead of identical-looking shì
+    logp = frames([(ph.SIL, 15), ("sh", 8), ("i4", 30), (ph.SIL, 15)])
+    h = speaking.assess(logp, np.zeros(len(logp) * pitch.FOLLOW_HOP), "shì")
+    assert h.found and h.syllables[0].initial_ok and not h.syllables[0].final_ok
+    assert h.numbered() == "sh-i4"
+    assert h.check().syllables[0].typed.marked() == "sh-ì"
+    assert "sh-ì*" in h.describe()
+
+    # jù expects j + v4; saying j + u4 renders as j-ù
+    logp_ju = frames([(ph.SIL, 15), ("j", 8), ("u4", 30), (ph.SIL, 15)])
+    h_ju = speaking.assess(logp_ju, np.zeros(len(logp_ju) * pitch.FOLLOW_HOP), "jù")
+    assert h_ju.found and h_ju.syllables[0].initial_ok and not h_ju.syllables[0].final_ok
+    assert h_ju.numbered() == "j-u4"
+    assert h_ju.check().syllables[0].typed.marked() == "j-ù"
+    assert "j-ù*" in h_ju.describe()
+
+    # zì expects z + ii4; saying z + i4 renders as z-ì
+    logp_zi = frames([(ph.SIL, 15), ("z", 8), ("i4", 30), (ph.SIL, 15)])
+    h_zi = speaking.assess(logp_zi, np.zeros(len(logp_zi) * pitch.FOLLOW_HOP), "zì")
+    assert h_zi.numbered() == "z-i4" and h_zi.check().syllables[0].typed.marked() == "z-ì"
+
+    # Saying shì right stays normal shì
+    h_ok = heard("shì", "shi4")
+    assert h_ok.right() and h_ok.numbered() == "shi4" and h_ok.check().syllables[0].typed.marked() == "shì"
+
+
+def test_assess_evaluates_erhua_rr_and_preserves_json_compatibility():
+    from chinese_daily.memory import SPEAK_RIGHT
+
+    # Said with erhua rr: passes and spells with r
+    with_rr = frames([(ph.SIL, 15), ("d", 8), ("ian3", 28), ("rr", 8), (ph.SIL, 15)])
+    h_ok = speaking.assess(with_rr, np.zeros(len(with_rr) * pitch.FOLLOW_HOP), "diǎnr")
+    assert h_ok.found and h_ok.right() and h_ok.syllables[0].erhua_ok
+    assert h_ok.numbered() == "dian3r"
+    assert h_ok.check().syllables[0].typed.marked() == "diǎnr"
+    assert "diǎnr" in h_ok.describe() and "*" not in h_ok.describe()
+
+    # Said without erhua rr: erhua_ok is False, sound_ok is False, and no r is shown
+    no_rr = frames([(ph.SIL, 15), ("d", 8), ("ian3", 30), (ph.SIL, 15)])
+    h_miss = speaking.assess(no_rr, np.zeros(len(no_rr) * pitch.FOLLOW_HOP), "diǎnr")
+    assert h_miss.found and h_miss.syllables[0].final_ok and not h_miss.syllables[0].erhua_ok
+    assert not h_miss.syllables[0].sound_ok and not h_miss.right() and h_miss.score() < SPEAK_RIGHT
+    assert h_miss.numbered() == "dian3"
+    assert h_miss.check().syllables[0].typed.marked() == "diǎn"
+    assert "diǎn*" in h_miss.describe()
+
+    # Mostly-silence frames where rr happens to be slightly >= SOUND_LEAST still fail non-silence mass
+    sil_rr = np.full(len(ph.PHONES), 0.02 / (len(ph.PHONES) - 2))
+    sil_rr[ph.SIL_ID] = 0.95
+    sil_rr[ph.INDEX["rr"]] = 0.03
+    logp_sil = np.concatenate([frames([(ph.SIL, 15), ("d", 8), ("ian3", 28)]),
+                               np.log(np.array([sil_rr] * 8)), frames([(ph.SIL, 15)])])
+    h_sil = speaking.assess(logp_sil, np.zeros(len(logp_sil) * pitch.FOLLOW_HOP), "diǎnr")
+    assert h_sil.found and not h_sil.syllables[0].erhua_ok
+
+    # JSON round-trip and backwards compatibility when erhua_ok is absent
+    back = speaking.Heard.from_json(json.loads(json.dumps(h_miss.to_json())))
+    assert back == h_miss and not back.syllables[0].erhua_ok
+    legacy = h_ok.to_json()
+    del legacy["syllables"][0]["erhua_ok"]
+    assert speaking.Heard.from_json(legacy).syllables[0].erhua_ok is True

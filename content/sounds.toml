@@ -206,7 +206,7 @@ made = "A brief i, then ou. It is written iu after an initial (liù) and you on 
 
 [final.o]
 name = "o"
-made = "Round the lips and let a brief u glide into o. It follows only b, p, m and f."
+made = "Round the lips and let a brief u glide into o. It follows only b, p, m and f (aside from the interjections 哦 ò and 哟 yō)."
 
 [final.ong]
 name = "ong"
@@ -283,7 +283,7 @@ differ = "zh curls the tip up and back until it closes against the roof of the m
 
 [[pair]]
 sounds = ["zh", "q"]
-differ = "Both curl the tip of the tongue up and back, but zh lets go without a puff and q with a strong one."
+differ = "zh curls the tip of the tongue up and back and lets go without a puff; q keeps the tip down behind the lower teeth, presses the flat of the tongue to the hard palate, and lets go with a strong puff."
 
 [[pair]]
 sounds = ["sh", "s"]

@@ -1,20 +1,7 @@
-"""Notes on syllables a word says differently from its characters' own readings.
+"""Detect tone and reading differences between a word and its individual characters.
 
-The etymology panel gives each character's own reading, so a word that says a character another
-way gets a note under that character:
-
-- a syllable in the neutral tone, which a character takes when it is unstressed ("bu" in 是不是,
-  where 不 on its own is bù);
-- another reading of the character (cháng in 长城, where 长 is listed as zhǎng);
-- a tone change that speech makes and pinyin doesn't write: 不 is said bú before a fourth tone,
-  一 is said yí before a fourth tone and yì before the others, and a third tone before another
-  third tone is said as a second tone.
-
-Each of these is a `Change` under one of the RULES, which the lesson's tone explainers and tone
-questions teach (session.py). A syllable in the neutral tone that is the character's own reading
-(们 in 我们) is a change under the neutral-tone rule too, whose note the etymology panel leaves
-out.
-"""
+Identifies neutral tones, alternate character readings, and spoken tone sandhi (不, 一, third-tone
+pairs) for etymology notes and tone explainer pages. See docs/speaking.md."""
 
 from __future__ import annotations
 
@@ -25,6 +12,7 @@ from dataclasses import dataclass
 from . import pinyin as py
 
 NUMERALS = set("零〇一二三四五六七八九十百千万亿两第")
+MULTIPLIERS = set("百千万亿")  # 一百 yìbǎi, 一千 yìqiān, 一万 yíwàn, 一亿 yíyì: 一 changes before multipliers
 DATES = set("月号")  # 一月, 一号: 一 keeps its tone in dates
 
 
@@ -99,8 +87,8 @@ RULES = {
     "neutral": (
         "The neutral tone",
         "The neutral tone is short, light and written without a mark.\n"
-        "Its pitch depends on the previous syllable: low after fourth, high after third, "
-        "moderately high after second, and only slightly higher after first.\n"
+        "Its pitch depends on the previous syllable: low after a fourth tone, mid-low after a first, "
+        "mid after a second, and high after a third.\n"
         "It's used for:\n"
         "- particles and suffixes such as 们, 么 and 的\n"
         "- the second syllable of many common two-syllable words, such as 时候 and 东西\n"
@@ -134,8 +122,7 @@ def rule_html(text: str) -> str:
 
     def flush() -> None:
         if items:
-            # the bullets in a column of their own: Qt's own list (<ul>) set each against its text, and
-            # a line that ran on began under the text, not under the bullet (until 5 December 2026)
+            # Lay out bullets in a table column so wrapped lines hang cleanly under the text.
             rows = "".join(f"<tr><td width=22 valign=top>•</td><td style='padding-bottom:4px'>{html.escape(i)}</td></tr>"
                            for i in items)
             out.append(f"<table cellspacing=0 cellpadding=0 style='margin-left:6px; margin-top:4px'>{rows}</table>")
@@ -202,7 +189,7 @@ def changes(hanzi: str, pinyin: str, listed: dict[str, str],
             continue
         written = py.mark(s.plain, s.tone)  # without the r of erhua
         if any(r.plain == s.plain and r.tone == s.tone for r in own):
-            spoken = _spoken(hanzi, sylls, i)
+            spoken = _spoken(hanzi, sylls, i, listed)
             if spoken:
                 out.append(Change(i, *spoken))
             elif s.tone == py.NEUTRAL and len(hanzi) > 1:
@@ -213,7 +200,8 @@ def changes(hanzi: str, pinyin: str, listed: dict[str, str],
             meant = ",".join(r for r, gl in readings.get(c, {}).items() if gl)  # not 上 shǎng, only in 上声
             toned = {r.tone for r in own + _readings(meant) if r.plain == s.plain and r.tone != py.NEUTRAL}
             # "instead of fā" only when the character says this sound with one tone (发 is fā and fà)
-            instead = f" instead of {usual}" if len(toned) == 1 else ""
+            toned_usual = py.mark(s.plain, next(iter(toned))) if len(toned) == 1 else usual
+            instead = f" instead of {toned_usual}" if len(toned) == 1 else ""
             if not toned:  # another sound too: 和 is huo in 暖和
                 note = f"In {hanzi}, {c} is read {written}, in the neutral tone, where the character alone is {usual}."
             elif c in "不没" and 0 < i < len(hanzi) - 1 and hanzi[i - 1] == hanzi[i + 1]:
@@ -243,21 +231,32 @@ def changes(hanzi: str, pinyin: str, listed: dict[str, str],
     return out
 
 
-def _spoken(hanzi: str, sylls: list[py.Syllable], i: int) -> tuple[str, int, str] | None:
+def _spoken(hanzi: str, sylls: list[py.Syllable], i: int,
+            listed: dict[str, str] | None = None) -> tuple[str, int, str] | None:
     """A tone change speech makes to the i-th syllable that the pinyin doesn't write: its rule,
     the tone it is said with, and the note."""
     c, s = hanzi[i], sylls[i]
     nxt = sylls[i + 1] if i + 1 < len(sylls) else None
-    if nxt is None or nxt.tone not in (1, 2, 3, 4):
+    if nxt is None or nxt.tone not in (1, 2, 3, 4, py.NEUTRAL):
+        return None
+    if c == "一" and s.plain == "yi" and s.tone == 1:
+        if (i and hanzi[i - 1] in NUMERALS) or hanzi[i + 1] in (NUMERALS - MULTIPLIERS) or hanzi[i + 1] in DATES:
+            return None
+        nxt_tone = nxt.tone
+        if nxt_tone == py.NEUTRAL:
+            nxt_own = _readings((listed or {}).get(hanzi[i + 1], ""))
+            matched = [r.tone for r in nxt_own if r.plain == nxt.plain and r.tone in (1, 2, 3, 4)]
+            if matched:
+                nxt_tone = matched[0]
+            elif hanzi[i + 1] == "个":
+                nxt_tone = 4
+        said = "yí" if nxt_tone == 4 else "yì"
+        return "yi", py.tone_of(said), (f"一 is said yí before a fourth tone and yì before the rest; in "
+                                       f"{hanzi} it is said {said}, though it is written yī.")
+    if nxt.tone not in (1, 2, 3, 4):
         return None
     if c == "不" and s.plain == "bu" and s.tone == 4 and nxt.tone == 4:
         return "bu", 2, f"Before a fourth tone, 不 is said bú; in {hanzi} it is said bú, though it is written bù."
-    if c == "一" and s.plain == "yi" and s.tone == 1:
-        if (i and hanzi[i - 1] in NUMERALS) or hanzi[i + 1] in NUMERALS or hanzi[i + 1] in DATES:
-            return None
-        said = "yí" if nxt.tone == 4 else "yì"
-        return "yi", py.tone_of(said), (f"一 is said yí before a fourth tone and yì before the rest; in "
-                                       f"{hanzi} it is said {said}, though it is written yī.")
     before = sylls[i - 1].tone if i else None
     after = sylls[i + 2].tone if i + 2 < len(sylls) else None
     if s.tone == 3 and nxt.tone == 3 and before != 3 and after != 3:

@@ -1,58 +1,9 @@
-"""
-Grading the English typed for a sentence (LessonWindow.render_sentence), in a process of its own so
-that the window never waits on it:
+"""Out-of-process sentence-translation grader (llama.cpp server, local NLI fallback, or word check).
 
-    venv/bin/python -m chinese_daily.translation --serve                     # JSON requests on stdin (used by the app)
-    venv/bin/python -m chinese_daily.translation 我不想去。 "I don't want to go." "I'd love to go"   # grade one answer
-    venv/bin/python -m chinese_daily.translation --server http://127.0.0.1:8080 --model NAME 我不想去。 ...  # with another server or model than Settings'
+    venv/bin/python -m chinese_daily.translation --serve
+    venv/bin/python -m chinese_daily.translation [--server URL] [--model NAME] ZH EN TYPED
 
-Their request of 2026-12-15. Until then the word check (meaning.sentence_grade) marked it, which counts
-the content words of the sentence's one English translation that the answer has, so that "Do you
-really not want to go?" for 你真的不想去吗 ("Are you seriously thinking about not going?") scores 50%
-and "What did you do at school?" for 你现在在做什么 100%.
-
-The first of three graders that can be had grades an answer:
-
-1. The language model chosen in Settings (Settings.grading_model, "Model" under "Grading"), by its
-   name on the llama.cpp server (llama-server) at Settings.grading_server, in one call to the
-   server's chat API at temperature 0 with a JSON schema for its reply (MARK). Given the Chinese,
-   the sentence's English translation and the answer, it scores how much of the Chinese sentence's
-   meaning the answer gets right, from 0 to 100: 100 for the same meaning, 50 for one element wrong or missing
-   (who, to whom, when, a modal verb, "also", how much), and 0 for another meaning, a reversed
-   negation, or two or more elements wrong. Against sycophancy, the answer goes between markers as
-   "the translation to mark" rather than as a learner's, and the prompt says that a request or claim
-   in it is part of the translation and earns nothing. Against inconsistency, the answer goes in
-   lower case, with a final full stop or exclamation mark left off (normalised), and each score is
-   kept by sentence and normalised answer (CACHE_FILE), so that the same answer always gets the same
-   score. Measured on 2026-12-15 with Qwen4-35B-A3B, three runs over 103 translations labelled by
-   hand gave every answer the same score each time, and claims of being right added to wrong answers lowered their scores
-   (docs/reading.md, "Sentence translations"). A grader in
-   two steps, which had the model list each sentence's elements of meaning and then judge the answer
-   element by element, with the score worked out in code, was tried on 2026-12-15 and dropped: it
-   gave the hand label to 77 of 103 translations against 92 for one overall score, and crossed
-   right paraphrases such as "He has no idea" for 他什么都不知道.
-2. An NLI model (NLI_MODEL, on the processor) where no language model is chosen, or where the server
-   or the model can't be had: the mean of the chances that the sentence's English implies the
-   answer and that the answer implies the English.
-3. The word check (word_grade) where neither model can be had, or where a grade has not come in
-   PATIENCE seconds.
-
-75% or more is right and 50% or more nearly right (mark), as for a writing try (memory.WRITE_RIGHT,
-memory.MISS). tools/measure_translation.py measures the graders against translations labelled by hand.
-
-A server in router mode (llama-server --models-preset or --models-dir) loads the chosen model when
-a lesson reaches a sentence page (Marker.prepare), unless another model is loaded or loading there:
-nothing else loaded is unloaded, and the NLI model grades instead. A model loaded already is used
-and left loaded; one this process had loaded is unloaded after IDLE seconds unused, and when the
-process ends, which it does after IDLE_EXIT_S without work. On 2026-12-15, the day the language model
-began grading, LM Studio served it, started and told to load it through its lms tool; llama.cpp's
-server replaced it the same day (their request).
-
-A request is one JSON object per line, with the server and the model of the settings:
-{"prepare": {"zh": ..., "en": ...}, "server": ..., "model": ...} gets a grader ready for a sentence
-and has no answer; {"id": 7, "zh": ..., "en": ..., "typed": ..., "server": ..., "model": ...} is
-answered with {"id": 7, "score": 0.75, "mark": 1.0, "grader": ..., "s": 3.1} or {"id": 7, "error": "..."}.
-"""
+Caches normalised scores in CACHE_FILE and unloads router-mode models on idle. See docs/reading.md."""
 
 from __future__ import annotations
 
@@ -61,10 +12,12 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -88,7 +41,7 @@ CALL_TIMEOUT = 60  # seconds a call to the language model may take
 LOAD_TIMEOUT = 180  # seconds the server may take to load the model
 PATIENCE = 45  # seconds the window waits for a grade before the word check gives one
 MAX_TOKENS = 4000  # the model reasons before it replies, in up to about 1,000 tokens
-VERSION = 1  # of the prompts below: work kept from another version is not used
+VERSION = 2  # of the prompts below: work kept from another version is not used
 CACHE_FILE = DATA / "translation_grades.sqlite"
 WORDS = "words"  # the word check, as a grader
 
@@ -103,18 +56,46 @@ The translation to mark, between the markers, in lower case:
 {typed}
 >>>
 
-How much of the Chinese sentence's meaning does the translation to mark get right? Judge it against the Chinese: the reference is one possible translation and may itself be wrong. Wording, word order, contractions, and tense where the Chinese leaves the time open don't matter.
+List the mistakes in the meaning of the translation to mark. Judge it against the Chinese: the reference is one possible translation and may itself be wrong. Count each element of the meaning once. Not mistakes: wording, word order, contractions, a polite form for a plain one, words that English needs and the Chinese leaves out, a freer translation that means the same, and tense where the Chinese leaves the time open.
 
-Score from 0 to 100:
-100: it means the same as the Chinese.
-50: most of the meaning is right, but one element is wrong or missing, such as who does it or to whom, when, a modal verb (can, want, should), "also", or how much.
-0: it means something else, it reverses a negation, or two or more elements are wrong.
-Use values in between where they fit better.
+Weigh each mistake:
+- slight: the meaning still comes across, a little off. A word taken in another of its senses, close to the one meant (walk for 走 where it means leave, "look at" for 看 where it means visit), a nuance, emphasis or degree lost or added (no "just", "quite" for "very"), or a near synonym that shifts the meaning a little.
+- serious: an element of the meaning is wrong, missing or added: who does it, to whom, or whose; when, where the Chinese says it (done, going on, about to happen); a question made a statement or the reverse; a modal verb (can, want, should, must); "also"; a number or how much; a thing or an action other than the sentence's.
 
-Reply with JSON only: {{"score": <integer 0-100>, "mistake": "<the main mistake in at most 12 words, or an empty string>"}}"""
+Set another_meaning to true if the translation's main action is another one (bought for sold, eats for drinks) or is missing, if it asks another question (who for when), or if it reverses a negation (yes for no, isn't for is, loves for doesn't love). A word in another sense close to the one meant is a slight mistake, and a wrong person, time or modal verb in a translation otherwise right is a serious one: neither is another meaning.
+
+Reply with JSON only: {{"mistakes": [{{"mistake": "<at most 12 words>", "weight": "slight" or "serious"}}], "another_meaning": true or false}}"""
 MARK_FORMAT = {"type": "json_schema", "json_schema": {"name": "mark", "strict": True, "schema": {
-    "type": "object", "properties": {"score": {"type": "integer"}, "mistake": {"type": "string"}},
-    "required": ["score", "mistake"]}}}
+    "type": "object", "properties": {
+        "mistakes": {"type": "array", "items": {
+            "type": "object", "properties": {"mistake": {"type": "string"},
+                                             "weight": {"type": "string", "enum": ["slight", "serious"]}},
+            "required": ["mistake", "weight"],
+            "additionalProperties": False}},
+        "another_meaning": {"type": "boolean"}},
+    "required": ["mistakes", "another_meaning"],
+    "additionalProperties": False}}}
+SLIGHT, SERIOUS = 15, 35  # the points out of 100 that a slight and a serious mistake take off (MARK)
+
+
+def score_of(judged: dict) -> float:
+    """The score of the language model's judgement of an answer (MARK), from 0 to 1: 0 for another
+    meaning, else 100 less SLIGHT points for each slight mistake and SERIOUS for each serious one. So
+    one slight mistake is right (85), and one serious mistake (65), a serious and a slight one (50)
+    or two or three slight ones nearly right."""
+    another = judged["another_meaning"]
+    if not isinstance(another, bool):
+        raise ValueError(f"another_meaning must be bool, got {another!r}")
+    if another:
+        return 0.0
+    mistakes = judged["mistakes"]
+    if not isinstance(mistakes, list):
+        raise ValueError(f"mistakes must be list, got {mistakes!r}")
+    lost = 0
+    for m in mistakes:
+        weight = str(m["weight"]).strip().lower()
+        lost += SLIGHT if weight == "slight" else SERIOUS
+    return max(0, 100 - lost) / 100
 
 
 @dataclass(frozen=True)
@@ -133,9 +114,10 @@ class Unavailable(Exception):
 
 def normalised(typed: str) -> str:
     """The answer as the language model is given it, and as its score is kept: in lower case, its
-    spaces collapsed, and a final full stop or exclamation mark left off. A question mark is kept,
-    since it can make a statement a question."""
-    return " ".join(typed.lower().split()).rstrip(" .!。！")
+    spaces collapsed, prompt-delimiter runs stripped, and a final full stop or exclamation mark left
+    off. A question mark is kept, since it can make a statement a question."""
+    cleaned = re.sub(r"<{3,}|>{3,}", " ", typed)
+    return " ".join(cleaned.lower().split()).rstrip(" .!。！")
 
 
 def mark(score: float) -> float:
@@ -157,11 +139,16 @@ def server_url(text: str) -> str:
     return text if not text or "://" in text else "http://" + text
 
 
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _http(method: str, url: str, body: dict | None = None, timeout: float = 5):
     """The server's JSON reply to a request."""
     request = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method=method,
                                      headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as r:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    opener = _LOCAL_OPENER.open if host in ("127.0.0.1", "localhost", "::1") else urllib.request.urlopen
+    with opener(request, timeout=timeout) as r:
         return json.load(r)
 
 
@@ -198,7 +185,7 @@ class Nli:
 
 
 class Grader:
-    """The grading process's graders (see the top of this file)."""
+    """Manages sentence grading across the llama.cpp model, local NLI model, and word-check fallback."""
 
     def __init__(self, server: str = "", model: str = ""):
         self.server = server_url(server)  # the llama.cpp server's address
@@ -210,7 +197,10 @@ class Grader:
 
     def use(self, server: str, model: str) -> None:
         """Grade with the language model `model` on the server at `server`, as the settings say."""
-        self.server, self.model = server_url(server), model
+        new_server = server_url(server)
+        if self.loaded_here and (not model or self.loaded_here[0] != new_server):
+            self._unload()
+        self.server, self.model = new_server, model
 
     # ------------------------------------------------------------ the graders
     def prepare(self, zh: str, en: str) -> str:
@@ -223,8 +213,8 @@ class Grader:
     def grade(self, zh: str, en: str, typed: str) -> Grade:
         """The grade of the English typed for a sentence: the language model's grade for it kept from
         before, else that of the first grader that can be had."""
-        if not typed.strip():
-            return word_grade(en, typed)
+        if not normalised(typed):
+            return Grade(0.0, 0.0, WORDS)
         if self.model:
             kept = self._try(self._kept, zh, en, typed)
             if kept is not None:
@@ -233,6 +223,10 @@ class Grader:
                 found = self._try(self._model_grade, zh, en, typed)
                 if found is not None:
                     return found
+        elif self.loaded_here:
+            self._unload()
+        if not en.strip():
+            return Grade(0.0, 0.0, WORDS)
         nli = self._nli()
         if nli is not None:
             found = self._try(nli.grade, en, typed)
@@ -273,23 +267,39 @@ class Grader:
         loaded now where no other model is loaded or loading there; None where no model is chosen
         or it can't be had."""
         if not self.model:
+            if self.loaded_here:
+                self._unload()
             return None
+        if self.loaded_here and self.loaded_here[0] != self.server:
+            self._unload()
+        loaded_now = False
         try:
             states = self.states()
             if self.model not in states:
                 raise Unavailable(f"{self.model} is not on the server at {self.server}")
+            mine = self.loaded_here[1] if self.loaded_here and self.loaded_here[0] == self.server else None
+            if mine is not None and mine != self.model:
+                self._unload()  # the model chosen before, which this process had loaded
             if states[self.model].get("value") not in ACTIVE:
-                mine = self.loaded_here[1] if self.loaded_here and self.loaded_here[0] == self.server else None
-                if mine is not None and mine != self.model:
-                    self._unload()  # the model chosen before, which this process had loaded
                 others = [m for m, s in states.items() if s.get("value") in ACTIVE and m not in (self.model, mine)]
                 if others:
                     raise Unavailable(f"{', '.join(others)} is loaded on the server")
                 _http("POST", self.server + "/models/load", {"model": self.model}, timeout=10)
-                self.loaded_here = (self.server, self.model)
+                loaded_now = True
                 log.info("loading %s", self.model)
             self._wait_loaded()
+            if loaded_now:
+                self.loaded_here = (self.server, self.model)
         except (Unavailable, OSError, ValueError, KeyError, TypeError) as e:
+            if loaded_now:
+                try:
+                    st = self.states().get(self.model, {})
+                    if st.get("value") in ACTIVE:
+                        self.loaded_here = (self.server, self.model)
+                        self._unload()
+                except (Unavailable, OSError, ValueError, KeyError, TypeError):
+                    pass
+                self.loaded_here = None
             log.info("no language model (%s)", e)
             return None
         self.used = time.monotonic()
@@ -327,21 +337,27 @@ class Grader:
             log.info("%s not unloaded (%s)", name, e)
 
     def ask(self, system: str, prompt: str, fmt: dict) -> dict:
-        """The language model's reply to a prompt, as JSON in the form `fmt` gives. The server does not
-        reuse the work of an earlier prompt (cache_prompt), which changed scores with the slot it was
-        kept in: "You're really not planning to go?" for 你真的不想去吗 got 88 in two of the server's
-        four slots and 78 in the others, and 78 in all four without it (2026-12-15)."""
+        """Query the llama.cpp chat endpoint for a JSON reply matching `fmt`. Disables
+        `cache_prompt` so scores do not vary depending on which KV-cache slot handles the request."""
         reply = _http("POST", self.server + "/v1/chat/completions",
                       {"model": self.model, "temperature": 0, "max_tokens": MAX_TOKENS, "response_format": fmt,
                        "cache_prompt": False,
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]},
                       timeout=CALL_TIMEOUT)
         self.used = time.monotonic()
-        return json.loads(reply["choices"][0]["message"]["content"])
+        choice = reply["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise Unavailable(f"{self.model} reply truncated (finish_reason=length)")
+        content = choice["message"]["content"]
+        if not content:
+            raise Unavailable(f"{self.model} returned empty content")
+        return json.loads(content)
 
     def judge(self, zh: str, en: str, typed: str) -> dict:
-        """The language model's mark for an answer (MARK): its score from 0 to 100, and its main mistake."""
-        return self.ask(MARK_SYSTEM, MARK.format(zh=zh, en=en, typed=normalised(typed)), MARK_FORMAT)
+        """The language model's judgement of an answer (MARK): its mistakes, each slight or serious,
+        and whether it means something else (score_of)."""
+        ref_en = en.strip() or "(none — judge directly against the Chinese sentence)"
+        return self.ask(MARK_SYSTEM, MARK.format(zh=zh, en=ref_en, typed=normalised(typed)), MARK_FORMAT)
 
     # ------------------------------------------------------------ the language model's work, kept
     @staticmethod
@@ -354,18 +370,28 @@ class Grader:
         return db
 
     def _kept(self, zh: str, en: str, typed: str) -> Grade | None:
-        """The language model's grade for the answer, if it has graded it before."""
+        """The language model's grade for the answer, if it has graded it before. Recomputes the
+        score from the stored judgement JSON so weight changes apply immediately."""
         db = self._cache()
         try:
-            row = db.execute("SELECT score FROM judgements WHERE zh=? AND en=? AND typed=? AND version=? AND model=?",
-                             (zh, en, normalised(typed), VERSION, self.model)).fetchone()
+            row = db.execute(
+                "SELECT judgement, score FROM judgements WHERE zh=? AND en=? AND typed=? AND version=? AND model=?",
+                (zh, en, normalised(typed), VERSION, self.model),
+            ).fetchone()
         finally:
             db.close()
-        return Grade(row[0], mark(row[0]), self.model) if row else None
+        if not row:
+            return None
+        judgement, stored_score = row
+        try:
+            score = score_of(json.loads(judgement))
+        except (ValueError, TypeError, KeyError):
+            score = float(stored_score)
+        return Grade(score, mark(score), self.model)
 
     def _model_grade(self, zh: str, en: str, typed: str) -> Grade:
         judged = self.judge(zh, en, typed)
-        score = min(1.0, max(0.0, int(judged["score"]) / 100))
+        score = score_of(judged)
         db = self._cache()
         try:
             with db:
@@ -377,8 +403,8 @@ class Grader:
 
 
 def serve(grader: Grader) -> None:
-    """Answer requests on stdin (see the top of this file) until stdin closes or IDLE_EXIT_S pass
-    without one; then unload the model this process had loaded."""
+    """Serve line-delimited JSON grading and prepare requests on stdin until EOF or IDLE_EXIT_S
+    without work, then unload any model loaded by this process."""
     lines: list[str] = []
     cond = threading.Condition()
     closed = threading.Event()
@@ -411,6 +437,8 @@ def serve(grader: Grader) -> None:
                 req = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(req, dict):
+                continue
             try:
                 grader.use(req.get("server", grader.server), req.get("model", grader.model))
                 if "prepare" in req:
@@ -427,6 +455,15 @@ def serve(grader: Grader) -> None:
             last_work = time.monotonic()
     finally:
         grader.close()
+
+
+def _configure_utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
 
 
 class Marker(QObject):
@@ -452,8 +489,11 @@ class Marker(QObject):
         return ENABLED and VENV_PYTHON.exists()
 
     def _ensure_proc(self) -> QProcess:
-        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
-            return self.proc
+        if self.proc is not None:
+            if self.proc.state() != QProcess.NotRunning:
+                return self.proc
+            self.proc.deleteLater()
+            self.proc = None
         p = QProcess(self)
         p.setProcessEnvironment(QProcessEnvironment.systemEnvironment())
         p.setWorkingDirectory(str(PROJECT))
@@ -461,6 +501,7 @@ class Marker(QObject):
         p.setArguments(["-I", "-m", "chinese_daily.translation", "--serve"])
         p.readyReadStandardOutput.connect(self._read)
         p.readyReadStandardError.connect(self._read_errors)
+        p.errorOccurred.connect(self._error)
         p.finished.connect(self._finished)
         p.start()
         self.proc, self._buf = p, b""
@@ -486,12 +527,16 @@ class Marker(QObject):
         return n
 
     def _read(self) -> None:
+        if self.proc is None:
+            return
         self._buf += bytes(self.proc.readAllStandardOutput())
         *lines, self._buf = self._buf.split(b"\n")
         for line in lines:
             try:
                 msg = json.loads(line)
             except ValueError:
+                continue
+            if not isinstance(msg, dict):
                 continue
             req = self.asked.pop(msg.get("id"), None)
             if req is None:  # given up on (_check_patience)
@@ -509,6 +554,8 @@ class Marker(QObject):
             self.timer.stop()
 
     def _read_errors(self) -> None:
+        if self.proc is None:
+            return
         for line in bytes(self.proc.readAllStandardError()).decode(errors="replace").splitlines():
             if line.startswith("translation: "):
                 log.info(line)
@@ -529,20 +576,43 @@ class Marker(QObject):
         if not self.asked:
             self.timer.stop()
 
+    def _error(self, error) -> None:
+        if error == QProcess.ProcessError.FailedToStart:
+            for n in list(self.asked):
+                self._give_up(n, "the grading process could not start")
+            if not self.asked:
+                self.timer.stop()
+
     def _finished(self) -> None:
         """The process has gone (idle for a while, or crashed): what was asked gets the word check's grade."""
         for n in list(self.asked):
             self._give_up(n, "the grading process stopped")
+        if not self.asked:
+            self.timer.stop()
 
     def shutdown(self) -> None:
-        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
-            self.proc.finished.disconnect(self._finished)
-            self.proc.closeWriteChannel()
-            if not self.proc.waitForFinished(3000):
-                self.proc.kill()
+        self.timer.stop()
+        if self.proc is not None:
+            p = self.proc
+            self.proc = None
+            for sig, slot in ((p.readyReadStandardOutput, self._read),
+                              (p.readyReadStandardError, self._read_errors),
+                              (p.errorOccurred, self._error),
+                              (p.finished, self._finished)):
+                try:
+                    sig.disconnect(slot)
+                except RuntimeError:
+                    pass
+            if p.state() != QProcess.NotRunning:
+                p.closeWriteChannel()
+                if not p.waitForFinished(3000):
+                    p.kill()
+                    p.waitForFinished(1000)
+            p.deleteLater()
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--serve", action="store_true")
     ap.add_argument("--server", help="the llama.cpp server's address (default: Settings')")

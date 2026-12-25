@@ -39,9 +39,12 @@ class Speech(QObject):
     def __init__(self, voice: str, parent=None):
         super().__init__(parent)
         self.voice = voice
+        self._output_name = ""
         self.output = QAudioOutput(self)
         self.player = QMediaPlayer(self)
         self.player.setAudioOutput(self.output)
+        self._devices = QMediaDevices(self)
+        self._devices.audioOutputsChanged.connect(self._on_outputs_changed)
         self.proc: QProcess | None = None
         self.waiting_to_play: tuple[str, str] | None = None
         self.sequence: list[tuple[str, str]] = []  # clips still to play after this one
@@ -52,15 +55,23 @@ class Speech(QObject):
 
     def configure(self, volume: int, output: str = "") -> None:
         """Volume in per cent, and the sound output by its system name ("" for the default)."""
+        self._output_name = output
         self.output.setVolume(max(0, min(100, volume)) / 100)
         device = next((d for d in QMediaDevices.audioOutputs() if output_name(d) == output), None)
         self.output.setDevice(device or QMediaDevices.defaultAudioOutput())
+
+    def _on_outputs_changed(self) -> None:
+        if not self._output_name:
+            self.output.setDevice(QMediaDevices.defaultAudioOutput())
+        else:
+            device = next((d for d in QMediaDevices.audioOutputs() if output_name(d) == self._output_name), None)
+            if device is not None:
+                self.output.setDevice(device)
 
     def set_voice(self, voice: str) -> None:
         """Switch voices; the speech process restarts with the new one when next needed."""
         if voice != self.voice:
             self.shutdown()
-            self.proc = None
             self.failed.clear()
             self.voice = voice
 
@@ -93,6 +104,10 @@ class Speech(QObject):
     def _status(self, status) -> None:
         if status == QMediaPlayer.MediaStatus.EndOfMedia and self.sequence:
             self.pause.start()
+        elif status == QMediaPlayer.MediaStatus.InvalidMedia:
+            log.warning("media player reported InvalidMedia")
+            if self.sequence:
+                self._play_next()
 
     def _play_next(self) -> None:
         if self.sequence:
@@ -100,8 +115,10 @@ class Speech(QObject):
 
     def _play(self, kind: str, ref) -> bool:
         ref = str(ref)
-        if (kind, ref) in self.failed and self.sequence:
-            self._play_next()
+        if (kind, ref) in self.failed:
+            self.waiting_to_play = None
+            if self.sequence:
+                self._play_next()
             return False
         if self.has(kind, ref):
             self.waiting_to_play = None
@@ -109,6 +126,13 @@ class Speech(QObject):
             self.player.setSource(QUrl.fromLocalFile(self.path(kind, ref)))
             self.player.play()
             return True
+        if kind == "file":
+            self.failed.add((kind, ref))
+            self.waiting_to_play = None
+            log.warning("missing audio file: %s", ref)
+            if self.sequence:
+                self._play_next()
+            return False
         self.waiting_to_play = (kind, ref)
         self.request(kind, ref, urgent=True)
         return False
@@ -118,11 +142,29 @@ class Speech(QObject):
         self.sequence = []
         self.pause.stop()
         self.player.stop()
+        self.player.setSource(QUrl())
 
     # ------------------------------------------------------------ speech process
-    def _ensure_proc(self) -> QProcess:
-        if self.proc and self.proc.state() != QProcess.NotRunning:
-            return self.proc
+    def _detach_proc(self, p: QProcess) -> None:
+        for sig, slot in ((p.readyReadStandardOutput, self._read),
+                          (p.readyReadStandardError, self._read_errors),
+                          (p.errorOccurred, self._proc_error),
+                          (p.finished, self._proc_finished)):
+            try:
+                sig.disconnect(slot)
+            except RuntimeError:
+                pass
+
+    def _ensure_proc(self) -> QProcess | None:
+        if self.proc is not None:
+            if self.proc.state() != QProcess.NotRunning:
+                return self.proc
+            self._detach_proc(self.proc)
+            self.proc.deleteLater()
+            self.proc = None
+        if not VENV_PYTHON.exists():
+            log.warning("speech process python missing: %s", VENV_PYTHON)
+            return None
         p = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         if _model_cached():
@@ -132,17 +174,42 @@ class Speech(QObject):
         p.setProgram(str(VENV_PYTHON))
         p.setArguments(["-I", "-m", "chinese_daily.tts", "--serve", "--voice", self.voice])
         p.readyReadStandardOutput.connect(self._read)
-        p.readyReadStandardError.connect(lambda: log.debug(bytes(p.readAllStandardError()).decode(errors="replace")))
+        p.readyReadStandardError.connect(self._read_errors)
+        p.errorOccurred.connect(self._proc_error)
+        p.finished.connect(self._proc_finished)
         p.start()
         self.proc = p
         self._buf = b""
         return p
 
+    def _fail_pending(self, reason: str) -> None:
+        if self.waiting_to_play is not None:
+            item = self.waiting_to_play
+            self.waiting_to_play = None
+            log.warning("speech failed for %s/%s: %s", item[0], item[1], reason)
+            if self.sequence:
+                self._play_next()
+
+    def _proc_error(self, error) -> None:
+        if error == QProcess.ProcessError.FailedToStart:
+            self._fail_pending("speech process failed to start")
+
+    def _proc_finished(self, exit_code: int = 0, _exit_status=None) -> None:
+        self._fail_pending(f"speech process stopped ({exit_code})")
+
+    def _read_errors(self) -> None:
+        if self.proc is None:
+            return
+        log.debug(bytes(self.proc.readAllStandardError()).decode(errors="replace"))
+
     def request(self, kind: str, ref, urgent: bool = False) -> None:
         ref = str(ref)
-        if self.has(kind, ref) or (kind, ref) in self.failed:
+        if kind == "file" or self.has(kind, ref) or (kind, ref) in self.failed:
             return
         p = self._ensure_proc()
+        if p is None:
+            self._fail_pending("speech process unavailable")
+            return
         p.write((json.dumps({"kind": kind, "ref": ref, "urgent": urgent}) + "\n").encode())
 
     def prefetch(self, items: list[tuple[str, str]]) -> None:
@@ -150,12 +217,16 @@ class Speech(QObject):
             self.request(kind, ref)
 
     def _read(self) -> None:
+        if self.proc is None:
+            return
         self._buf += bytes(self.proc.readAllStandardOutput())
         *lines, self._buf = self._buf.split(b"\n")
         for line in lines:
             try:
                 msg = json.loads(line)
             except ValueError:
+                continue
+            if not isinstance(msg, dict):
                 continue
             if "done" in msg:
                 kind, ref = msg["done"].split("/", 1)
@@ -171,7 +242,14 @@ class Speech(QObject):
                     self._play_next()
 
     def shutdown(self) -> None:
-        if self.proc and self.proc.state() != QProcess.NotRunning:
-            self.proc.closeWriteChannel()
-            if not self.proc.waitForFinished(3000):
-                self.proc.kill()
+        self.waiting_to_play = None
+        if self.proc is not None:
+            p = self.proc
+            self.proc = None
+            self._detach_proc(p)
+            if p.state() != QProcess.NotRunning:
+                p.closeWriteChannel()
+                if not p.waitForFinished(3000):
+                    p.kill()
+                    p.waitForFinished(1000)
+            p.deleteLater()

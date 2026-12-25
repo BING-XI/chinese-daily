@@ -27,16 +27,6 @@ class Speech:
         return lambda *a, **k: False
 
 
-@pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 def window(app, store, settings=None):
     from chinese_daily import window as window_module
 
@@ -69,9 +59,10 @@ def test_the_guide_gives_the_figures_the_app_goes_by(app):
     assert "brings 2 new words" in guide.day_text(Settings(new_per_day=2))
     assert "90% is right" in guide.TESTS and "75% of the strokes" in guide.TESTS and "until it is passed" in guide.TESTS
     assert "under 80%" in guide.SCORES and "75% after one such day" in guide.SCORES
+    assert "81%" in guide.SCORES and "90%" in guide.SCORES
     dialog = guide.Guide(s)  # builds
     assert dialog.windowTitle() == "Guide"
-    assert {key for key, _what in guide.KEYS} >= {"W", "G", "K", "S", "F1", "A"}
+    assert {key for key, _what in guide.KEYS} >= {"W", "G", "K", "S", "F1, ?", "A", "Ctrl+F"}
 
 
 def test_the_home_page_links_to_the_guide_and_to_pronunciation(app, store):
@@ -604,7 +595,7 @@ def test_the_fields_of_settings_end_at_one_edge(app, store):
         QApplication.processEvents()
     page = win.scroll.widget()
     fields = [w for w in page.findChildren(QWidget) if isinstance(w, (QComboBox, QLineEdit)) and w.objectName() == "field"]
-    assert len(fields) == 8  # Writing pad, the sixth, since 2026-12-11; Model and llama.cpp server since 2026-12-15
+    assert len(fields) == 9  # Writing pad since 2026-12-11; Model & server since 2026-12-15; News RSS feeds since 2026-12-25
     assert len({w.mapTo(page, QPoint(w.width(), 0)).x() for w in fields}) == 1
 
 

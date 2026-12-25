@@ -1,33 +1,30 @@
 # Sources and licences
 
-Where the app's data, models and recordings come from, and the licence of each.
+This document lists the datasets, models, recordings, and algorithms used by Chinese Daily together with their licences.
 
-- HSK 3.0 word list with official pinyin: [ivankra/hsk30](https://github.com/ivankra/hsk30) (MIT; [its licence](../licences/hsk30.txt))
-- Word frequencies: [drkameleon/complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary) (MIT; [its licence](../licences/complete-hsk-vocabulary.txt))
-- Definitions: [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) (CC BY-SA 4.0)
-- Character breakdowns: [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) `dictionary.txt`, which it made from the Unicode Unihan database and CJKlib (LGPL 3; [its licence](../licences/makemeahanzi/LGPL), which begins with Unicode's copyright and permission notice for the Unihan data)
-- Stroke outlines and centre lines: Make Me a Hanzi `graphics.txt`, which it made from Arphic's fonts AR PL KaitiM GB and AR PL UKai (Arphic Public License; [its licence](../licences/makemeahanzi/APL/english/ARPHICPL.TXT), also in Chinese in `licences/makemeahanzi/APL/`). The writing pad's Brush style is these outlines.
-- Stroke checking: the method of [Hanzi Writer](https://github.com/chanind/hanzi-writer)'s quiz (MIT), rewritten in Python
-- Sentences: [Tatoeba](https://tatoeba.org) (CC BY 2.0 FR)
-- Hearing spoken words: [Charsiu](https://github.com/lingjzhu/charsiu)'s `zh_xlsr_fc_10ms` model (MIT)
-- Recordings the tone classifier was trained on: [Lingua Libre](https://lingualibre.org) recordings on Wikimedia Commons (CC BY-SA 4.0 and CC0), each by the speaker named in `data/sources/lingua-libre/index.json`
-- Voices of the questions on hearing tones: [Qwen3-TTS](https://github.com/Qwen/Qwen3-TTS) `Qwen3-TTS-12Hz-1.7B-Base` (Apache 2.0), cloned from the Lingua Libre speakers named in `data/audio/hearing/index.json`, alongside those speakers' own recordings
-- Reading a character drawn whole: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv5 server text recogniser (Apache 2.0; [its licence](../licences/paddleocr.txt)), converted to ONNX by [paddle2onnx](https://github.com/PaddlePaddle/Paddle2ONNX) (Apache 2.0) and kept, converted, in `data/paddleocr/`
-- Pitch tracking of what you say: probabilistic YIN as in [Tonara](https://github.com/dima-xd/tonara) (MIT), rewritten in Python
-- Slang notes, sound notes and poem translations: written for this project
+## Datasets and algorithms
 
-The MIT licence asks that its copyright notice and text go with every copy, so the licences of the
-two word lists are kept in `licences/` (since 5 December 2026), as `data/content.sqlite`, which is in
-the repository, holds both lists.
+- **HSK 3.0 word list and official pinyin:** [ivankra/hsk30](https://github.com/ivankra/hsk30) (MIT; [licence text](../licences/hsk30.txt))
+- **Word frequencies:** [drkameleon/complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary) (MIT; [licence text](../licences/complete-hsk-vocabulary.txt))
+- **Definitions:** [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) (CC BY-SA 4.0)
+- **Character breakdowns:** [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) `dictionary.txt`, derived from the Unicode Unihan database and CJKlib (LGPL 3; [licence text](../licences/makemeahanzi/LGPL), including the Unicode copyright and permission notice for Unihan data)
+- **Stroke outlines and centre lines:** Make Me a Hanzi `graphics.txt`, derived from Arphic's AR PL KaitiM GB and AR PL UKai fonts (Arphic Public License; [English licence text](../licences/makemeahanzi/APL/english/ARPHICPL.TXT), Chinese text also in `licences/makemeahanzi/APL/`). Used directly for the writing pad's Brush style.
+- **Stroke-checking algorithm:** Based on [Hanzi Writer](https://github.com/chanind/hanzi-writer)'s quiz method (MIT), reimplemented in Python
+- **Example sentences:** [Tatoeba](https://tatoeba.org) (CC BY 2.0 FR)
+- **Pitch tracking:** Probabilistic YIN algorithm as in [Tonara](https://github.com/dima-xd/tonara) (MIT), reimplemented in Python
+- **Curated content:** Slang notes, plain meanings, similar-word comparisons, sound notes, course text, and poem translations are written for this project
 
-`data/content.sqlite` also holds Make Me a Hanzi's character breakdowns (the `chars` table) and,
-for the course's characters, its stroke outlines and centre lines (the `strokes` table). The
-Arphic Public License asks that its text go unaltered with every copy, and that a changed copy say
-how and when it was changed. The LGPL, through the terms of the GPL 3 that it takes in, asks that
-its text go with every copy, and that a changed copy say that it was changed and when; Unicode's
-notice for the Unihan data asks that it go with every copy and in the documentation, and that a
-changed copy say that it was changed. So Make Me a Hanzi's `COPYING`, `LGPL` and `APL` are kept in
-`licences/makemeahanzi/` as it ships them, and the database's `meta` table says how and when each
-table was made from them (`chars_notice` and `strokes_notice`, written by `tools/build_content.py`
-and `tools/build_strokes.py`). Both since 11 December 2026: until then this page gave LGPL 3 as the
-licence of `graphics.txt` too.
+## Models and recordings
+
+- **Text to speech:** [Kokoro v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0)
+- **Spoken-word recognition:** [Charsiu](https://github.com/lingjzhu/charsiu) `zh_xlsr_fc_10ms` (MIT)
+- **Fallback sentence translation NLI grader:** [DeBERTa-v3-large NLI](https://huggingface.co/MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli) (`MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli`, MIT)
+- **Native speaker recordings (tone classifier training):** [Lingua Libre](https://lingualibre.org) recordings on Wikimedia Commons (CC BY-SA 4.0 and CC0), attributed per speaker in `data/sources/lingua-libre/index.json`
+- **Tone-hearing clip voices:** [Qwen3-TTS](https://github.com/Qwen/Qwen3-TTS) `Qwen3-TTS-12Hz-1.7B-Base` (Apache 2.0), cloned from Lingua Libre speakers alongside those speakers' own recordings, attributed in `data/audio/hearing/index.json`
+- **Handwriting recognition:** [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 server text recogniser (Apache 2.0; [licence text](../licences/paddleocr.txt)), converted to ONNX with [paddle2onnx](https://github.com/PaddlePaddle/Paddle2ONNX) (Apache 2.0) and stored in `data/paddleocr/`
+
+## Bundled licence notices
+
+Because `data/content.sqlite` and `data/paddleocr/` are tracked in this repository, the required licence texts for the two MIT word lists, Make Me a Hanzi (`COPYING`, `LGPL`, and `APL` verbatim in `licences/makemeahanzi/`), and PaddleOCR are shipped under `licences/`.
+
+To satisfy the modification-notice clauses of the Arphic Public License, LGPL 3 / GPL 3, and the Unicode Unihan licence, `tools/build_content.py` and `tools/build_strokes.py` record how and when the `chars` and `strokes` tables were derived in `data/content.sqlite`'s `meta` table (`chars_notice` and `strokes_notice`).

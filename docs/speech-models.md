@@ -1,34 +1,29 @@
 # Speech models
 
-The models that make the audio, and the model that hears you. What runs where, and why each was
-chosen. How speaking tests use them is in [speaking](speaking.md); how to regenerate audio is in
-[development](development.md).
+This document describes the local models used for speech synthesis and speech recognition, how they resolve cached files, and how they run in background processes. Speaking test scoring is covered in [Speaking, tones and sounds](speaking.md); CLI commands for audio tools are in [Building, testing and tools](development.md).
 
 ## Text to speech
 
-The voice is Kokoro v1.1-zh (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0), loaded from the shared
-Hugging Face cache (`HF_HOME`, or `~/.cache/huggingface` where that is not set, as on Windows). It runs in a process of its own (`python -m chinese_daily.tts`), on
-the GPU when there is one, prepares the day's words after login, and makes anything still missing
-when it is asked for. A word is spoken with the pinyin the course gives it (还 hái, not huán),
-inside a short carrier sentence which is then cut away, since Kokoro adds stray sounds to a word
-spoken alone. The sentences of a comparison are read word by word with the course's pinyin
-(很长时间 with cháng, where Kokoro alone would say zhǎng). Those readings last only while that
-sentence is being made, so a 得 de in one sentence does not turn the 得 děi of another into de. Each
-clip takes its name from a hash of the finished sentence, so an edited sentence gets a new clip.
-`tools/check_audio.py` transcribes clips with Whisper as a spot check; Whisper cannot judge tones.
+Spoken Mandarin audio is generated locally by Kokoro v1.1-zh (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0) in a dedicated background process (`python -m chinese_daily.tts`). The model loads from the Hugging Face Hub cache (`chinese_daily/paths.py:hf_hub_cache`), resolved in this order:
 
-## The tone examples in the pinyin guide
+1. `HF_HUB_CACHE`, if set;
+2. `HF_HOME/hub`, if `HF_HOME` is set;
+3. `XDG_CACHE_HOME/huggingface/hub` (or `~/.cache/huggingface/hub` by default).
 
-Kokoro blurs the tone of a syllable spoken alone (its 麻 má and 马 mǎ both dip and rise), so the
-pinyin guide's four tone examples are one level 妈 mā, reshaped to the pitch shapes a textbook gives
-by TD-PSOLA (`chinese_daily/pitch.py`, which also holds a YIN pitch tracker).
+The worker runs on CUDA when available (falling back to CPU automatically if CUDA runs out of memory), prefetches today's audio shortly after login when started in the tray, and synthesises missing clips on demand.
 
-## Hearing spoken words
+Because Kokoro was trained on full sentences and can add stray artefacts to isolated words, single words are synthesised inside a short carrier sentence (`下面是：…。`) and sliced cleanly using the model's predicted phoneme durations.
 
-Spoken words are heard by Charsiu's Mandarin model (`charsiu/zh_xlsr_fc_10ms`, MIT: XLS-R with a
-classifier that labels each 10 ms slice with a pinyin initial, or a final and its tone), from the
-same Hugging Face cache and in another process (`python -m chinese_daily.listen`). Dictation models
-such as Whisper write characters and choose the likeliest word, and so put a wrong tone right
-without ever saying so; this one labels sounds. Its tones were learned from running speech, so a
-classifier trained on native recordings of single words corrects what it says of a word spoken alone
-(see [the speaking tests](speaking.md#speaking-tests)).
+To make Kokoro pronounce heteronyms using the course's exact pinyin (for example, 还 `hái` instead of `huán`, or 很长时间 with `cháng` instead of `zhǎng`), `Speaker._forced_words` temporarily injects the target word readings into `pypinyin`'s `PHRASES_DICT` and `jieba`'s segmentation dictionary for every word, tone example, poem, and comparison-example synthesis, then restores both global dictionaries (and retrains `mmseg`) in its `finally` block. That guarantees a forced reading in one clip never leaks into subsequent clips. Comparison-example clips (`kind="example"`) are named by a hash of the filled sentence so edited sentences automatically generate fresh audio.
+
+`tools/check_audio.py` spot-checks generated clips by transcribing them with `Systran/faster-whisper-large-v3` (Whisper cannot judge tones, but catches mumbled or wrong words).
+
+## Pinyin guide tone examples
+
+Because Kokoro blurs tones on isolated single syllables (its `麻 má` and `马 mǎ` both dip and rise), the pinyin guide's four main tone examples (`chinese_daily/pinyin_help.py`, backed by `tts.TONE_EXAMPLES`: `mā 妈`, `má 麻`, `mǎ 马`, `mà 骂`) are generated from a single level `mā 妈` recording reshaped to textbook Chao pitch contours via TD-PSOLA (`chinese_daily/pitch.py`, which also provides the probabilistic YIN pitch tracker). The fifth example (`ma 吗`, neutral tone) is synthesised directly with forced pinyin.
+
+## Speech recognition
+
+Spoken answers are analysed by Charsiu's Mandarin frame-level classifier (`charsiu/zh_xlsr_fc_10ms`, MIT: XLS-R fine-tuned to label each 10 ms frame with silence, a pinyin initial, or a tone-marked final), loaded from the same Hugging Face Hub cache in a separate worker process (`python -m chinese_daily.listen --serve`).
+
+Unlike dictation models such as Whisper, which decode whole words from context and silently correct wrong tones, Charsiu scores individual phonetic segments directly. Because Charsiu's tone heads were trained on continuous speech, a lightweight linear classifier trained on native Lingua Libre single-word recordings (`chinese_daily/tone_model.json`) calibrates its tone probabilities for isolated words (see [Judging and scoring](speaking.md#judging-and-scoring)).

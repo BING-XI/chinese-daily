@@ -1615,7 +1615,7 @@ def test_a_word_drawn_whole_starts_with_no_strokes_given(pad, store):
     chars = [store.strokes(c) for c in "你好"]
     pad.start(chars, words=[1, 1], given=[{0, 1}, {0}], whole=[True, False])
     assert pad.boxes[0].given == set() and pad.boxes[1].given == {0}
-    assert [(name, word) for name, _rect, word in pad._buttons()] == [("Done", 0), ("Undo", 0), ("Skip", 1)]
+    assert [(name, word) for name, _rect, word in pad._buttons()] == [("Done", 0), ("Undo", 0), ("Skip", 0), ("Skip", 1)]
 
 
 def reliably(store, chars: str, days: int = 2) -> None:
@@ -2161,8 +2161,16 @@ def test_a_part_dropped_for_a_messy_stroke_is_judged_again_and_may_move_the_othe
     if "Noto Serif CJK SC" not in QFontDatabase.families():
         pytest.skip("the strokes were drawn over Noto Serif CJK SC's characters")
     char, _ = in_font(store.strokes("道"), "Noto Serif CJK SC")
+    # Once _take checks all open candidates at NEARLY, the original recording already recognises 自's
+    # three inner 一 directly as [6, 7, 8]; shifting the first inner 一 30 units higher onto ㇆'s bar
+    # still exercises the part-drop + relabel path.
+    w_raw = Writing(char)
+    wrong_raw = [stroke for stroke in DRAWN["道 with 自's ㇆ messy"] if not w_raw.add(stroke).ok]
+    assert w_raw.labels[3:6] == [6, 7, 8] and w_raw.messy(wrong_raw) == {0: [4], 1: [5], 2: [0]}
+    shifted = list(DRAWN["道 with 自's ㇆ messy"])
+    shifted[5] = [(x, y - 30) for x, y in shifted[5]]
     w = Writing(char)
-    wrong = [stroke for stroke in DRAWN["道 with 自's ㇆ messy"] if not w.add(stroke).ok]
+    wrong = [stroke for stroke in shifted if not w.add(stroke).ok]
     assert w.labels[3:6] == [12, 6, 7]  # the 一 inside 自, as the bar of ㇆ and the first two 一
     assert w.messy(wrong) == {0: [4], 1: [5], 3: [0]}
     assert w.stray == [] and w.owners()[-1] == 6 and {6, 7, 8} <= w.done

@@ -1,79 +1,12 @@
-"""
-A character's strokes in the font used for reading, so that the writing pad looks like the page.
+"""Split reading-font glyphs into individual strokes matching Make Me a Hanzi.
 
-Make Me a Hanzi draws its strokes in a Kai (brush) style, from Arphic's AR PL KaitiM GB and AR PL UKai;
-reading pages use the hanzi font setting (Noto Serif CJK SC or Noto Sans CJK SC). With the Writing pad
-setting at Brush (Settings.pad_style), the pad draws Make Me a Hanzi's outlines and nothing is split.
-Fonts do not say which stroke is which, so each glyph of the font is matched to Make Me a Hanzi's
-strokes:
-
-1. Make Me a Hanzi's centre lines are scaled onto the glyph's bounding box, and then each line is
-   moved onto the pixels nearest to it. "Nearest" also weighs how far the ink runs through a pixel in
-   the line's direction, so that the pixels of a crossing stroke count for less.
-2. The glyph's outlines are taken one by one. The variable Noto Serif keeps most strokes as separate,
-   overlapping outlines; Noto Sans joins touching strokes into one shape. An outline that holds most of
-   one stroke goes to that stroke whole.
-3. An outline that holds most of two strokes or more is cut where its edge turns sharply inwards,
-   which is where strokes meet: each such corner's edges are continued across the outline (Noto Serif
-   draws 艹 as one outline, the bar with two short strokes across it). Each piece goes to the stroke
-   that most of its pixels are nearest to, or to two strokes where they cross or join. In the split
-   taken (see below), a piece longer than a stroke is wide, and at least 1.5 times as long as it is
-   wide, goes to one stroke alone if that stroke's line is the only one running along it. Noto Serif
-   draws the right side of 中's 口 as an outline of its own, and the bottom bar, which meets it at its
-   foot, used to share it with 𠃍, so that giving the bar before a writing test showed that side while
-   𠃍 still had to be written. A piece that this leaves cut off from the rest of its stroke's ink then
-   goes to the stroke beside it whose line is nearest: it is a serif or a corner of that stroke (the
-   shoulder at the top of 木's 丨, given to 丿), which would show by itself when the other is written.
-   It stays if the stroke's line reaches it by crossing an earlier stroke (艹's 丨 below the bar), which
-   is drawn already when this one is shown, or if it is nearly as large as the stroke's largest piece,
-   which makes it as likely to be the stroke's own.
-4. Each centre line is then fitted to its own stroke's ink, and these lines replace Make Me a Hanzi's
-   in the Character, so that strokes are checked against the shapes on the screen. The line of a stroke
-   that gave a piece away is first cut back to the ink it has left, if it had been lengthened over the
-   piece to more than half as long again as Make Me a Hanzi's (郎's dot).
-
-A split is unsound if a stroke ends up with no ink; if two strokes' lines run along the same ink (尤's
-bar in 就 taking the top of 口 from 𠃍); if much of a stroke's ink lies far from its line (the bottom bar
-of 口 in 叫 taking 口's right side); if a line runs over the paper (the bottom bar of 口 in 呢 rising on
-past 口 towards 尼); or if a stroke longer than a dot goes from its start to its end in a direction far
-from Make Me a Hanzi's. An unsound split is made again with each part of the character (口 and 合 of
-哈) first fitted to the pixels nearest to its lines, since parts differ in size between styles (口 is
-three times as tall in 叫 in Noto Serif as in Make Me a Hanzi).
-
-If that is unsound too, the lines are placed using whole outlines, since Noto Serif draws nearly every
-stroke as an outline of its own (吧 has eight outlines for seven strokes). Each stroke is given the
-outline that fits it best, with no outline given to two strokes (the Hungarian method) unless their
-lines cross in it (艹), and each outline left over goes to the stroke nearest to it. Each part is then
-fitted to the outlines its strokes were given, and each line placed on its stroke's outlines alone (of
-an outline it shares, on the pixels nearest to it), so that no line runs along another stroke's ink.
-Steps 2 to 4 then follow with these lines: Noto Serif draws 口's top bar with its left side, so that
-𠃍 gets the top bar back from 丨.
-
-Each split is judged as it is before its serifs are given back (step 3), since a serif far from its
-line often marks a poor split (街's first, where two lines run along 圭's bar), and the first split
-sound both before and after is taken. Failing that, the first sound before is taken as it is; failing
-that, the first sound only after (窗).
-
-A split should also keep each line heading where Make Me a Hanzi's does, step by step along its
-length (_astray), since the checks above pass a stroke that holds another stroke's ink while its line
-still points roughly the right way (in 喝, 日's 丨 took the slant of 勹; in 阵, 车's bottom bar took the
-lower curve of 阝). So the ways above are tried first with this check too, made on each split as it
-would be taken and only among the splits that pass the other checks as surely as any found (摊).
-Failing that, the whole-outline ways are tried once more, with each line placed on only the pixels
-of its outlines that are nearer to it than to any other line, and with the check, since such a line
-cannot reach ink in an outline that went to another stroke (号's bar took the slant of 丂's ㇉, which
-Noto Serif draws with the bar). This places 丨 in each 口 of 喜, which Noto Serif draws in one outline
-with 口's top bar: placed on all of that outline, 丨's line turned towards the bar. Failing that too,
-the first split sound without the check is taken, since Noto Serif draws some dots and hooks
-otherwise than Kai (火's first dot curls to the left).
-
-A character the font lacks, or one whose splits are all unsound, keeps Make Me a Hanzi's outlines: 50
-of the course's 2,971 characters in Noto Serif. A split takes up to several seconds, so splits are kept
-in data/glyphs.sqlite; tools/split_glyphs.py makes them all ahead of time.
-"""
+Matches each character outline from the configured hanzi font (such as Noto Serif or Noto Sans
+CJK SC) to Make Me a Hanzi's stroke medians and caches the results in data/glyphs.sqlite;
+characters whose splits fail fall back to Make Me a Hanzi's brush outlines. See docs/writing.md."""
 
 from __future__ import annotations
 
+import atexit
 import dataclasses
 import json
 import re
@@ -82,8 +15,8 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPainterPathStroker,
-                           QPolygonF)
+from PySide6.QtGui import (QColor, QFont, QFontInfo, QFontMetricsF, QImage, QPainter, QPainterPath,
+                           QPainterPathStroker, QPolygonF)
 
 from .paths import DATA
 from .strokes import Character
@@ -187,6 +120,19 @@ def printed(char: Character) -> list[QPainterPath]:
     return [svg_path(d) for d in char.outlines]
 
 
+def _norm_family(family: str) -> str:
+    return " ".join(family.casefold().split())
+
+
+def font_available(family: str | None) -> bool:
+    """Whether `family` is actually installed rather than silently substituted by Qt."""
+    if not family:
+        return False
+    font = QFont(family)
+    font.setPixelSize(EM)
+    return _norm_family(QFontInfo(font).family()) == _norm_family(family)
+
+
 def in_font(char: Character, family: str | None) -> tuple[Character, list[QPainterPath]]:
     """The character with its centre lines moved onto the font's strokes, and one outline per
     stroke in that font; Make Me a Hanzi's if there is no family or the split fails."""
@@ -196,15 +142,33 @@ def in_font(char: Character, family: str | None) -> tuple[Character, list[QPaint
     if key not in _cache:
         found, split = _stored(char, family)
         if not found:
+            if _glyph(char.ch, family) is None:
+                _cache[key] = (char, printed(char))
+                return _cache[key]
             split = _split(char, family)
             _store(char.ch, family, split)
         _cache[key] = split or (char, printed(char))
     return _cache[key]
 
 
+def close_db() -> None:
+    """Close the cached glyphs SQLite connection, if open."""
+    global _db, _db_file
+    if _db is not None:
+        try:
+            _db.close()
+        except sqlite3.Error:
+            pass
+        _db, _db_file = None, None
+
+
+atexit.register(close_db)
+
+
 def _connect() -> sqlite3.Connection:
     global _db, _db_file
     if _db is None or _db_file != CACHE_FILE:
+        close_db()
         CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
         _db, _db_file = sqlite3.connect(CACHE_FILE), CACHE_FILE
         _db.execute("CREATE TABLE IF NOT EXISTS splits(font TEXT NOT NULL, ch TEXT NOT NULL, version INTEGER NOT NULL,"
@@ -223,18 +187,21 @@ def _stored(char: Character, family: str) -> tuple[bool, tuple[Character, list[Q
         return False, None
     if row[1] is None:
         return True, None
-    data = json.loads(row[1])
-    if len(data["medians"]) != len(char.medians):  # the stroke data has changed since
+    try:
+        data = json.loads(row[1])
+        if len(data["medians"]) != len(char.medians) or len(data["outlines"]) != len(char.medians):
+            return False, None
+        outlines = []
+        for rings in data["outlines"]:
+            path = QPainterPath()
+            path.setFillRule(Qt.WindingFill)
+            for ring in rings:
+                path.addPolygon(QPolygonF([QPointF(x, y) for x, y in ring]))
+                path.closeSubpath()
+            outlines.append(path)
+        medians = [[(x, y) for x, y in m] for m in data["medians"]]
+    except (sqlite3.Error, ValueError, KeyError, TypeError):
         return False, None
-    outlines = []
-    for rings in data["outlines"]:
-        path = QPainterPath()
-        path.setFillRule(Qt.WindingFill)
-        for ring in rings:
-            path.addPolygon(QPolygonF([QPointF(x, y) for x, y in ring]))
-            path.closeSubpath()
-        outlines.append(path)
-    medians = [[(x, y) for x, y in m] for m in data["medians"]]
     return True, (dataclasses.replace(char, medians=medians), outlines)
 
 
@@ -249,35 +216,39 @@ def encode(split: tuple[Character, list[QPainterPath]] | None) -> str | None:
 
 def store_encoded(rows: list[tuple[str, str, str | None]]) -> None:
     """Store (font, character, encoded split) rows made by this version."""
-    try:
-        db = _connect()
+    db = _connect()
+    with db:
         db.executemany("INSERT OR REPLACE INTO splits VALUES (?, ?, ?, ?)",
                        [(family, ch, VERSION, data) for family, ch, data in rows])
-        db.commit()
-    except sqlite3.Error:
-        pass
 
 
 def _store(ch: str, family: str, split: tuple[Character, list[QPainterPath]] | None) -> None:
-    store_encoded([(family, ch, encode(split))])
+    try:
+        store_encoded([(family, ch, encode(split))])
+    except sqlite3.Error:
+        pass
 
 
 def _glyph(ch: str, family: str) -> QPainterPath | None:
     font = QFont(family)
     font.setPixelSize(EM)
+    if _norm_family(QFontInfo(font).family()) != _norm_family(family):
+        return None
     if not QFontMetricsF(font).inFontUcs4(ord(ch)):
         return None
     path = QPainterPath()
     path.addText(0, ASCENT * EM, font, ch)
-    return path
+    return None if path.isEmpty() else path
 
 
 def _shapes(glyph: QPainterPath) -> list[QPainterPath]:
     """The glyph's outlines, each with any holes inside it (the inside of Noto Sans's 口)."""
-    polys = [p for p in glyph.toSubpathPolygons() if len(p) >= 3]
+    polys = [p for p in glyph.toSubpathPolygons() if len(p) >= 4]
     if not polys:
         return []
     areas = [_area(p) for p in polys]
+    if not any(areas):
+        return []
     outer = np.sign(max(areas, key=abs))
     shells = [i for i, a in enumerate(areas) if np.sign(a) == outer]
     shapes = {i: [polys[i]] for i in shells}
@@ -300,7 +271,7 @@ def _shapes(glyph: QPainterPath) -> list[QPainterPath]:
 def _rings(path: QPainterPath) -> list[tuple[QPolygonF, bool]]:
     """A path's closed outlines (none crossing another), each marked as a hole or not by how
     deeply it is nested."""
-    polys = [p for p in path.toSubpathPolygons() if len(p) >= 3]
+    polys = [p for p in path.toSubpathPolygons() if len(p) >= 4]
     return [(p, sum(q.containsPoint(p[0], Qt.OddEvenFill) for j, q in enumerate(polys) if j != i) % 2 == 1)
             for i, p in enumerate(polys)]
 
@@ -630,7 +601,7 @@ def _leg_owner(piece: QPainterPath, shapes: list[np.ndarray], strokes: list[int]
     if spread[1] < LEG ** 2 * max(spread[0], 1e-9):  # (a rectangle's spreads are as its sides squared)
         return set(strokes)
     axis = axes[:, 1]
-    length, width = np.sqrt(12 * spread[1]), np.sqrt(12 * spread[0])
+    length, width = np.sqrt(12 * max(0.0, float(spread[1]))), np.sqrt(12 * max(0.0, float(spread[0])))
     if length < LEG_LENGTH:  # the cap on 什's 丨, which 丿 runs along
         return set(strokes)
     middle = np.array([centre - axis * length / 2, centre + axis * length / 2])
@@ -749,8 +720,10 @@ def _cut_at_corners(shape: QPainterPath) -> list[QPainterPath]:
                 if reach is None or not 3 < reach < CUT_REACH:
                     continue
                 side = np.array([-way[1], way[0]]) * 0.5
-                end = at + way * reach
-                cuts.addPolygon(QPolygonF([QPointF(*q) for q in (at + side, end + side, end - side, at - side)]))
+                overshoot = 1.0
+                start = at - way * overshoot
+                end = at + way * (reach + overshoot)
+                cuts.addPolygon(QPolygonF([QPointF(*q) for q in (start + side, end + side, end - side, start - side)]))
                 cuts.closeSubpath()
     if cuts.isEmpty():
         return [shape]
@@ -785,6 +758,8 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
     masks = [_mask(s) for s in shapes]
     ink = np.any(masks, axis=0)
     ys, xs = np.nonzero(ink)
+    if not len(ys):
+        return None
     points = np.stack([(xs + 0.5) * EM / RASTER, (ys + 0.5) * EM / RASTER], 1)
     run_map = _runs(ink)
     runs = run_map[:, ys, xs]
@@ -878,6 +853,8 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
             if len(columns) < n:
                 return None, None
             cost = costs()
+            if cost.size == 0:
+                return None, None
             mean = np.array([cost[inside].mean(0) if inside.any() else cost.max(0) for inside in insides])
             owners = [set() for _ in shapes]
             for k, s in enumerate(columns[_assign(mean[columns].T)]):
@@ -1023,7 +1000,7 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
 
     plainly = [(False, False), (True, False)]
     return (first_sound(plainly, True) or first_sound([(True, True)], True)
-            or first_sound(plainly, False))
+            or first_sound(plainly, False) or first_sound([(True, True)], False))
 
 
 def _join(given: list[tuple[QPainterPath, set[int]]], lines: list[np.ndarray]) -> set[int]:
@@ -1174,10 +1151,15 @@ def _astray(line: np.ndarray, median: np.ndarray) -> float:
         along = np.cumsum(turn[i - 1])
         total[i, 1:] = along + np.minimum.accumulate(before - along)
     i, j, run, longest = len(a), len(b), 0, 0
+    step_bad = True
     while i and j:  # back along the matching with least turning
-        run = run + 1 if turn[i - 1, j - 1] > ASKEW else 0
-        longest = max(longest, run)
-        i, j = min(((i - 1, j - 1), (i - 1, j), (i, j - 1)), key=lambda p: total[p])
+        step_bad = step_bad and bool(turn[i - 1, j - 1] > ASKEW)
+        ni, nj = min(((i - 1, j - 1), (i - 1, j), (i, j - 1)), key=lambda p: total[p])
+        if ni < i:  # count only actual advances along `line`, not horizontal steps along `median`
+            run = run + 1 if step_bad else 0
+            longest = max(longest, run)
+            step_bad = True
+        i, j = ni, nj
     return longest * COURSE_STEP
 
 
@@ -1194,10 +1176,12 @@ def _sound(char: Character, outlines: list[QPainterPath], printed_char: Characte
     for line, median in zip(lines, printed_char.medians if printed_char else ()):
         median = np.array(median, float)
         u, v = line[-1] - line[0], median[-1] - median[0]
-        if (np.linalg.norm(np.diff(median, axis=0), axis=1).sum() >= LONG
-                and (u @ v < np.cos(np.radians(TURNED)) * np.linalg.norm(u) * np.linalg.norm(v)
-                     or along and _astray(line, _drop_entry(median)) > ASTRAY)):
-            return False
+        if np.linalg.norm(np.diff(median, axis=0), axis=1).sum() >= LONG:
+            nu, nv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+            if nv > 1e-6 and (nu <= 1e-6 or u @ v < np.cos(np.radians(TURNED)) * nu * nv):
+                return False
+            if along and _astray(line, _drop_entry(median)) > ASTRAY:
+                return False
     on_ink = _grown(np.any([_mask(path) for path in outlines], axis=0), INK_REACH)
     for line in lines:
         along = _dense(line, 4)

@@ -212,15 +212,17 @@ def parse_typed(text: str) -> list[Syllable] | None:
     for chunk in re.split(r"[\s'’\-·,，]+", text):
         if not chunk:
             continue
-        runs = re.findall(r"([^\d\s]+)(\d?)", chunk)
+        runs = re.findall(r"([^\d\s]+)([0-5]?)", chunk)
         if "".join(a + b for a, b in runs) != chunk:
             return None
-        for letters, digit in runs:
+        for r_idx, (letters, digit) in enumerate(runs):
             base, tones = _letters_and_tones(letters)
-            if base == "r" and out:  # "dian3r": erhua typed after the tone number
-                prev = out[-1]
-                out[-1] = Syllable(prev.base + "r", prev.tone)
-                continue
+            if base == "r":  # "dian3r": erhua typed after the tone number, within the same chunk
+                if r_idx > 0 and not digit and out and out[-1].base != "er" and not out[-1].base.endswith("r"):
+                    prev = out[-1]
+                    out[-1] = Syllable(prev.base + "r", prev.tone, prev.known)
+                    continue
+                return None
             seg = segment(base)
             pieces = ([(s, True) for s in seg] if seg is not None
                       else _segment_misspelt(base, [t > 0 for t in tones], bool(digit), alone=len(runs) == 1))
@@ -250,6 +252,7 @@ class CheckResult:
     readable: bool
     syllables: list[SyllableCheck] = field(default_factory=list)
     tones_given: bool = False
+    tones_tested: bool = True
 
     @property
     def sounds_ok(self) -> bool:
@@ -260,19 +263,40 @@ class CheckResult:
         return self.sounds_ok and self.tones_given and all(s.tone_ok for s in self.syllables)
 
 
-def tone_accepted(expected: list[Syllable], i: int, typed_tone: int) -> bool:
+_SANDHI_DATES = frozenset("月号")
+_SANDHI_NUMERALS = frozenset("零〇一二三四五六七八九十两第")
+
+
+def tone_accepted(expected: list[Syllable], i: int, typed_tone: int, hanzi: str = "") -> bool:
     """Whether a tone typed for the i-th of the expected syllables counts as right: the tone
     written, or the tone speech changes it to (一 yí/yì, 不 bú, a third tone before a third)."""
     e = expected[i]
     if typed_tone == e.tone:
         return True
-    # Tone changes people write as they say them: 一 yí/yì, 不 bú, and 3-3 -> 2-3.
-    if e.plain == "yi" and e.tone == 1 and typed_tone in (2, 4):
+    if i + 1 >= len(expected):
+        return False
+    nxt_tone = expected[i + 1].tone
+    chars = "".join(c for c in hanzi if "\u3400" <= c <= "\u9fff") if hanzi else ""
+    aligned = bool(chars) and (len(chars) == len(expected) or (len(chars) == len(expected) + 1 and chars.endswith("儿")))
+    ch = chars[i] if aligned else ""
+    prev_ch = chars[i - 1] if aligned and i > 0 else ""
+    next_ch = chars[i + 1] if aligned and i + 1 < len(chars) else ""
+    # Tone changes people write as they say them: 3-3 -> 2-3, 不 bú before 4th, 一 yí/yì.
+    if e.tone == 3 and typed_tone == 2 and nxt_tone == 3:
         return True
-    if e.plain == "bu" and e.tone == 4 and typed_tone == 2:
-        return True
-    if e.tone == 3 and typed_tone == 2 and i + 1 < len(expected) and expected[i + 1].tone == 3:
-        return True
+    if e.plain == "bu" and e.tone == 4 and typed_tone == 2 and nxt_tone == 4:
+        if not aligned or ch == "不":
+            return True
+    if e.plain == "yi" and e.tone == 1:
+        if aligned and (ch != "一" or prev_ch in _SANDHI_NUMERALS
+                        or next_ch in _SANDHI_DATES or next_ch in _SANDHI_NUMERALS):
+            return False
+        if nxt_tone == 4 and typed_tone == 2:
+            return True
+        if nxt_tone in (1, 2, 3) and typed_tone == 4:
+            return True
+        if nxt_tone == NEUTRAL and typed_tone in (2, 4):
+            return True
     return False
 
 
@@ -280,9 +304,9 @@ def _cost(e: Syllable, t: Syllable) -> float:
     """What taking a typed syllable for an expected one costs an alignment: nothing for the same
     sounds, half for the same initial or the same final, else as much as a syllable left out or
     one too many."""
-    if t.plain == e.plain:
+    if t.base == e.base:
         return 0.0
-    (ei, ef), (ti, tf) = split_initial(e.plain), split_initial(t.plain)
+    (ei, ef), (ti, tf) = split_initial(e.base), split_initial(t.base)
     return 0.5 if ei == ti or ef == tf else 1.0
 
 
@@ -316,7 +340,7 @@ def align(expected: list[Syllable], typed: list[Syllable]) -> list[tuple[int | N
     return pairs[::-1]
 
 
-def check(expected_pinyin: str, typed_text: str, tones: bool = True) -> CheckResult:
+def check(expected_pinyin: str, typed_text: str, tones: bool = True, hanzi: str = "") -> CheckResult:
     """The pinyin typed checked against the word's, syllable by syllable, each syllable typed set
     against the word's by `align`. The result has one check for each of the word's syllables, in
     its order, then one for each syllable too many. With `tones` False (tones not tested), every
@@ -324,23 +348,23 @@ def check(expected_pinyin: str, typed_text: str, tones: bool = True) -> CheckRes
     try:
         expected = split_marked(expected_pinyin)
     except ValueError:
-        return CheckResult(readable=False)
+        return CheckResult(readable=False, tones_tested=tones)
     typed = parse_typed(typed_text)
     if typed is None:
-        return CheckResult(readable=False)
-    tones_given = any(t.tone is not None for t in typed) or not tones
-    result = CheckResult(readable=True, tones_given=tones_given)
+        return CheckResult(readable=False, tones_tested=tones)
+    tones_given = any(t.tone is not None for t in typed) or not tones or all(e.tone == NEUTRAL for e in expected)
+    result = CheckResult(readable=True, tones_given=tones_given, tones_tested=tones)
     pairs = align(expected, typed)
     matched = {ei: ti for ei, ti in pairs if ei is not None}
     for i, e in enumerate(expected):
         t = typed[matched[i]] if matched[i] is not None else None
-        sound_ok = t is not None and t.plain == e.plain
+        sound_ok = t is not None and t.base == e.base
         tone_ok: bool | None = None
         if t is not None and not tones:
             tone_ok = True
         elif t is not None and tones_given:
             typed_tone = t.tone if t.tone is not None else NEUTRAL
-            tone_ok = tone_accepted(expected, i, typed_tone)
+            tone_ok = tone_accepted(expected, i, typed_tone, hanzi)
         result.syllables.append(SyllableCheck(e, t, sound_ok, tone_ok))
     for ei, ti in pairs:
         if ei is None:  # a syllable too many

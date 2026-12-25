@@ -1,66 +1,13 @@
-"""
-Judging a word said into the microphone: whether each syllable's initial, final and tone were the
-word's.
+"""Judging and scoring spoken Mandarin words against speech-model frame probabilities.
 
-`assess` takes the speech model's label probabilities for each 10 ms of a recording (listen.py), the
-recording itself and the word's pinyin. A recording is no try at the word, and nothing is heard in it,
-if it holds too little speech (LEAST_FRAMES) or too much: over LONGEST_S and PER_SYLLABLE_S a
-syllable, or SPARE syllables more than the word has. (Native speakers take at most 0.9 s over a word
-of one or two syllables, and at most two syllables too many are heard in theirs; a video talking in
-the room gives ten in two seconds.) Otherwise it finds where each sound of the word lies in the
-recording (phones.align), and judges each syllable:
-
-- The initial and the final by how likely the model finds the word's own sound over its stretch of
-  the recording, among the initials or among the finals whatever their tone. It is right if it is the
-  likeliest there, or the next likeliest and at least SOUND_LEAST likely, or at least SOUND_OK likely;
-  otherwise the likeliest is what was heard instead ("l" for "n", "an" for "ang"). The model takes one
-  sound for its neighbour often enough in a word said alone and slowly (t for b, ao for a) that the
-  next likeliest still passes, but not when the model is all but sure of the other (x at 98% and sh
-  at 1% is x).
-- The tone by the model's say for each tone, summed over the finals, across the final's stretch and
-  across each third of it (a third tone said in full is low and then rises, which the model hears as a
-  third tone followed by a second). The model learned its tones from running speech, where a third
-  tone never rises and a tone is known by its neighbours, so what it says of a word said alone is put
-  right by a small classifier (`ToneModel`, tone_model.json) trained on recordings of single words by
-  native speakers (tools/train_tones.py). It takes those probabilities, the syllable's length and
-  whether it is a word of its own, a word's last syllable or one before, and gives how likely each of
-  the five tones is. The word's own tone is right if it is at least TONE_OK likely (the neutral tone,
-  which speakers from Taiwan seldom use, half that); otherwise the likeliest is what was heard. A tone
-  that speech changes counts as right either way (pinyin.tone_accepted: 不 bú, 一 yí and yì, a third
-  tone before a third).
-
-Measured on 640 syllables in 420 recordings of course words by twelve native speakers (Lingua Libre):
-a sound is called wrong in 6% of the syllables, and a tone in 5%, when each speaker is judged by a
-classifier trained on the others. So the judge is wrong about one right syllable in ten, and nine
-recordings in ten pass as the word they say; the result page lets a word heard wrongly be counted as
-said rightly (as it does a meaning, and it then scores as a word heard rightly does). A tone other
-than the word's passes in 7% of cases, and a recording passes as another word in 1 of 420. Tones are
-least sure in a word of one syllable: there a second tone passes for a third in two cases of five, and
-a third for a second or a fourth, or a fourth for a third, in one of four, since a third tone said
-alone either dips and rises like a second or stays low and falls like a fourth. The neutral tone is
-judged loosely, because many of the speakers (those from Taiwan) say such syllables in full.
-tools/check_speaking.py and tools/train_tones.py measure all this again.
-
-A word heard rightly in every part scores from SPEAK_RIGHT (75%, the mark for right, as for writing)
-to 100%, by how sure the judge was: the mean of how likely it found each part to be the word's own, a
-part counting by what it is worth (INITIAL_COST, FINAL_COST, TONE_COST). Native speakers' recordings
-score 98% at the median and 92% or more nine times in ten, so the score says how much like theirs the
-word sounded to the judge; the result page names the part it was least sure of. It is not a teacher's
-mark: the judge is least sure of what it hears worst (a third tone said alone), whoever says it. A
-word with a part wrong scores as typed pinyin does (grading.py), and never as much as a word heard
-rightly: each syllable is worth 1, and loses INITIAL_COST for a wrong initial, FINAL_COST for a wrong
-final and TONE_COST for a wrong tone (a tone counts only with the final right), and the try loses
-PINYIN_COST times the share lost. So one tone wrong in a word of one syllable scores 57%, and a word
-has to be said rightly throughout to be right. Numpy only: the tests need no speech model.
-
-The pitch of each syllable is kept for drawing (pitch.follow), in semitones about the middle of the
-voice (`Voice`: the range a voice has been heard to speak in). It has no say in the tone: a third tone
-is often said in a creak that has no pitch to follow.
-"""
+Aligns Charsiu phone probabilities (listen.py, phones.py), classifies tones with the single-word
+tone model (tone_model.json), tracks speaker pitch range (pitch.py), and scores each syllable using
+numpy only so tests need no speech model. See docs/speaking.md and docs/speech-models.md."""
 
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -75,6 +22,7 @@ from .memory import SPEAK_RIGHT
 
 SOUND_OK = 0.1  # a sound this likely over its stretch is right, even if two others are likelier
 SOUND_LEAST = 0.02  # and the likeliest but one is right only if it is at least this likely
+SOUND_MASS = 0.1  # at least this much probability must lie in the candidate group (not silence)
 TONE_OK = 0.1  # a tone this likely is right
 SPEECH = 0.5  # a frame is speech when silence is less likely than this
 LEAST_FRAMES = 6  # speech shorter than this (60 ms) is no word
@@ -107,14 +55,21 @@ class Voice:
 
     def learn(self, hz: np.ndarray) -> None:
         """Take an utterance's voiced pitch into the range."""
+        hz = np.asarray(hz, dtype=float)
+        hz = hz[np.isfinite(hz) & (hz > 0)]
         if len(hz) < 10:
             return
-        low, high = np.percentile(hz, [5, 95])
-        share = 1 / min(self.said + 1, VOICE_MEMORY)
-        if self.said:  # in semitones, so the average is of what is heard
+        low, high = float(np.percentile(hz, 5)), float(np.percentile(hz, 95))
+        if low <= 0 or high <= 0:
+            return
+        if self.said > 0 and self.low > 0 and self.high > 0:  # in semitones, so the average is of what is heard
+            share = 1 / min(self.said + 1, VOICE_MEMORY)
             low = self.low * (low / self.low) ** share
             high = self.high * (high / self.high) ** share
-        self.low, self.high, self.said = float(low), float(high), self.said + 1
+            self.said += 1
+        else:
+            self.said = 1
+        self.low, self.high = float(low), float(high)
 
     @classmethod
     def load(cls, path: Path) -> "Voice":
@@ -125,7 +80,13 @@ class Voice:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(self)), encoding="utf-8")
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(json.dumps(asdict(self)), encoding="utf-8")
+            os.replace(tmp, path)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
 
 @dataclass
@@ -146,10 +107,11 @@ class Said:
     initial_p: float | None = None
     final_p: float = 1.0
     tone_p: float = 1.0
+    erhua_ok: bool = True
 
     @property
     def sound_ok(self) -> bool:
-        return self.initial_ok and self.final_ok
+        return self.initial_ok and self.final_ok and self.erhua_ok
 
     @property
     def spelt(self) -> str:
@@ -159,9 +121,11 @@ class Said:
         """What the syllable is worth with its wrong parts taken off, as for typed pinyin."""
         lost = (0 if self.initial_ok else INITIAL_COST)
         if not self.final_ok:
-            lost += FINAL_COST + TONE_COST
+            lost += FINAL_COST + (TONE_COST if tones else 0)
         elif tones and not self.tone_ok:
             lost += TONE_COST
+        if self.final_ok and not self.erhua_ok:
+            lost += FINAL_COST
         return max(0.0, 1 - lost)
 
     def parts(self, tones: bool = True) -> list[tuple[str, bool, float, float]]:
@@ -194,7 +158,7 @@ class Heard:
     def right(self, tones: bool = True) -> bool:
         """Whether every sound and tone of the word was heard as the word's."""
         return self.found and bool(self.syllables) and all(
-            ok for s in self.syllables for _, ok, _, _ in s.parts(tones))
+            s.erhua_ok and all(ok for _, ok, _, _ in s.parts(tones)) for s in self.syllables)
 
     def sureness(self, tones: bool = True) -> float:
         """How sure the judge was that the parts were the word's, from 0 to 1: the mean of how
@@ -212,7 +176,7 @@ class Heard:
         return k, name, p
 
     def score(self, tones: bool = True, accepted: bool = False) -> float:
-        """The try's score from 0 to 1 (see the top of this file); with `tones` False (tones not
+        """The try's score from 0 to 1 (see docs/speaking.md); with `tones` False (tones not
         tested) no tone counts either way. `accepted`: the word was heard wrong and accepted as
         said right, so it scores as a word heard right, by how sure the judge was."""
         if not self.found or not self.syllables:
@@ -233,9 +197,36 @@ class Heard:
                 out.append(("final", own.finals[-1], said.final))
         return tuple(out) if self.found else ()
 
+    @staticmethod
+    def _spelt_syllable(s: Said, expected: py.Syllable | None = None) -> str:
+        exp_plain = expected.plain if expected is not None else ""
+        if s.final_ok:
+            base = ph.spelt(s.initial, s.final, exp_plain if s.initial_ok else "")
+        else:
+            base = s.spelt
+            if exp_plain and base == exp_plain:
+                base = ph.spelt(s.initial, s.final, disambiguate=True)
+        if expected is not None and expected.plain != expected.base and s.erhua_ok:
+            base += "r"
+        return base
+
     def numbered(self) -> str:
         """What was heard as pinyin with tone numbers ("ni3hao2"), "" if nothing was."""
-        return "".join(f"{s.spelt.replace('ü', 'v')}{s.tone}" for s in self.syllables) if self.found else ""
+        if not self.found:
+            return ""
+        try:
+            expected = py.split_marked(self.pinyin)
+        except ValueError:
+            expected = []
+        out = []
+        for i, s in enumerate(self.syllables):
+            exp = expected[i] if i < len(expected) else None
+            base = self._spelt_syllable(s, exp).replace("ü", "v")
+            if exp is not None and exp.plain != exp.base and s.erhua_ok and base.endswith("r"):
+                out.append(f"{base[:-1]}{s.tone}r")
+            else:
+                out.append(f"{base}{s.tone}")
+        return "".join(out)
 
     def check(self, tones: bool = True) -> py.CheckResult:
         """The syllables heard set against the word's, as typed pinyin is (for showing the result)."""
@@ -246,13 +237,21 @@ class Heard:
         if not self.found or len(expected) != len(self.syllables):
             return py.CheckResult(readable=False)
         return py.CheckResult(readable=True, tones_given=True, syllables=[
-            py.SyllableCheck(e, py.Syllable(s.spelt, s.tone), s.sound_ok, s.tone_ok or not tones)
+            py.SyllableCheck(e, py.Syllable(self._spelt_syllable(s, e), s.tone), s.sound_ok, s.tone_ok or not tones)
             for e, s in zip(expected, self.syllables)])
 
     def describe(self) -> str:
         if not self.found:
             return f"{self.pinyin}: nothing heard"
-        said = " ".join(f"{py.mark(s.spelt, s.tone)}{'' if s.sound_ok and s.tone_ok else '*'}" for s in self.syllables)
+        try:
+            expected = py.split_marked(self.pinyin)
+        except ValueError:
+            expected = []
+        said = " ".join(
+            f"{py.mark(self._spelt_syllable(s, expected[i] if i < len(expected) else None), s.tone)}"
+            f"{'' if s.sound_ok and s.tone_ok else '*'}"
+            for i, s in enumerate(self.syllables)
+        )
         tones = " | ".join(" ".join(f"{t}:{p:.2f}" for t, p in zip(ph.TONES, s.tones)) for s in self.syllables)
         return f"{self.pinyin}: heard {said}, score {self.score():.0%}  (tones {tones})"
 
@@ -331,21 +330,29 @@ def _position(k: int, n: int) -> str:
 
 def _likeliest(likely: np.ndarray, names: list[str] | tuple[str, ...], own: str) -> tuple[bool, str, float]:
     """Whether the word's own sound is right, going by how likely each sound of its kind is over
-    its stretch (it is the likeliest, the next likeliest and SOUND_LEAST likely, or SOUND_OK
-    likely), the sound heard, and how likely the word's own was."""
+    its stretch: requires at least SOUND_MASS total probability in the group and SOUND_LEAST raw
+    probability for `own` so omitted sounds aligned to silence frames cannot pass, then judges
+    within the group (likeliest, next likeliest and SOUND_LEAST, or SOUND_OK). Returns (ok, sound
+    heard, raw probability of `own`)."""
     at = names.index(own)
-    higher = int((likely > likely[at]).sum())
-    ok = higher == 0 or (higher == 1 and likely[at] >= SOUND_LEAST) or likely[at] >= SOUND_OK
-    return bool(ok), own if ok else names[int(likely.argmax())], float(likely[at])
+    raw = float(likely[at])
+    mass = float(likely.sum())
+    if mass < SOUND_MASS or raw < SOUND_LEAST:
+        return False, names[int(likely.argmax())], raw
+    norm = likely / mass
+    higher = int((norm > norm[at]).sum())
+    ok = higher == 0 or (higher == 1 and norm[at] >= SOUND_LEAST) or norm[at] >= SOUND_OK
+    return bool(ok), own if ok else names[int(norm.argmax())], raw
 
 
 # ---------------------------------------------------------------- the judgement
 def assess(logp: np.ndarray, audio: np.ndarray, pinyin: str, voice: Voice | None = None,
-           tones: ToneModel | None = None) -> Heard:
-    """What was said in a recording of the word with this pinyin (see the top of this file):
-    `logp` the speech model's log-probabilities for each frame, `audio` the samples at 16 kHz.
-    With a `voice`, the pitch is placed in its range, and the voice learns from the recording.
-    `tones`: the tone classifier, if not the one in tone_model.json."""
+           tones: ToneModel | None = None, hanzi: str = "") -> Heard:
+    """Assess a spoken recording of the word with this pinyin (see docs/speaking.md):
+    `logp` is the speech model's frame log-probabilities and `audio` is 16 kHz samples.
+    With a `voice`, pitch is placed in its range and updates the voice model.
+    `tones`: override for the default classifier in tone_model.json.
+    `hanzi`: optional characters for accurate 一/不 tone-sandhi rules."""
     word = ph.word_sounds(pinyin)
     if word is None:
         return Heard.nothing(pinyin)
@@ -361,7 +368,7 @@ def assess(logp: np.ndarray, audio: np.ndarray, pinyin: str, voice: Voice | None
         return Heard.nothing(pinyin)
     f0 = pitch.follow(audio)
     f0 = np.append(f0, np.full(max(0, len(p) - len(f0)), np.nan))[: len(p)]
-    voiced = f0[~np.isnan(f0)]
+    voiced = pitch.clean(f0[~np.isnan(f0)])
     if voice is not None and voice.known:  # the middle of the voice, and its bottom and top about that
         middle = float(np.sqrt(voice.low * voice.high))
         half = max(LEAST_SPAN, 12 * float(np.log2(voice.high / voice.low))) / 2
@@ -376,16 +383,28 @@ def assess(logp: np.ndarray, audio: np.ndarray, pinyin: str, voice: Voice | None
         a, b = finals[0].start, finals[-1].end
         initial, initial_ok, initial_p = sounds.initial, True, None
         if first is not None:
-            initial_ok, initial, initial_p = _likeliest(p[first.start: first.end][:, ph.INITIAL_IDS].mean(axis=0),
-                                                        initials, sounds.initial)
+            init_p = p[first.start: first.end][:, ph.INITIAL_IDS].mean(axis=0)
+            initial_ok, initial, initial_p = _likeliest(init_p, initials, sounds.initial)
+            if not initial_ok and float(init_p.sum()) < SOUND_MASS:
+                initial = None
         final, final_ok, final_p = sounds.finals[-1], True, 1.0
         for g, name in zip(finals, sounds.finals):  # weng is two: u and eng
             ok, said, sure = _likeliest(p[g.start: g.end][:, ph.FINAL_IDS].sum(axis=2).mean(axis=0), ph.FINALS, name)
             final_ok, final_p = final_ok and ok, min(final_p, sure)
             if not ok:
                 final = said
+        erhua_ok = True
+        if sounds.erhua:
+            rr = next((g for g in mine if g.phone == "rr"), None)
+            if rr is not None:
+                rr_frames = p[rr.start: rr.end]
+                rr_p = float(rr_frames[:, ph.INDEX["rr"]].mean())
+                non_sil = float((1.0 - rr_frames[:, ph.SIL_ID]).mean())
+                erhua_ok = rr_p >= SOUND_LEAST and non_sil >= SOUND_MASS
+            else:
+                erhua_ok = False
         likely = tone_probabilities(tone_evidence(p, a, b, _position(k, len(word))), tones)
-        own = max((t for t in ph.TONES if py.tone_accepted(expected, k, t)), key=lambda t: likely[t - 1])
+        own = max((t for t in ph.TONES if py.tone_accepted(expected, k, t, hanzi=hanzi)), key=lambda t: likely[t - 1])
         tone_ok = bool(likely[own - 1] >= (TONE_OK / 2 if sounds.tone == py.NEUTRAL else TONE_OK))
         tone = sounds.tone if tone_ok else int(likely.argmax()) + 1
         hz = pitch.clean(f0[a:b][~np.isnan(f0[a:b])])
@@ -394,7 +413,7 @@ def assess(logp: np.ndarray, audio: np.ndarray, pinyin: str, voice: Voice | None
                         [round(float(x), 3) for x in likely], round(mine[0].start * ph.FRAME_S, 2),
                         round(mine[-1].end * ph.FRAME_S, 2), drawn,
                         None if initial_p is None else round(initial_p, 3), round(final_p, 3),
-                        round(float(likely[own - 1]), 3)))
-    if voice is not None:
+                        round(float(likely[own - 1]), 3), erhua_ok))
+    if voice is not None and out:
         voice.learn(voiced)
     return Heard(pinyin, out, True, -half, half)

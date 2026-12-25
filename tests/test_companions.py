@@ -19,11 +19,6 @@ XIHUAN, XI, HUAN = "L1-0388", "C-喜", "C-欢"  # 喜欢; 喜 and 欢, which the
 DE = "L2-0118"  # 得 de, as in 觉得
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 def wid(store, hanzi):
     return store.db.execute("SELECT id FROM c.words WHERE hanzi=? AND source='hsk' ORDER BY ord", (hanzi,)).fetchone()[0]
 
@@ -124,3 +119,17 @@ def test_a_word_brought_with_a_compound_counts_for_no_level_reached(store):
     store.learn(XIE, store.study_day())  # 些, an HSK 4 word
     store.learn(ZHEXIE, store.study_day())
     assert store._level_reached() == 1
+
+
+def test_bring_characters_only_owes_fresh_and_late_characters_precede_other_readings(store):
+    day = store.study_day()
+    begin(store, "这", "那", "一", "有", "地")  # 地 de begun -> 地 dì is in other_readings()
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0))
+    # XIE already waiting as a regular new-word step: pulling it before ZHEXIE must NOT mark it as a companion
+    s.queue = [Step("intro", ZHEXIE), Step("intro", XIE)]
+    assert s.current() == Step("intro", XIE)
+    assert store.db.execute("SELECT count(*) FROM companions WHERE word_id=?", (XIE,)).fetchone() == (0,)
+    # Late characters owed with a begun compound must not be crowded out by other_readings()
+    begin(store, "喜欢")
+    store.owe_companions([XI, HUAN], XIHUAN, day - timedelta(days=1))
+    assert store.next_new(2) == [XI, HUAN]

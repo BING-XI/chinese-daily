@@ -28,11 +28,6 @@ class Speech:
 
 
 @pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture
 def store(tmp_path):
     """The course's first 80 words, learned three days ago: due for reading today."""
     store = Store(progress_path=tmp_path / "p.sqlite")
@@ -107,11 +102,12 @@ def test_a_sentences_page_asks_for_its_english_and_marks_it(app, store):
     win.render()
     assert win.title.text() == "Sentence" and win.sentence_box.placeholderText() == "English"
     assert html.escape(sent.en) not in page_text(win)
-    win.sentence_box.setText(sent.en)
-    win._enter()  # within the pause after the page appears: nothing
+    assert footer_buttons(win) == {"Check  ⏎": False}
+    win._enter()  # untouched page within TEST_PAUSE: accidental Enter is blocked
     assert win.sentence_try is None
-    win.shown_at -= 2
-    win._enter()
+    win.sentence_box.setText(sent.en)
+    assert footer_buttons(win) == {"Check  ⏎": True}  # typing unlocks Check immediately
+    win._enter()  # typed answer checks immediately without waiting for TEST_PAUSE
     assert win.sentence_try.mark == 1.0 and "Your English" in page_text(win)
     assert rich("<b>✓&nbsp;100%</b>") in page_text(win)  # the share of its content words (their request of 2026-12-15)
     assert page_text(win).count(html.escape(sent.en)) == 2  # the sentence's own, and yours
@@ -207,7 +203,7 @@ def test_an_answer_waits_for_its_grade_from_the_grading_process_then_shows_and_r
     win._enter()
     assert marker.asked == [(sent.zh, sent.en, sent.en)]
     assert rich(f"<b>⋯</b>&nbsp;&nbsp;{html.escape(sent.en)}") in page_text(win)
-    assert footer_buttons(win) == {"Next  ⏎": False}  # no Back or Accept my answer either
+    assert footer_buttons(win) == {"Use quick check": True, "Next  ⏎": False}  # no Back or Accept my answer either
     win._enter()  # Next waits for the grade
     win.accept_meaning()  # and so does A
     assert store.sentences_done(store.study_day()) == 0 and not win.sentence_try.accepted
@@ -249,6 +245,47 @@ def test_an_answer_graded_nearly_right_can_be_accepted_and_keeps_its_percentage(
     win._enter()
     assert store.db.execute("SELECT mark, accepted, score, grader FROM sentence_tries").fetchall() == [
         (1.0, 1, 0.5, translation.NLI_MODEL)]
+
+
+def test_use_quick_check_resolves_slow_sentence_grade_immediately_and_ignores_late_grade(app, store):
+    from PySide6.QtWidgets import QPushButton
+
+    from chinese_daily import translation
+    from chinese_daily import window as window_module
+
+    marker = Marker()
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=3, drawing=False, speech=False),
+                                     Speech(), marker=marker)
+    win.resize(900, 900)
+    win.open()
+    win.start()
+    sent = a_sentence(store)
+    win.session.queue = [Step("sentence", sent.id)]
+    win.render()
+    win.sentence_box.setText(sent.en)
+    win._enter()
+    assert win._grading() and win.sentence_try.asked == 1
+    assert footer_buttons(win) == {"Use quick check": True, "Next  ⏎": False}
+
+    # Click "Use quick check" to fall back immediately to local word grading
+    btn = next(b for b in win.footer.findChildren(QPushButton) if b.text() == "Use quick check" and b.isVisibleTo(win))
+    btn.click()
+    assert not win._grading()
+    assert win.sentence_try.asked is None
+    assert win.sentence_try.grader == translation.WORDS
+    assert win.sentence_try.mark == 1.0 and win.sentence_try.score == 1.0
+    assert rich("<b>✓&nbsp;100%</b>") in page_text(win)
+    assert footer_buttons(win) == {"Next  ⏎": True, **({"Back": True} if win.kept else {})}
+
+    # Late async grade for the skipped request must be ignored
+    marker.graded.emit(1, translation.Grade(0.0, 0.0, "slow-llm"))
+    assert win.sentence_try.mark == 1.0 and win.sentence_try.score == 1.0
+    assert win.sentence_try.grader == translation.WORDS
+
+    win._enter()
+    assert store.db.execute("SELECT typed, mark, score, grader FROM sentence_tries").fetchall() == [
+        (sent.en, 1.0, 1.0, translation.WORDS)
+    ]
 
 
 def test_with_meanings_not_tested_a_sentence_is_only_shown(app, store):

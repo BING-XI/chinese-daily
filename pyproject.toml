@@ -1,7 +1,7 @@
 [project]
 name = "chinese-daily"
 version = "0.1.0"
-description = "A KDE tray app with a daily Chinese lesson: memory-scored reading, writing and speaking tests"
+description = "A desktop tray app for daily Chinese study with memory-scored reading, writing and speaking tests"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "PySide6>=6.8",
@@ -10,11 +10,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Only needed to rebuild data/content.sqlite from the downloaded sources.
+# Needed to rebuild data/content.sqlite and run tests that segment Chinese sentences.
 build = ["jieba>=0.42", "pypinyin>=0.55"]
-# Local Mandarin speech (Kokoro v1.1-zh), generated in a background process, and the speech
-# model that hears spoken words (Charsiu, through transformers), in another; transformers also runs
-# the NLI model that grades a sentence's English where no language model can (translation.py).
+# Local Mandarin TTS (Kokoro v1.1-zh) and spoken-word recognition (Charsiu via transformers),
+# each run in a background process; transformers also runs the fallback NLI sentence grader.
 audio = [
     "kokoro>=0.9.4",
     "misaki[zh]>=0.9.4",
@@ -22,7 +21,8 @@ audio = [
     "torch==2.13.0",
     "transformers>=4.40",
 ]
-dev = ["pytest>=8", "faster-whisper>=1.1"]  # faster-whisper: tools/check_audio.py
+dev = ["pytest>=8"]
+whisper = ["faster-whisper>=1.1"]  # tools/check_audio.py
 
 [project.scripts]
 chinese-daily = "chinese_daily.app:main"

@@ -7,7 +7,7 @@ import pytest
 
 from chinese_daily.memory import FIRST_HALF_LIFE, consolidation
 from chinese_daily.paths import CONTENT_DB
-from chinese_daily.session import Session
+from chinese_daily.session import Attempt, Session, Step
 from chinese_daily.settings import Settings
 from chinese_daily.store import Store
 
@@ -250,12 +250,14 @@ def test_learn_more(env):
     store, clock, settings = env
     s = Session(store, settings)
     run_day(s, clock)
+    completed = store._day_row(s.day)[0]
+    assert completed is not None and store.streak(s.day) == 1
     s.learn_more(2)
-    assert not store.is_done(s.day)
+    assert store.is_done(s.day) and store._day_row(s.day)[0] == completed and store.streak(s.day) == 1
     assert s.new_left == 2
     seen = run_day(s, clock)
     assert seen["sentence"] == 0 and seen["test"] == 4
-    assert store.is_done(s.day)
+    assert store.is_done(s.day) and store._day_row(s.day)[0] == completed
 
 
 def test_sentences_use_only_known_words(env):
@@ -1053,3 +1055,173 @@ def test_a_wayland_display_without_a_socket_gives_way_to_one_that_has_one(tmp_pa
     assert wayland_display({**env, "WAYLAND_DISPLAY": "wayland-0"}) is None  # it exists
     assert wayland_display({**env, "XDG_SESSION_TYPE": "x11"}) is None
     assert wayland_display({**env, "QT_QPA_PLATFORM": "offscreen"}) is None
+
+
+def test_read_instead_releases_held_reading_step(env):
+    store, clock, _ = env
+    day = store.study_day()
+    past = day - timedelta(days=5)
+    store.learn(TA, past)
+    store.learn(TA, past, direction="write")
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True)
+    assert TA in s.held and s.queue[0].direction == "write"
+    page = s.read_instead()
+    assert len(page) == 1
+    s.answer_group([Attempt(1.0, direction="read")])
+    assert TA not in s.held and s.words_left == 0
+
+
+def test_regrade_handles_held_turns_similar_and_follow_retries(env):
+    store, clock, _ = env
+    day = store.study_day()
+    past = day - timedelta(days=5)
+    # 1. Regrading a failed writing test releases self.held[wid] and removes the write retry
+    store.learn(TA, past)
+    store.learn(TA, past, direction="write")
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True)
+    step = s.group()[0]
+    s.answer_group([Attempt(0.0)])
+    assert TA in s.held and any(st.ref == TA and st.direction == "write" for st in s.queue)
+    attempt_id = store.db.execute("SELECT max(id) FROM attempts WHERE word_id=?", (TA,)).fetchone()[0]
+    out = s.regrade(step, attempt_id, "write", 1.0, 1.0, True)
+    assert out.passed and TA not in s.held
+    assert not any(st.ref == TA and st.direction == "write" for st in s.queue)
+    assert any(st.ref == TA and st.direction == "read" for st in s.queue)
+
+    # 2. Regrading a failed follow-up test removes its follow=True retry step without calling group()
+    s.queue = [Step("test", TA, practice=True, follow=True)]
+    s._group = []
+    fstep = s.group()[0]
+    s.answer_group([Attempt(0.0)])
+    assert any(st.ref == TA and st.follow for st in s.queue)
+    aid2 = store.db.execute("SELECT max(id) FROM attempts WHERE word_id=?", (TA,)).fetchone()[0]
+    out2 = s.regrade(fstep, aid2, "read", 1.0, 1.0, True)
+    assert out2.passed and not any(st.ref == TA and st.follow for st in s.queue)
+
+    # 3. Regrading a newly learned word's reading test queues its writing turn and similar group
+    s2 = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True)
+    SHI, ZAI = "L1-0337", "L1-0455"  # 是 and 在 form similar group "be"
+    store.learn(SHI, past)
+    store.introduce(ZAI, day)
+    s2.queue = [Step("test", ZAI, first_test=True), Step("test", ZAI)]
+    s2._group = []
+    s2.answer(1.0)  # first try right
+    step2 = Step("test", ZAI)
+    s2.queue = [step2]
+    s2._group = []
+    s2.answer(0.0)  # second try missed -> retry queued, still unlearned
+    aid3 = store.db.execute("SELECT max(id) FROM attempts WHERE word_id=?", (ZAI,)).fetchone()[0]
+    out3 = s2.regrade(step2, aid3, "read", 1.0, 1.0, True)
+    assert out3.passed and store.memory(ZAI).learned
+    assert any(st.ref == ZAI and st.direction == "write" for st in s2.queue)
+    assert any(st.kind == "similar" and st.ref == "be" for st in s2.queue)
+
+
+def test_answer_group_does_not_duplicate_speak_for_word_learned_today(env):
+    store, clock, _ = env
+    day = store.study_day()
+    store.learn(TA, day)
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True, speaking=True)
+    assert any(st.ref == TA and st.direction == "write" for st in s.queue)
+    assert sum(1 for st in s.queue if st.ref == TA and st.direction == "speak") == 1
+    while s.queue[0].direction != "write":
+        s.queue.append(s.queue.pop(0))
+    s._group = []
+    s.answer(1.0)  # passes write (1/2) -> turn is speak, already queued -> must not duplicate
+    assert sum(1 for st in s.queue if st.ref == TA and st.direction == "speak") == 1
+
+
+def test_progress_never_negative_with_family_tests(env, monkeypatch):
+    from chinese_daily import families as fam
+
+    monkeypatch.setattr(fam, "FAMILIES_A_DAY", 3)
+    store, clock, _ = env
+    day = store.study_day()
+    for wid in ("L1-0328", "L1-0460"):  # 什么, 怎么 -> question-words family
+        store.learn(wid, day)
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0))
+    assert any(st.family for st in s.queue)
+    assert 0.0 <= s.progress <= 1.0
+
+
+def test_credit_keeps_single_cue_write_and_queues_speak_when_learning(env, tmp_path):
+    store, clock, _ = env
+    day = store.study_day()
+    past = day - timedelta(days=5)
+    # 1. Single-cue ("pinyin" / "meaning") writing test must NOT be dropped by _credit
+    store.learn(TA, past, half_life=60, days=6)
+    store.learn(TA, past, half_life=60, days=6, direction="write")
+    store.learn(TAMEN, past)
+    store.learn(TAMEN, past, direction="write")
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True)
+    s.queue = [Step("test", TAMEN, direction="write"), Step("test", TA, direction="write", prompt="pinyin")]
+    s._group = [s.queue[0]]
+    s.answer_group([Attempt(1.0, chars=(("他", 1.0), ("们", 1.0)))])
+    assert any(st.ref == TA and st.direction == "write" and st.prompt == "pinyin" for st in s.queue)
+
+    # 2. Learning word's plain ("both") writing test credited replaces with "speak" when speaking is on
+    store2 = Store(progress_path=tmp_path / "p2.sqlite", clock=clock)
+    store2.learn(TA, day)
+    store2.learn(TA, past, direction="write")  # already learned writing before, wait: learning reading today!
+    store2.learn(TAMEN, past)
+    store2.learn(TAMEN, past, direction="write")
+    s2 = Session(store2, Settings(new_per_day=0, sentences_per_day=0), writing=True, speaking=True)
+    s2.queue = [Step("test", TAMEN, direction="write"), Step("test", TA, direction="write", prompt="both")]
+    s2._group = [s2.queue[0]]
+    s2.answer_group([Attempt(1.0, chars=(("他", 1.0), ("们", 1.0)))])
+    assert not any(st.ref == TA and st.direction == "write" for st in s2.queue)
+    assert any(st.ref == TA and st.direction == "speak" for st in s2.queue)
+
+
+def test_status_readonly_reading_in_migration_settings_and_model_cached(env, tmp_path, monkeypatch):
+    from chinese_daily import paths
+
+    store, clock, _ = env
+    day = store.study_day()
+    # status() must not mutate days or companions even when late_characters exist
+    store.learn("L1-0388", day - timedelta(days=2))  # 喜欢
+    store.owe_companions(["C-喜", "C-欢"], "L1-0388", day - timedelta(days=1))
+    before_days = store.db.execute("SELECT * FROM days").fetchall()
+    before_comp = store.db.execute("SELECT * FROM companions").fetchall()
+    st = store.status(new_per_day=0)
+    assert st.new_left == 2
+    assert store.db.execute("SELECT * FROM days").fetchall() == before_days
+    assert store.db.execute("SELECT * FROM companions").fetchall() == before_comp
+
+    # reading_in handles erhua (有空儿 -> 空 kòng)
+    r, _m = store.reading_in("空", "有空儿", "yǒukòngr")
+    assert r == "kòng"
+
+    # _migrate adds START_COLS to similar and survives NULL score in _rebuild_memories
+    p = tmp_path / "mig.sqlite"
+    s2 = Store(progress_path=p, clock=clock)
+    assert "start_day" in {r[1] for r in s2.db.execute("PRAGMA table_info(similar)")}
+    s2.db.execute(
+        "INSERT INTO attempts(word_id, day, at, right, pinyin_ok, meaning_ok, accepted, score, practice, direction)"
+        " VALUES (?,?,?,0,0,0,0,NULL,0,'read')",
+        (TA, day.isoformat(), clock().isoformat()),
+    )
+    s2.db.execute("PRAGMA user_version = 0")
+    s2.db.close()
+    s3 = Store(progress_path=p, clock=clock)
+    s3.db.close()
+
+    # Settings.load clamps day_starts_hour and survives non-dict JSON
+    cfg = tmp_path / "settings.json"
+    cfg.write_text('{"day_starts_hour": 99}', encoding="utf-8")
+    assert Settings.load(cfg).day_starts_hour == 23
+    cfg.write_text('{"day_starts_hour": -5}', encoding="utf-8")
+    assert Settings.load(cfg).day_starts_hour == 0
+    cfg.write_text("[1, 2, 3]", encoding="utf-8")
+    assert Settings.load(cfg).day_starts_hour == 4
+
+    # paths.model_cached requires non-empty files inside snapshots/
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    model_dir = tmp_path / "hub" / "models--org--demo"
+    model_dir.mkdir(parents=True)
+    assert not paths.model_cached("org/demo")
+    snap = model_dir / "snapshots" / "abc123"
+    snap.mkdir(parents=True)
+    assert not paths.model_cached("org/demo")
+    (snap / "weights.bin").write_bytes(b"1234")
+    assert paths.model_cached("org/demo")

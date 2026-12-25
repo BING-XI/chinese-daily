@@ -1,24 +1,17 @@
-"""Download recordings of course words said by native speakers, to tune and check the judging
-of spoken words (tools/train_tones.py, tools/check_speaking.py).
+"""Download native Mandarin Lingua Libre recordings from Wikimedia Commons into data/sources/lingua-libre/.
 
     venv/bin/python -I tools/fetch_recordings.py --contact you@example.org [--limit 420]
 
-They come from Wikimedia Commons, where the Lingua Libre project keeps its Mandarin recordings
-(one word to a file, CC BY-SA or CC0, each by the speaker named in its file name), and go to
-data/sources/lingua-libre/ with an index.json of each file's word, pinyin, speaker, licence and
-page. Only words the course writes one way are taken (not 还 hái and huán), half of them single
-characters, the lower HSK levels first, and at most PER_SPEAKER of each kind from one speaker.
-
-Wikimedia's servers let a script through only slowly unless its requests say who runs it, so
---contact (an email address or a web page of yours) is sent with every request as part of the
-User-Agent header, and nowhere else. Files already downloaded are kept.
-"""
+Selects unambiguous course words balanced across speakers for tools/train_tones.py and
+tools/check_speaking.py. See docs/development.md and docs/licences.md."""
 
 from __future__ import annotations
 
 import argparse
 import collections
+import email.utils
 import json
+import os
 import random
 import re
 import sqlite3
@@ -27,6 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -41,15 +35,43 @@ PER_SPEAKER = 70
 PAUSE_S = 0.25
 
 
+def _retry_after(header: str | None, fallback: int) -> int:
+    if not header:
+        return fallback
+    try:
+        return max(1, int(header.strip()))
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(header.strip())
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(1, int((dt - datetime.now(timezone.utc)).total_seconds()))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def get(url: str, agent: str) -> bytes:
     """The page or file at `url`, waiting as long as the server says when it says to slow down."""
     for attempt in range(8):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": agent}), timeout=60).read()
+            req = urllib.request.Request(url, headers={"User-Agent": agent})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return resp.read()
         except urllib.error.HTTPError as e:
             if e.code != 429:
                 raise
-            wait = int(e.headers.get("Retry-After") or 0) or 20 * (attempt + 1)
+            wait = _retry_after(e.headers.get("Retry-After"), 20 * (attempt + 1))
             print(f"asked to slow down: waiting {wait} s", flush=True)
             time.sleep(wait)
     raise SystemExit("The server keeps asking to slow down.")
@@ -72,11 +94,14 @@ def titles(agent: str) -> list[str]:
 
 
 def choose(all_titles: list[str], limit: int) -> list[dict]:
-    """Recordings of course words, as described at the top of this file."""
+    """Select unambiguous course-word recordings balanced across single/multi-character words and speakers."""
     db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
-    course = collections.defaultdict(list)
-    for wid, hanzi, pinyin, level in db.execute("SELECT id, hanzi, pinyin, level FROM words WHERE source='hsk'"):
-        course[hanzi].append((wid, pinyin, level))
+    try:
+        course = collections.defaultdict(list)
+        for wid, hanzi, pinyin, level in db.execute("SELECT id, hanzi, pinyin, level FROM words WHERE source='hsk'"):
+            course[hanzi].append((wid, pinyin, level))
+    finally:
+        db.close()
     found = []
     for title in all_titles:
         m = TITLE.match(title)
@@ -124,13 +149,13 @@ def main() -> int:
             meta = info.get("extmetadata", {})
             path = OUT / (re.sub(r"[^\w一-鿿()-]+", "_", c["title"][5:-4]) + ".wav")
             if not path.exists():
-                path.write_bytes(get(info["url"], agent))
+                _atomic_write_bytes(path, get(info["url"], agent))
                 time.sleep(PAUSE_S)
             size += path.stat().st_size
             index.append({**c, "file": path.name, "url": info["descriptionurl"],
                           "licence": meta.get("LicenseShortName", {}).get("value", ""),
                           "author": re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", ""))})
-        (OUT / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+        _atomic_write_bytes(OUT / "index.json", json.dumps(index, ensure_ascii=False, indent=1).encode("utf-8"))
         print(f"{len(index)} files, {size / 1e6:.1f} MB", flush=True)
     return 0
 

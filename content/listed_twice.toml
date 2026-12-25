@@ -68,7 +68,7 @@ meaning = "in a moment"
 [[twice]]
 id = "L2-0482"  # 省, the verb
 into = "L2-0481"  # 省, the noun
-meaning = "to save; to economize"
+meaning = "to save; to economise"
 
 [[twice]]
 id = "L3-0896"  # 正, the adjective
@@ -335,7 +335,7 @@ id = "L4-0340"  # 火, the adjective (fire is L3-0311)
 means = "popular; hot"
 
 [[own]]
-id = "L4-0556"  # 批, the measure word (to criticize is L4-0555)
+id = "L4-0556"  # 批, the measure word (to criticise is L4-0555)
 means = "batch; group"
 
 [[own]]

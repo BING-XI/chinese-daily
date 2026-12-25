@@ -1,13 +1,14 @@
-"""A short guide to pinyin, the four tones, and typing tones as numbers."""
+"""A short guide to pinyin, the tones, and typing tones as numbers."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout
 
 from . import theme as t
 from .tts import TONE_EXAMPLES
+from .widgets import InfoDialog
 
 
 def _tone(text: str, tone: int) -> str:
@@ -15,56 +16,57 @@ def _tone(text: str, tone: int) -> str:
 
 
 INTRO = (
-    "Chinese is written in characters, and a character says nothing about how the word is "
-    "pronounced. Pinyin supplies what the characters leave out: the sounds written in Latin "
-    "letters, a system the government of the People's Republic adopted in 1958 and one now standard "
-    f"everywhere. A character answers to a single syllable, so 你好 is said {_tone('nǐ', 3)} "
-    f"{_tone('hǎo', 3)}. New words come with their pinyin, so that you need not guess at the sound; "
-    "but it is the characters, not the letters beneath them, that you are learning to read."
+    "Chinese is written in characters, which do not spell out their pronunciation directly, even when a "
+    "sound component gives a hint. Pinyin writes those sounds in Latin letters using the standard system "
+    "adopted in China in 1958. Each character corresponds to a single syllable, so 你好 is pronounced "
+    f"{_tone('nǐ', 3)} {_tone('hǎo', 3)}. New words are introduced with their pinyin so you do not have to "
+    "guess how they sound, while tests train you to recognise the characters themselves."
 )
 
 TONES_TEXT = (
-    "Each syllable is said in a tone, a shape of pitch. The tone is part of the word, not a "
-    "decoration on it: say the same syllable in another tone and you have said another word. The "
-    "mark over the vowel tells you which tone is wanted. The four are set out below; click one, or "
-    "press its number, to hear it."
+    "Each syllable is spoken with a tone, which is a distinct pitch contour. The tone is part of the word "
+    "itself: saying the same syllable with a different tone produces a different word. The mark over the "
+    "vowel shows which tone to use. The four main tones are shown below; click any card, or press 1 to 4, "
+    "to hear it."
 )
 
 HOW = {
-    1: "high, and level",
-    2: "rising, as in a question: 'huh?'",
-    3: "low; it dips and then rises, though in speech it often stays low",
-    4: "falling, like a flat refusal: 'No!'",
+    1: "high and level",
+    2: "rising, like a puzzled \"huh?\"",
+    3: "low; it dips and rises in isolation, though in speech it usually stays low",
+    4: "falling sharply, like a firm \"No!\"",
 }
 
 NEUTRAL = (
-    "To these four add a fifth, the neutral tone, which has neither length nor mark of its own: "
-    f"吗 {_tone('ma', 5)}, 的 {_tone('de', 5)} and 了 {_tone('le', 5)}. This app colours each tone, so "
-    f"that the {_tone('first', 1)}, the {_tone('second', 2)}, the {_tone('third', 3)}, the "
-    f"{_tone('fourth', 4)} and the {_tone('neutral', 5)} may be told apart at a glance."
+    "There is also a fifth, neutral tone, which is short, unstressed, and written without a tone mark: "
+    f"吗 {_tone('ma', 5)}, 的 {_tone('de', 5)}, and 了 {_tone('le', 5)}. This app colours each tone so you "
+    f"can tell the {_tone('first', 1)}, {_tone('second', 2)}, {_tone('third', 3)}, {_tone('fourth', 4)}, "
+    f"and {_tone('neutral', 5)} tones apart at a glance."
 )
 
-
 IN_COMPANY = (
-    "Tones are seldom heard alone, and in company each yields something to its neighbour. A third "
-    "tone before any tone but another third sinks and does not rise again: keep it low, and save the "
-    "full dip and climb for the end of a phrase, or for a word said with emphasis. Before another "
-    "third tone it rises into a second. Of two fourth tones in succession, the first falls only half "
-    "way, leaving the second room to fall in full. The neutral tone has no pitch of its own and "
-    "borrows one from the syllable before: it is a little below the middle after a first tone, in "
-    "the middle after a second, rather high after a third, and lowest of all after a fourth."
+    "Tones are rarely heard in isolation, and neighbouring tones affect each other. A third tone before any "
+    "tone except another third drops low and stays low; the full dip and rise happens mainly at the end of a "
+    "phrase or under emphasis. Before another third tone, the first rises like a second tone. When two "
+    "fourth tones follow each other, the first falls only halfway so the second has room to fall fully. The "
+    "neutral tone has no fixed pitch of its own and takes its height from the syllable before it: slightly "
+    "below the middle after a first tone, near the middle after a second, high after a third, and low after "
+    "a fourth."
 )
 
 PAIRS_TEXT = (
-    "Two syllables make twenty pairs of tones, since the first is never neutral, and each pair has a "
-    "tune of its own that the ear may learn to know in words it has never met. The tones page "
-    "(<b>T</b>) draws the twenty as they are said and plays a word of each; its questions use words "
-    "you have not yet begun, so that memory cannot help you."
+    "Because a first syllable is never neutral, two-syllable words form twenty tone pairs, each with its own "
+    "melody that you can learn to recognise even in unfamiliar words. The Tones page (<b>T</b>) draws all "
+    "twenty pairs as they are spoken and lets you hear and practise them on words you have not learned yet, "
+    "so your ear does the work rather than your memory."
 )
 
-# pairs drawn beside IN_COMPANY, each with what it shows
-COMPANY_PAIRS = [((3, 4), "third, then fourth"), ((3, 3), "third, then third"), ((4, 4), "fourth, then fourth"),
-                 ((3, 5), "third, then neutral")]
+COMPANY_PAIRS = [
+    ((3, 4), "third, then fourth"),
+    ((3, 3), "third, then third"),
+    ((4, 4), "fourth, then fourth"),
+    ((3, 5), "third, then neutral"),
+]
 
 
 def _numbers_table() -> str:
@@ -77,66 +79,46 @@ def _numbers_table() -> str:
             ("má", "ma2", 2, "second tone"),
             ("mǎ", "ma3", 3, "third tone"),
             ("mà", "ma4", 4, "fourth tone"),
-            ("ma", "ma5", 5, "neutral tone"),
+            ("ma", "ma5 (or ma0)", 5, "neutral tone"),
         ]
     )
     return f"<table cellspacing='0'>{rows}</table>"
 
 
 NUMBERS_RULES = (
-    "<p>The number goes at the <b>end of the syllable</b>, after any n or ng, and not beside the "
-    f"vowel that carries the mark: {_tone('hǎo', 3)} → <b>hao3</b>, {_tone('zhōng', 1)} → <b>zhong1</b>, "
-    f"{_tone('nǐ', 3)}{_tone('hǎo', 3)} → <b>ni3hao3</b>. Spaces between syllables are a matter of taste.</p>"
-    "<p>The letter ü is not on the keyboard, so <b>v</b> stands in for it: "
+    "<p>Type the tone number at the <b>end of each syllable</b>, after any n or ng, rather than next to the "
+    f"marked vowel: {_tone('hǎo', 3)} → <b>hao3</b>, {_tone('zhōng', 1)} → <b>zhong1</b>, "
+    f"{_tone('nǐ', 3)}{_tone('hǎo', 3)} → <b>ni3hao3</b>.</p>"
+    "<p>Because ü is not on most keyboards, type <b>v</b> in its place: "
     f"{_tone('nǚ', 3)} → <b>nv3</b>, {_tone('lǜ', 4)} → <b>lv4</b>.</p>"
 )
 
 IN_THE_APP = (
-    "<p>A reading test asks for the pinyin and the meaning of the characters shown, unless one or "
-    "the other has been excused by the buttons under Tests on the home page. For 我 you type "
-    "<b>wo3</b> and press Enter, then <b>I</b> and press Enter again. Pinyin without its numbers "
-    "will not pass; but with Tones switched off the tones may be left out with impunity.</p>"
-    "<p>A syllable written without a number is read as the neutral tone. The app, however, suspects "
-    "a forgotten number rather than a neutral tone, and on the first Enter it outlines the box in "
-    "ink and turns Check into Check anyway; a second Enter obliges it to judge the answer as it "
-    "stands. Type a <b>5</b> for the neutral tone, and the second Enter is saved. Characters left "
-    "unwritten on the pad are treated with the same suspicion, and outlined in the same way.</p>"
-    "<p>Speech does not always keep the tones that pinyin writes. Of two third tones in succession "
-    f"the first becomes a second ({_tone('nǐ', 3)} {_tone('hǎo', 3)} is said {_tone('ní', 2)} "
-    f"{_tone('hǎo', 3)}), and 不 {_tone('bù', 4)} and 一 {_tone('yī', 1)} change before certain "
-    "tones. Pinyin keeps the original, as the written law outlives the custom that departs from it, "
-    "and the app accepts either.</p>"
-    "<p>The Chinese themselves have no use for these numbers. They type <b>nihao</b> and choose 你好 "
-    "from a list. The numbers are a learner's device, by which the tones may be written on any "
-    "keyboard.</p>"
+    "<p>In a reading test, each syllable has its own box with a tone box beside it. Typing a tone number "
+    "(<b>1</b> to <b>4</b>, or <b>0</b> or <b>5</b> for the neutral tone) fills the tone box and moves on to "
+    "the next syllable. Pressing <b>Space</b> or an apostrophe advances to the next syllable box without a "
+    "tone, and letters typed after the last tone number flow straight into the meaning box. For 我, you can "
+    "type <b>wo3</b>, press Enter (or keep typing), enter <b>I</b>, and press Enter again. With Tones switched "
+    "off on the home page, the tone boxes are hidden and tone digits simply advance to the next syllable.</p>"
+    "<p>An empty tone box counts as the neutral tone when checked. If a syllable matches the word but its "
+    "tone box is empty, the first Enter outlines the box in ink and changes Check to Check anyway so you do "
+    "not submit a forgotten tone by mistake; a second Enter checks the answer as it stands. Typing <b>0</b> "
+    "or <b>5</b> for a neutral tone avoids the extra prompt. Unwritten characters on the writing pad are "
+    "flagged in the same way.</p>"
+    "<p>Spoken Chinese sometimes shifts tones away from their dictionary form: the first of two third tones "
+    f"becomes a second ({_tone('nǐ', 3)} {_tone('hǎo', 3)} is spoken {_tone('ní', 2)} {_tone('hǎo', 3)}), "
+    f"and 不 {_tone('bù', 4)} and 一 {_tone('yī', 1)} shift before certain tones. Pinyin writes the base "
+    "tone rather than the spoken change, and the app accepts either.</p>"
+    "<p>Native speakers do not type tone numbers: they type <b>nihao</b> and choose 你好 from a candidate "
+    "list. Tone numbers are simply a convenient way for learners to enter tones on any keyboard.</p>"
 )
 
 
-class PinyinHelp(QDialog):
+class PinyinHelp(InfoDialog):
     def __init__(self, speech=None, parent=None):
-        super().__init__(parent)
+        super().__init__("Pinyin and tones", parent)
         self.speech = speech
-        self.setWindowTitle("Pinyin and tones")
-        self.resize(780, 820)
-        t.apply(self)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        outer.addWidget(scroll, 1)
-
-        page = QWidget()
-        page.setObjectName("page")
-        row = QHBoxLayout(page)
-        row.setContentsMargins(20, 20, 20, 20)
-        card, lay = t.frame("card", margins=(36, 28, 36, 28), spacing=10)
-        card.setMaximumWidth(760)
-        row.addStretch(1)
-        row.addWidget(card, 100)
-        row.addStretch(1)
-        scroll.setWidget(page)
+        lay = self.body
 
         lay.addWidget(t.label("拼音", 30, family=t.SERIF_CJK))
         lay.addWidget(t.label("Pinyin, and the tones it marks", 18, bold=True))
@@ -180,25 +162,10 @@ class PinyinHelp(QDialog):
         lay.addWidget(t.Prose(IN_THE_APP, 12.5))
         lay.addStretch(1)
 
-        footer = QHBoxLayout()
-        footer.setContentsMargins(20, 6, 20, 16)
-        footer.addStretch(1)
-        close = QPushButton("Close  ⏎")
-        close.setObjectName("primary")
-        close.setMinimumSize(150, 42)  # as the lesson window's main buttons (smaller until 5 December 2026)
-        close.setFont(t.font(11, bold=True))
-        close.setFocusPolicy(Qt.NoFocus)
-        close.clicked.connect(self.accept)
-        footer.addWidget(close)
-        footer.addStretch(1)
-        outer.addLayout(footer)
-
-        for key in ("Return", "Enter", "Escape"):
-            QShortcut(QKeySequence(key), self, activated=self.accept)
         for n in "1234":
             QShortcut(QKeySequence(n), self, activated=lambda tone=int(n): self.play(tone))
         if speech is not None:
-            speech.prefetch([("tone", str(n)) for n in (1, 2, 3, 4, 5)])
+            speech.prefetch([("tone", str(n)) for n in (1, 2, 3, 4)])
 
     def play(self, tone: int) -> None:
         if self.speech is not None:

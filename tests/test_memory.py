@@ -176,13 +176,23 @@ def test_each_right_try_after_its_gap_moves_on_to_the_next_gap():
 
 
 def test_a_right_try_before_the_gap_is_over_counts_for_nothing_and_the_gap_runs_from_it():
-    assert follow_up([(at(0), 1), (at(6), 1), (at(20), 1)]) == at(50)
+    assert follow_up([(at(0), 1), (at(0.1), 1), (at(6), 1), (at(20), 1)]) == at(50)
 
 
 def test_a_miss_starts_the_gaps_again_and_a_try_half_right_stays_where_it_is():
-    assert follow_up([(at(0), 1), (at(6), 1), (at(40), 0), (at(40.2), 1)]) == at(45.2)
-    assert follow_up([(at(0), 1), (at(6), 1), (at(40), 0.57)]) == at(70)
-    assert follow_up([(at(0), 1), (at(6), 1), (at(40), 1), (at(300), 1), (at(310), 0.2)]) == at(315)
+    assert follow_up([(at(0), 1), (at(0.1), 1), (at(6), 1), (at(40), 0), (at(40.2), 1)]) == at(45.2)
+    assert follow_up([(at(0), 1), (at(0.1), 1), (at(6), 1), (at(40), 0.57)]) == at(70)
+    assert follow_up([(at(0), 1), (at(0.1), 1), (at(6), 1), (at(40), 1), (at(300), 1), (at(310), 0.2)]) == at(315)
+
+
+def test_initial_learning_retries_do_not_consume_follow_up_slots():
+    assert follow_up([(at(0), 1)]) is None  # not passed yet
+    assert follow_up([(at(0), 0), (at(10), 1), (at(20), 1)]) == at(25)  # first follow-up is 5 min after passing
+
+
+def test_start_spacing_clamps_negative_day_delta():
+    s = Start(DAY, FIRST_HALF_LIFE, 1.0, DAY + timedelta(days=2))
+    assert s.spacing() == 0.0
 
 
 def test_a_word_is_learned_on_the_day_it_is_first_passed():

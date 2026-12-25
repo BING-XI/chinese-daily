@@ -1,129 +1,8 @@
-"""
-Rounds of tests as a queue of steps: tests and new words, then the day's sentences and poems.
+"""Lesson queue builder and progression controller for daily and extra study rounds.
 
-A round tests at most as many words as the settings give (settings.words_per_day, "Words in a round":
-10 since their request of 2026-12-15, 20 until then). The most urgent come first: words tested in a
-round that day and not yet passed, then the words due (see memory.py) and the groups of similar words
-due, each group counting as a word, from the lowest score up (Store.most_urgent). The day's round tests
-only words that are due, less those already tested in rounds that day, so that a round left half done
-is taken up where it stopped. Once it is done, it is done for store.ROUND_GAP (three hours), and then
-comes back with the words due that day and not yet passed, if any are left, less those tested since it
-came back (Store.round_back). Finishing it once keeps the day's streak. Until their request of
-2026-12-15 a finished round finished the day, and a due word it had no room for waited for the next
-day. Another round (next_round) may follow whenever you like, filled up with words not due when fewer
-are due (_fillers); every try, in any round, counts the same.
-
-A test asks for the pinyin and the meaning of a word. Tests come in groups: each page tests 1 to √n
-words, at random, where n is the number of words learned so far. At most PAD_CHARS characters are
-written at once, since each one more makes the pad's boxes smaller, and a longer word is written alone
-(_pad_takes). A lesson's tests are put on their pages when it is built, the pages taking turns between
-writing, reading and speaking (_alternate); tests queued later make pages of the next 1 to √n in the
-queue. A word stays in the queue until its test is passed (see memory.py), however many tries that
-takes (their request of 2026-12-06, when they found that the repeat testing after a miss was what
-they needed). From 2026-12-03, when lessons dragged on with words tried again and again, a word came
-back only once more that way after a try that was not right, and then left the round, still due
-(RETRIES, `_spent`). A try that is not right brings it back after WRONG_GAP other
-words, and a right answer that is not yet enough after RIGHT_GAP, or after the page that gap falls
-in, so that no page is split. When too few steps are left for that
-gap, the day's sentences and poems are queued first, so that the test comes back after them rather than
-straight away. If the queue is still too short for a reading test's gap (a word added with "Learn 1
-more word" has the queue to itself), reading tests of other words fill the gap (_fill).
-
-A page of reading tests, or of speaking tests showing the characters alone, has each other word
-begun that is written as a word on it (倒 dǎo and 倒 dào), since the characters don't say which is
-meant. That word's own test that way comes onto the page from later in the queue. With no test of its
-own it is tested too, by a practice try that doesn't come back, on the day's first test that way of
-the word it is written as; on a repeat test of that word it is shown filled in and not tested again
-(_with_same_written, shown_with). Such a word not yet begun, at the HSK levels reached, is begun
-first: its new-word page comes before the page of reading tests, without being asked for
-(_bring_other_readings).
-
-A word learned today is read again that day after gaps that widen by the clock (memory.FOLLOW_UPS), in
-however many sittings the day has. Each time a session is built, and each time its queue runs out, the
-words whose gap has run out are queued (queue_follow_ups). These tests, and the ones that fill a gap,
-are practice tries (Step.follow). A right try at one is done, even where a miss earlier that day
-leaves it short of a pass, and a try that is not right brings it back as above. They never reopen a
-day that is done.
-
-Each word has a reading and a writing memory (see memory.py), and either can bring it due. With
-writing possible (the pen display connected), pages of writing tests and of reading tests take turns,
-writing first. A word due both ways is read only once its writing has passed for the day, since a
-reading test shows the characters, and on a page put between two pages without reading tests
-(_release). A word being learned (not passed by reading before today) is read first instead, until its
-reading is passed (_left), and then its tests take turns: each try brings it back after WRONG_GAP or
-RIGHT_GAP as above, the other way if it has yet to pass that way today, and otherwise the same way,
-until it has passed both (_turn). A
-writing test shows the pinyin and meanings; for a word well learned both ways (WELL_LEARNED) it shows
-only one of them, at random, and asks for the other besides the characters, if the other words begun
-leave no doubt which word it means (Store.clear_from).
-
-With speaking possible (a microphone and the speech model, see speaking.py), each word has a third
-memory, kept by the same rules and moved only by speaking tests: the word is said into the microphone
-and judged on each syllable's initial, final and tone. Pages of speaking tests take turns with the
-others, at most SAID_MAX words to a page, and a word's speaking test comes on a page after its writing
-and reading tests. A speaking test shows the characters with their pinyin until saying the word is
-known (consolidation KNOWN: two right days), so that only saying it is tested, and after that the
-characters alone (_spoken_from). A word being learned takes turns all three ways (TURNS), and words
-not due that fill a round are drawn for speaking as for the others.
-
-Words whose English meanings overlap come in groups (content/similar.toml, Store.due_similar). Once
-two words of a group are learned, a page teaches what each is used for, and a test after it gives
-sentences with a gap for one of them to fill, SIMILAR_GAPS at a time. The group has a memory of its
-own, kept by the same rules as a word's, which brings it back to be tested; when another of its words
-is learned, the page teaches the group again, with that word too.
-
-A round after the day's, with fewer words due than it has room for, fills up with words not due: up to
-WELL_WRITTEN words well learned both ways, written from the pinyin or the meaning, then words drawn at
-random (draw). A word's chance of being drawn, and of being tested in each direction, rises with how
-far its score may fall short of 100% (1 − the low end of its range, Memory.bounds) and falls with each
-try at it that way today (_want). A weak word therefore comes up more often than a strong one, and a
-word tested again and again today makes way for the others.
-
-A sound said as another is taught as it is heard: when a speaking test hears another initial or final
-than the word's, and the two are a pair that sounds.toml has a note on (sh and x, e and ou), a page on
-the two sounds follows the result, once a day for each pair (_sounds_after).
-
-A character written as another is taught as the two characters: when a character drawn whole in a
-writing test is another character you know (LessonWindow._mixed_up: 点 drawn for 地), the try isn't
-counted, no writing test of the word comes again for it, and the character isn't copied; the page of
-the two follows the result instead, once a day for each pair, and its test after the page
-(_mixups_after). The pair is a group of look-alikes of its own (Store.mixup_group), unless a group of
-content/lookalikes.toml, or of characters read alike (Store._sound_groups), has both, and its memory
-brings its test back as any group's does (their request of 2026-12-06: copying 地 and writing it again
-was pointless where 点 had been written for it).
-
-Characters read alike, as 到 and 道 are, come in groups of look-alikes too (Store._sound_groups),
-made from the words learned: their page and test are those of the look-alikes, and up to NEW_SOUNDS
-groups a day are taught for the first time (Store.due_similar; their request of 2026-12-06).
-
-A tone a word changes is taught as it is got wrong: when a try gets wrong the tone of a syllable that
-the word says otherwise than its character alone, or in the neutral tone (tones.changes), an explainer
-page of that tone's rule follows the result, once a day for each word.
-
-Hearing the tones is practised in the course (course.py), not among a round's tests: the day's first
-round ends with the course's current lesson (Step "course", after the sentences and poems, which also
-come only in the first round), where one run of its questions, or of its words to say, is the day's
-practice. Until 2026-12-04 a question on the tones of a word not begun came after every sixth page of
-word tests instead (hearing.py; the Tones page still asks them, in runs), while the course, which
-teaches one tone at a time, went unopened: 152 syllables were answered that way with 86 right, and the
-first of its six contrasts was never passed.
-
-The settings say what is tested (settings.drawing, speech, test_pinyin, test_tones, test_meaning). A
-reading test asks for the meaning, the pinyin or both. With tones not tested, a tone typed or said
-wrong, or left out, costs nothing, and neither tone explainers nor tone questions come. A writing test
-from the pinyin alone asks for the meaning, so it comes only with meanings tested; one from the meaning
-alone comes only with pinyin tested.
-
-Writing a word of two or more characters writes each of them, so each character written rightly in it
-(its own stroke score WRITE_RIGHT or more) counts as a practice writing try of each word begun that is
-the character alone (他 in 他们), if that word's writing has been passed and it is not on the same page
-(_credit). If that passes the word's writing for the day, its writing test waiting in the queue is
-dropped. A lesson therefore writes a word of one character after the longer words due with it, and a
-page stops before a word that shares a character with a longer word on it. Of the words not due that
-fill a round, a word of one character is written only when no longer word written in the round has the
-character, unless nothing else is left to test. A new word made of characters already written well
-starts its writing from theirs (memory.inherit).
-"""
+Schedules reading, writing, and speaking tests, new-word introductions, character companions,
+similar-word and family tests, same-day follow-ups, sentences, poems, and pronunciation course
+steps. See docs/lesson.md and docs/memory.md (plus docs/reading.md, docs/writing.md, docs/speaking.md)."""
 
 from __future__ import annotations
 
@@ -146,8 +25,7 @@ from .store import Example, Store
 QUIZ_GAP = 1  # a new word is tested after this many other steps, so at most two intros run together
 WRONG_GAP = 2
 RIGHT_GAP = 3
-# after a try that isn't right, how many times a word comes back in a direction that day; None: until it
-# passes (since 2026-12-06; 1 from 2026-12-03)
+# Maximum retries in a direction after a failed attempt that day; None means repeat until passed.
 RETRIES: int | None = None
 WELL_WRITTEN = 3  # of the words not due that fill a round, at most this many well learned both ways,
 # written from the pinyin or the meaning
@@ -237,7 +115,7 @@ class Session:
         self.build()
 
     def build(self, more: bool = False) -> None:
-        """Queue the day's round, or with `more` another round after it (see the top of this file)."""
+        """Queue the day's round, or with `more` another round after it (see docs/lesson.md)."""
         s = self.store
         due = s.due(self.day, self.writing, self.speaking)
         random.shuffle(due)
@@ -252,10 +130,15 @@ class Session:
         back = s.round_back(self.day)  # set once the day's round has been finished: it is done, or has come back
         tried = s.round_words(self.day, None if more or done else back)
         goal = self.settings.words_per_day
-        unfinished = [w for w in ways if w in tried]  # tested in a round today and not yet passed
-        room = max(0, goal - len(unfinished)) if more else 0 if done else max(0, goal - len(tried) - len(new))
+        unfinished = [w for w in ways if w in tried or (w in introduced and not s.memory(w).learned)]
         similar = s.due_similar(self.day) if more or not done else []
-        waiting, similar = s.most_urgent(self.day, {w: d for w, d in ways.items() if w not in tried}, similar, room)
+        unfinished_similar = [g for g in similar if g in tried]
+        room = (max(0, goal - len(unfinished) - len(unfinished_similar)) if more
+                else 0 if done else max(0, goal - len(tried) - len(new)))
+        waiting, waiting_similar = s.most_urgent(
+            self.day, {w: d for w, d in ways.items() if w not in tried},
+            [g for g in similar if g not in tried], room)
+        similar = unfinished_similar + waiting_similar
         words = set(unfinished) | set(waiting)
         due = [(w, d) for w, d in due if w in words]
         written_with = {c for w, d in due if d == "write" and len(s.hanzi(w)) > 1 for c in s.hanzi(w)}
@@ -269,16 +152,17 @@ class Session:
             for w, d in due if not (d == "read" and w in written)
         ]
         if more:
-            steps += self._fillers(room - len(waiting) - len(similar), words | set(new), steps)
+            steps += self._fillers(room - len(waiting) - len(waiting_similar), words | set(new), steps)
         late = set(s.late_characters())  # overdue: their compound is begun (喜 and 欢 of 喜欢)
         self.queue = [Step("intro", w) for w in new if w in late] + self._alternate(steps)
         self.queue += [Step("intro", w) for w in new if w not in late]
         self.queue += [self._similar_step(g) for g in similar]
-        if more or not done:
-            self.queue += self._family_steps()
-        self.words_today = {st.ref for st in steps} | set(self.held) | set(new) | set(similar)
+        family_steps = self._family_steps() if more or not done else []
+        self.queue += family_steps
+        self.words_today = ({st.ref for st in steps} | {st.ref for st in family_steps}
+                            | set(self.held) | set(new) | set(similar))
         if not (more or done):  # the day's round counts the words it has passed already
-            self.words_today |= tried - set(ways)
+            self.words_today |= tried - set(ways) - set(similar)
         # the sentences, poems and course's lesson come once a day, in its first round
         self.tail_built = done or more or back is not None
         self.tail_done = 0
@@ -300,7 +184,7 @@ class Session:
     def _fillers(self, n: int, taken: set[str], steps: list[Step]) -> list[Step]:
         """Tests of up to `n` learned words not among `taken` or `steps`, for a round with room left:
         up to WELL_WRITTEN words well learned both ways, written from the pinyin or the meaning, then
-        words drawn at random, each tested the way drawn (see the top of this file)."""
+        words drawn at random, each tested the way drawn (see docs/memory.md)."""
         if n <= 0:
             return []
         taken = taken | {st.ref for st in steps}
@@ -376,7 +260,8 @@ class Session:
         def kind(i: int) -> str | None:
             return q[i].direction if 0 <= i < len(q) and q[i].kind == "test" else None
 
-        at = next((i for i in range(min(RIGHT_GAP, len(q)), len(q))
+        start = min(len(q), max(len(self._group), RIGHT_GAP))
+        at = next((i for i in range(start, len(q))
                    if self._between_pages(i) == i and kind(i - 1) != "read" and kind(i) != "read"), len(q))
         q[at:at] = [replace(st, page=self.next_page) for st in steps]
         self.next_page += 1
@@ -400,13 +285,13 @@ class Session:
     def progress(self) -> float:
         """Share of today's lesson done: words and groups of similar words passed, then sentences,
         poems and the course's lesson."""
-        words_done = len(self.words_today) - self.words_left - self.similar_left
+        words_done = max(0, len(self.words_today) - self.words_left - self.similar_left)
         if self.tail_built:
-            tail_left = sum(1 for st in self.queue if st.kind in ("sentence", "poem", "course"))
+            tail_left = sum(1 for st in self.queue if st.kind in ("sentence", "news", "poem", "course"))
         else:
             tail_left = max(0, self.settings.sentences_per_day - self.store.sentences_done(self.day))
         total = len(self.words_today) + self.tail_done + tail_left
-        return (words_done + self.tail_done) / total if total else 1.0
+        return min(1.0, max(0.0, (words_done + self.tail_done) / total)) if total else 1.0
 
     # ------------------------------------------------------------ stepping
     def current(self) -> Step:
@@ -423,12 +308,11 @@ class Session:
         return self.queue[0]
 
     def _bring_characters(self) -> None:
-        """Before the new-word page of a word of two or more characters, the pages of the words that
-        are its characters as it reads them, not yet begun (Store.characters_of: 喜 xǐ and 欢 huān
-        before 喜欢, 些 before 这些), on top of the day's new words (extra_new); one already waiting
-        as a new word comes forward. They are owed with the compound (Store.owe_companions), so that
-        after a restart they and then the compound are the next new words. Their request of
-        2026-12-11, when 喜欢 came without 欢: "huan5 should have come first"."""
+        """Before the new-word page of a multi-character word, introduce any unbegun words for its
+        constituent characters in the same reading (Store.characters_of: 喜 xǐ and 欢 huān before
+        喜欢, 些 before 这些) on top of the day's new words (extra_new), pulling forward any already
+        queued. They are recorded as owed with the compound (Store.owe_companions) so restarts keep
+        the same order."""
         if self.queue[0].kind != "intro" or len(self.store.hanzi(self.queue[0].ref)) < 2:
             return
         lead = self.queue[0].ref
@@ -438,8 +322,8 @@ class Session:
         waiting = [st for st in self.queue if st.kind == "intro" and st.ref in words]
         self.queue = [st for st in self.queue if not any(st is w for w in waiting)]
         fresh = [wid for wid in words if wid not in {st.ref for st in waiting}]
-        self.store.owe_companions(words, lead, self.day)
         if fresh:
+            self.store.owe_companions(fresh, lead, self.day)
             self.store.add_extra_new(self.day, len(fresh))
             self.new_today += fresh
             self.words_today |= set(fresh)
@@ -447,19 +331,22 @@ class Session:
         self._group = []
 
     def _bring_other_readings(self) -> None:
-        """Before a page of reading tests, the new-word page of each word not begun that is
-        written as a word on it, at the HSK levels reached (Store.other_readings_of: 地 dì, earth,
-        before a test of 地 de, -ly), so that no test shows characters alone that may be another
-        word you were not asked for; the page then reads both (_with_same_written). Such a word
-        comes without being asked for, on top of the day's new words (extra_new), and one already
-        waiting as a new word comes forward.
-
-        Their request of 2026-12-04, twice. The first answer made these words the next new words,
-        which only Learn 1 more word brought; they asked for none that evening, and 地 de was
-        tested alone again, with "particle" under it."""
-        if self.queue[0].kind != "test" or self.queue[0].direction != "read":
+        """Before a page of reading tests (or hanzi-only speaking tests), the new-word page of each
+        word not begun that is written as a word on it, at the HSK levels reached
+        (Store.other_readings_of: 地 dì, earth, before a test of 地 de, -ly), so that no test shows
+        characters alone that may be another word you were not asked for; the page then reads both
+        (_with_same_written). Such a word comes without being asked for, on top of the day's new
+        words (extra_new), and one already waiting as a new word comes forward."""
+        first = self.queue[0]
+        if first.kind != "test" or not (
+                first.direction == "read" or (first.direction == "speak" and first.prompt == "hanzi")):
             return
-        ahead = takewhile(lambda st: st.kind == "test" and st.direction == "read", self.queue[:self._most("read")])
+        if first.family:
+            ahead = list(takewhile(lambda st: st.family == first.family, self.queue))
+        else:
+            ahead = list(takewhile(
+                lambda st: st.kind == "test" and st.direction == first.direction and st.prompt == first.prompt,
+                self.queue[:self._most(first.direction)]))
         if not any(self.store.other_readings_of(st.ref) for st in ahead):
             return  # the usual case, decided without putting the page together
         needed = list(dict.fromkeys(wid for st in self.group() for wid in self.store.other_readings_of(st.ref)))
@@ -478,9 +365,24 @@ class Session:
     def _build_tail(self) -> None:
         s = self.store
         self.tail_built = True
-        n = self.settings.sentences_per_day - s.sentences_done(self.day)
-        for sent in s.choose_sentences(n, self.new_today):
-            self.queue.append(Step("sentence", sent.id))
+        n = max(0, self.settings.sentences_per_day - s.sentences_done(self.day))
+        news_items = s.choose_news_sentences(n) if (n > 0 and self.settings.news_in_rounds) else []
+        if news_items:
+            course_n = min(n - 1, max(0, n // 2)) if n > 1 else 0
+            course_items = s.choose_sentences(course_n, self.new_today)
+            news_take = news_items[: max(0, n - len(course_items))]
+            # Interleave course sentences and glossed news sentences cleanly.
+            i = j = 0
+            while i < len(course_items) or j < len(news_take):
+                if j < len(news_take):
+                    self.queue.append(Step("news", news_take[j].id))
+                    j += 1
+                if i < len(course_items):
+                    self.queue.append(Step("sentence", course_items[i].id))
+                    i += 1
+        else:
+            for sent in s.choose_sentences(n, self.new_today):
+                self.queue.append(Step("sentence", sent.id))
         for poem in s.new_poems(self.day):
             self.queue.append(Step("poem", poem.id))
         if self.course_lesson() is not None:
@@ -544,10 +446,10 @@ class Session:
         self._bring_companions(step.ref)
 
     def _bring_companions(self, lead: str) -> None:
-        """After the page of a compound with a character in no other word begun, the pages of the
-        words that come with it (Store.companions_of: 那些, 一些 and 有些 with 这些), on top of the
-        day's new words (extra_new); one already waiting as a new word comes forward. Their request
-        of 2026-12-08. The character's own word comes before the compound (_bring_characters)."""
+        """After introducing a compound with a character not yet seen in any other begun word,
+        introduce its companion words (Store.companions_of: 那些, 一些, and 有些 with 这些) on top of
+        the day's new words (extra_new), pulling forward any already queued. The character's own
+        word comes before the compound (_bring_characters)."""
         words = self.store.companions_of(lead)
         if not words:
             return
@@ -565,9 +467,9 @@ class Session:
     # ------------------------------------------------------------ similar words
     def _similar_step(self, group_id: str) -> Step:
         """The group's page, if it has not taught all the group's learned words or the group has
-        no test (no examples), else its test."""
+        no testable gaps, else its test."""
         s = self.store
-        if s.taught(group_id) != s.similar_words(group_id) or not s.similar_group(group_id).examples:
+        if s.taught(group_id) != s.similar_words(group_id) or not self.gaps(group_id):
             return Step("similar", group_id)
         return Step("test", group_id, direction="similar",
                     first_test=not s.memory(group_id, "similar").learned and not s.tries(group_id, self.day, "similar"))
@@ -583,12 +485,12 @@ class Session:
 
     def finish_similar(self) -> None:
         """The group's page has been read: its test follows after QUIZ_GAP steps, in place of any
-        test of the group already waiting, unless the group has no test (no examples)."""
+        test of the group already waiting, unless the group has no testable gaps."""
         step = self.queue[0]
         assert step.kind == "similar"
         self.store.teach(step.ref, self.store.similar_words(step.ref), self.day)
         self.queue = [st for st in self.queue[1:] if st.ref != step.ref]
-        if not self.store.similar_group(step.ref).examples:
+        if not self.gaps(step.ref):
             return
         first = not self.store.memory(step.ref, "similar").learned
         self.queue.insert(self._between_pages(min(QUIZ_GAP, len(self.queue))),
@@ -611,24 +513,20 @@ class Session:
             if fits:
                 usable.append((ex, fits))
         if group.kind != "shape":
-            # a sentence that only that word fits for each word first, where there is one, so that
-            # no word goes untested (their request of 2026-12-10: 真 was almost never the answer)
+            # Pick a sentence uniquely fitting each word first, where available, so no word goes untested.
             own = [random.choice(alone) for w in ids
                    if (alone := [u for u in usable if u[1] == [w]])][:SIMILAR_GAPS]
             rest = [u for u in usable if not any(u is o for o in own)]
             picked = own + random.sample(rest, min(SIMILAR_GAPS - len(own), len(rest)))
             random.shuffle(picked)
             return picked
-        # Look-alike characters: a word for each character first, so that every one is asked about.
-        # A word not learned yet can only be guessed, so it is asked for only where a character has
-        # no learned word. (Until 2026-12-04 the words were drawn at random from the examples, and a
-        # test of 做 and 作 asked for 做法, 作用 and 动作 with 做到 and 工作 learned.)
+        # Look-alike characters: pick one word per character first so every character is tested,
+        # preferring learned words over unlearned examples.
         def learned(u) -> bool:
             mem = self.store.memory(u[0].word) if u[0].word else None
             return mem is not None and mem.learned
 
-        # A course word stands in only if it can be worked out: until 2026-12-06 any did, and 很 was
-        # asked for in 很难说, which has no meaning in the course, with 难 not learned (their report).
+        # An unlearned course word stands in only if its meaning is given and all its characters are known.
         known = self.store.learned_chars()
 
         def workable(u) -> bool:
@@ -693,13 +591,7 @@ class Session:
         """Whether the word is still to pass its test in this direction today. A word not yet
         passed by reading has only its reading left: its writing and its speaking count once it
         has been (Store.writing_counts, speaking_counts), and the lesson window gives no other
-        test of it till then (LessonWindow._can_write, _can_speak).
-
-        Until 2026-12-04 its writing was left from the start. With a pen display, a new word
-        missed at reading therefore came back as a writing test, which the window gave as a
-        reading test: of that word alone, though a word written the same way was begun (地 dì
-        without 地 de), and again after every miss, because no try at writing was ever on record
-        to use up its tries (_spent)."""
+        test of it till then (LessonWindow._can_write, _can_speak)."""
         reading = self.store.memory(wid)
         if direction == "write" and not (self.writing and self.store.writing_counts(reading)):
             return False
@@ -774,29 +666,42 @@ class Session:
 
     def regrade(self, step: Step, attempt_id: int, direction: str, score: float, meaning_ok: float,
                 accepted: bool) -> Outcome:
-        """A try already on record counted again, its meaning accepted on a result page looked back at
-        (since 2026-12-08, at their request): the record takes the new marks, the word's memory that
-        way is worked out again from where the day began and the day's tries, and once the word passes,
-        a test of it that the miss brought back, and not yet on the page, leaves the round."""
-        self.store.regrade_attempt(attempt_id, score, meaning_ok, accepted)
-        mem = self.store.memory(step.ref, direction)
-        if mem.start is not None and mem.start.day == self.day:
-            mem.half_life, mem.days, mem.last_day = mem.start.half_life, mem.start.days, mem.start.last_day
-        tries = self.store.tries(step.ref, self.day, direction)
-        lower = lower_mark(direction)
-        for i, (s, practice) in enumerate(tries):
-            update(mem, tries[:i], s, self.day, practice, lower)
-        self.store.save_memory(mem, direction)
+        """Regrade a recorded attempt (for example after accepting a meaning on a reviewed result
+        page): updates the stored marks, recomputes the word's memory from the day's baseline and
+        attempts, and drops any queued retry once the word passes."""
+        with self.store.transaction():
+            self.store.regrade_attempt(attempt_id, score, meaning_ok, accepted)
+            mem = self.store.memory(step.ref, direction)
+            if mem.start is not None and mem.start.day == self.day:
+                mem.half_life, mem.days, mem.last_day = mem.start.half_life, mem.start.days, mem.start.last_day
+            tries = self.store.tries(step.ref, self.day, direction)
+            lower = lower_mark(direction)
+            for i, (s, practice) in enumerate(tries):
+                update(mem, tries[:i], s, self.day, practice, lower)
+            self.store.save_memory(mem, direction)
         learned = mem.start.learned if mem.start is not None else mem.learned
         passed = (passes([s for s, p in tries if p == step.practice], learned or step.practice, lower)
                   or (step.follow and right(score, lower)))
         if passed:
-            on_page = {id(st) for st in self.group()}
+            on_page = {id(st) for st in self._group}
             for i, st in enumerate(self.queue):
                 if (id(st) not in on_page and st.kind == "test" and st.ref == step.ref and st.direction == direction
-                        and st.practice == step.practice and not st.follow and not st.family and not st.same_written):
+                        and st.practice == step.practice and st.follow == step.follow
+                        and not st.family and not st.same_written):
                     del self.queue[i]
                     break
+            if direction == "write" and step.ref in self.held:
+                self._release([self.held.pop(step.ref)])
+            elif direction == "read" and step.ref in self.held:
+                self.held.pop(step.ref, None)
+            if not step.practice and direction != "similar" and self._learning(step.ref):
+                turn = self._turn(step.ref, direction)
+                if turn and not any(st.kind == "test" and st.ref == step.ref and st.direction == turn
+                                    for st in self.queue):
+                    at = self._between_pages(min(len(self.queue), max(len(self._group), RIGHT_GAP)))
+                    self.queue.insert(at, Step("test", step.ref, direction=turn, prompt=self._shown(step.ref, turn)))
+            if not step.practice and direction == "read":
+                self._new_similar()
             again = None
             if direction == "read" and mem.learned_on(self.day):
                 again = follow_up(self.store.reading_times(step.ref, self.day))
@@ -868,11 +773,8 @@ class Session:
         day's first test that way of the word it is written as. On a repeat test of that word (it
         has been tested that way today, Store.tried) it gets none: the page shows it filled in
         (shown_with). With `kind`, the page is taken as one of that kind (read_instead).
-
-        Their requests of 2026-12-04: first, that the words be tested on one page; then, when
-        地 dì came back alone after a miss, that a repeat test show them all, with those not
-        tested again filled in. The lesson window takes the answers, or what is said, in any
-        order (LessonWindow._matched, _judge_next)."""
+        The lesson window accepts the answers, or spoken words, in any order
+        (LessonWindow._matched, _judge_next)."""
         if not page:
             return page
         kind = kind or page[0].direction
@@ -891,16 +793,20 @@ class Session:
                               and self.queue[k].ref == other and self.queue[k].direction == kind), None)
                 if later is not None:
                     step = self.queue.pop(later)
+                    # keep the stolen step's own practice/family flags so a real due lesson test isn't silenced
+                    added.append(replace(step, page=page[0].page, prompt=prompt))
                 elif kind == "read" and other in self.held:
                     step = self.held.pop(other)
+                    added.append(replace(step, page=page[0].page, prompt=prompt))
                 elif repeat:
                     continue  # shown filled in
                 else:
                     step = Step("test", other, practice=True, direction=kind, same_written=True)
+                    added.append(replace(step, page=page[0].page, family=page[0].family, prompt=prompt))
                 on.add(other)
-                # shown as the page shows its words: a speaking test's pinyin would say which is which
-                added.append(replace(step, page=page[0].page, family=page[0].family, prompt=prompt))
-        self.queue[len(page):len(page)] = added
+        if added:
+            self.queue[len(page):len(page)] = added
+            self.words_today |= {st.ref for st in added}
         return page + added
 
     def shown_with(self, page: list[Step], kind: str | None = None) -> list[str]:
@@ -925,10 +831,8 @@ class Session:
         return self._group
 
     def _between_pages(self, at: int) -> int:
-        """The first place in the queue from `at` on that doesn't split a page put together when
-        the lesson was built, or a family's page. (Until 2026-12-04 a new word's first test went
-        in after one step whatever that step was, so after Learn 1 more word a family's first word
-        came on a page of its own, then the new word, then the rest of the family.)"""
+        """Return the first index from `at` onwards that does not split an assembled lesson page or
+        a family page."""
         q = self.queue
 
         def together(a: Step, b: Step) -> bool:
@@ -977,61 +881,87 @@ class Session:
                 return (chosen + [p for p in picks if p[0] in later])[:room]
             later |= more
 
+    def _queued_test(self, wid: str, direction: str, current_steps: list[Step],
+                     again: list[tuple[int, Step]]) -> bool:
+        return (any(st.kind == "test" and st.ref == wid and st.direction == direction
+                    for st in self.queue[len(current_steps):])
+                or any(st.kind == "test" and st.ref == wid and st.direction == direction for _, st in again))
+
     def answer_group(self, attempts: list[Attempt]) -> list[Outcome]:
         """Record the tries on the current page's tests, one per word, in the group's order."""
         steps = self.group()
         assert steps and len(attempts) == len(steps)
         outcomes, again, released, credited = [], [], [], []
         on_page = {st.ref for st in steps}
-        for step, a in zip(steps, attempts):
-            direction = a.direction or step.direction
-            if direction == "write" and a.mixed:
-                # A character written as another you know is no try at the word: nothing is recorded
-                # and no writing test of it comes again; the two characters' page follows instead
-                # (_mixups_after). Its other characters written right still count for their own words.
-                credited += self._credit(step.ref, a.chars, on_page)
-                turn = self._turn(step.ref, direction) if not step.practice and self._learning(step.ref) else None
-                if turn not in (None, direction):
-                    again.append((RIGHT_GAP, Step("test", step.ref, direction=turn, prompt=self._shown(step.ref, turn))))
-                if step.ref in self.held:
+        with self.store.transaction():
+            for step, a in zip(steps, attempts):
+                direction = a.direction or step.direction
+                if direction == "write" and a.mixed:
+                    # A character written as another you know is no try at the word: nothing is recorded
+                    # and no writing test of it comes again; the two characters' page follows instead
+                    # (_mixups_after). Its other characters written right still count for their own words.
+                    credited += self._credit(step.ref, a.chars, on_page)
+                    turn = self._turn(step.ref, direction) if not step.practice and self._learning(step.ref) else None
+                    if turn not in (None, direction) and not self._queued_test(step.ref, turn, steps, again):
+                        again.append((RIGHT_GAP, Step("test", step.ref, direction=turn,
+                                                      prompt=self._shown(step.ref, turn))))
+                    if step.ref in self.held:
+                        released.append(self.held.pop(step.ref))
+                    outcomes.append(Outcome(False, None, memory=self.store.memory(step.ref, direction)))
+                    continue
+                mem, passed = self._plan(step, float(a.score), direction)
+                self.store.record_attempt(step.ref, self.day, float(a.score), a.pinyin, a.pinyin_ok, a.meaning,
+                                          a.meaning_ok, a.accepted, a.duration_ms, practice=step.practice,
+                                          direction=direction, chars=a.chars if direction == "write" else ())
+                self.store.save_memory(mem, direction)
+                if direction == "write":
+                    credited += self._credit(step.ref, a.chars, on_page)
+                gap = RIGHT_GAP if right(a.score, lower_mark(direction)) else WRONG_GAP
+                before = len(again)
+                if not step.practice and direction != "similar" and self._learning(step.ref):
+                    # reading, writing and speaking take turns; a try that doesn't pass it brings it back
+                    # the same way, even once its memory has passed that way today (in a later round)
+                    spent = self._spent(step.ref, direction)
+                    turn = self._turn(step.ref, direction) or (None if passed or spent else direction)
+                    if turn and not self._queued_test(step.ref, turn, steps, again):
+                        again.append((gap, Step("test", step.ref, direction=turn, prompt=self._shown(step.ref, turn))))
+                elif not passed and not step.family and not step.same_written and not self._spent(step.ref, direction,
+                                                                                                  step.practice):
+                    again.append((gap, Step("test", step.ref, practice=step.practice, direction=direction,
+                                            prompt=step.prompt if direction == step.direction else "both",
+                                            follow=step.follow)))
+                elif direction == "write" and step.ref in self.held:
                     released.append(self.held.pop(step.ref))
-                outcomes.append(Outcome(False, None, memory=self.store.memory(step.ref, direction)))
-                continue
-            mem, passed = self._plan(step, float(a.score), direction)
-            self.store.record_attempt(step.ref, self.day, float(a.score), a.pinyin, a.pinyin_ok, a.meaning,
-                                      a.meaning_ok, a.accepted, a.duration_ms, practice=step.practice,
-                                      direction=direction, chars=a.chars if direction == "write" else ())
-            self.store.save_memory(mem, direction)
-            if direction == "write":
-                credited += self._credit(step.ref, a.chars, on_page)
-            gap = RIGHT_GAP if right(a.score, lower_mark(direction)) else WRONG_GAP
-            before = len(again)
-            if not step.practice and direction != "similar" and self._learning(step.ref):
-                # reading, writing and speaking take turns; a try that doesn't pass it brings it back
-                # the same way, even once its memory has passed that way today (in a later round)
-                spent = self._spent(step.ref, direction)
-                if turn := self._turn(step.ref, direction) or (None if passed or spent else direction):
-                    again.append((gap, Step("test", step.ref, direction=turn, prompt=self._shown(step.ref, turn))))
-            elif not passed and not step.family and not step.same_written and not self._spent(step.ref, direction,
-                                                                                              step.practice):
-                again.append((gap, Step("test", step.ref, practice=step.practice, direction=direction,
-                                        prompt=step.prompt if direction == step.direction else "both",
-                                        follow=step.follow)))
-            elif direction == "write" and step.ref in self.held:
-                released.append(self.held.pop(step.ref))
-            back = len(again) > before or any(st.ref == step.ref for st in released) or any(
-                st.kind == "test" and st.ref == step.ref for st in self.queue[len(steps):])
-            outcomes.append(Outcome(passed, mem.next_test() if passed else None, returns=not passed and back))
+                if direction == "read" and step.ref in self.held:
+                    self.held.pop(step.ref, None)
+                back = len(again) > before or any(st.ref == step.ref for st in released) or any(
+                    st.kind == "test" and st.ref == step.ref for st in self.queue[len(steps):])
+                outcomes.append(Outcome(passed, mem.next_test() if passed else None, returns=not passed and back))
+            if steps[0].family and (f := fam.find(self.store, steps[0].family)):
+                self.store.family_tested(f.id, list(f.words), self.day)
         del self.queue[:len(steps)]
         self._group = []
-        if steps[0].family and (f := fam.find(self.store, steps[0].family)):
-            self.store.family_tested(f.id, list(f.words), self.day)
-        for wid in credited:  # written right in a longer word: its own writing test is done for the day
-            # a word being learned that is still to pass its reading has that test in its turn
-            reading = [Step("test", wid)] if self._learning(wid) and self._left(wid, "read") else []
-            self.queue = [new for st in self.queue
-                          for new in (reading if st.ref == wid and st.direction == "write" else [st])]
-            if wid in self.held:
+        for wid in credited:  # written right in a longer word: its own plain writing test is done for the day
+            # a word being learned still gets its next turn (reading or speaking) if not already queued
+            nxt = []
+            if self._learning(wid):
+                turn = self._turn(wid, "write")
+                if (turn not in (None, "write")
+                        and not any(st.kind == "test" and st.ref == wid and st.direction == turn for st in self.queue)
+                        and not any(st.kind == "test" and st.ref == wid and st.direction == turn for _, st in again)):
+                    nxt = [Step("test", wid, direction=turn, prompt=self._shown(wid, turn))]
+            replaced = False
+            new_queue = []
+            for st in self.queue:
+                if st.kind == "test" and st.ref == wid and st.direction == "write" and st.prompt == "both":
+                    if not replaced:
+                        new_queue.extend(nxt)
+                        replaced = True
+                else:
+                    new_queue.append(st)
+            self.queue = new_queue
+            if wid in self.held and not any(st.kind == "test" and st.ref == wid and st.direction == "write"
+                                            for st in self.queue):
                 released.append(self.held.pop(wid))
         if again and not self.tail_built and len(self.queue) < max(gap for gap, _ in again):
             self._build_tail()  # the sentences and poems, so that the test doesn't come straight back
@@ -1041,7 +971,7 @@ class Session:
             last = max(last + 1, self._between_pages(min(gap + i, len(self.queue))))
             self.queue.insert(last, step)
         self._release(released)
-        if not steps[0].practice and any(st.direction == "read" for st in steps):
+        if any(not st.practice and (a.direction or st.direction) == "read" for st, a in zip(steps, attempts)):
             self._new_similar()
         if steps[0].direction != "similar":
             self._tones_after(steps, attempts)
@@ -1058,13 +988,12 @@ class Session:
         (settings.test_tones)."""
         if not self.settings.test_tones:
             return
-        flags = {"practice": steps[0].practice, "follow": steps[0].follow}
         front = []
         for step, a in zip(steps, attempts):
             missed = self.tones_missed(step.ref, a.pinyin)
             if missed and step.ref not in self.explained:
                 self.explained.add(step.ref)
-                front.append(Step("explain", step.ref, at=missed, **flags))
+                front.append(Step("explain", step.ref, practice=step.practice, follow=step.follow, at=missed))
         self.queue[:0] = front
 
     def _sounds_after(self, steps: list[Step], attempts: list[Attempt]) -> None:
@@ -1107,7 +1036,7 @@ class Session:
         if not typed:
             return ()
         w = self.store.word(wid)
-        res = py.check(w.pinyin, typed)
+        res = py.check(w.pinyin, typed, hanzi=w.hanzi)
         if not res.readable or not res.tones_given:
             return ()
         changed = {ch.index for ch in self.store.tone_changes(w)}
@@ -1115,9 +1044,8 @@ class Session:
                      if i in changed and sc.typed is not None and not sc.tone_ok)
 
     def _tone_question(self) -> Step | None:
-        """A question on the tones heard in a word not begun (hearing.question: two tones offered
-        in the first stage, five after it), or None if no clip fits. A learned word is never asked
-        about. No round asks one of itself since 2026-12-04 (see the top of this file)."""
+        """Build a tone-hearing question on an unbegun word (hearing.question), or return None if no
+        clip fits. Rounds do not insert these automatically; they are used by the Tones page."""
         found = hearing.question(self.store, self.day)
         if found is None:
             return None
@@ -1147,14 +1075,14 @@ class Session:
         pinyin: str | None = None,
         pinyin_ok: bool = False,
         meaning: str | None = None,
-        meaning_ok: bool = False,
+        meaning_ok: float = 0.0,
         accepted: bool = False,
         duration_ms: int | None = None,
     ) -> Outcome:
         """Answer the next test on its own."""
         assert self.queue[0].kind == "test"
         self._group = [self.queue[0]]
-        return self.answer_group([Attempt(float(score), pinyin, pinyin_ok, meaning, meaning_ok, accepted,
+        return self.answer_group([Attempt(float(score), pinyin, pinyin_ok, meaning, float(meaning_ok), accepted,
                                           duration_ms)])[0]
 
     def finish_sentence(self, typed: str | None = None, mark: float = 0.0, accepted: bool = False,
@@ -1168,16 +1096,35 @@ class Session:
         sentence. A word is counted only if it was passed by reading before; an answer not right
         counts against no word, since it does not say which word was not known."""
         step = self.queue[0]
-        self.store.mark_sentence_seen(step.ref, self.day)
-        if typed is not None:
-            self.store.record_sentence_try(step.ref, self.day, typed, mark, accepted, score, grader)
-        for wid in dict.fromkeys(credit):
-            mem = self.store.memory(wid)
-            if mem is None or not mem.learned:
-                continue
-            update(mem, self.store.tries(wid, self.day, "read"), 1.0, self.day, practice=True)
-            self.store.record_attempt(wid, self.day, 1.0, practice=True, via=f"sentence:{step.ref}")
-            self.store.save_memory(mem, "read")
+        with self.store.transaction():
+            self.store.mark_sentence_seen(step.ref, self.day)
+            if typed is not None:
+                self.store.record_sentence_try(step.ref, self.day, typed, mark, accepted, score, grader)
+            for wid in dict.fromkeys(credit):
+                mem = self.store.memory(wid)
+                if mem is None or not mem.learned:
+                    continue
+                update(mem, self.store.tries(wid, self.day, "read"), 1.0, self.day, practice=True)
+                self.store.record_attempt(wid, self.day, 1.0, practice=True, via=f"sentence:{step.ref}")
+                self.store.save_memory(mem, "read")
+        self._advance()
+
+    def finish_news(self, typed: str | None = None, mark: float = 0.0, accepted: bool = False,
+                    credit: tuple[str, ...] = (), score: float = 0.0, grader: str = "words") -> None:
+        """Mark the news sentence at the front of the queue as seen, log any translation try, and
+        credit learned words whose English meaning appeared in a right answer."""
+        step = self.queue[0]
+        with self.store.transaction():
+            self.store.mark_news_seen(step.ref, self.day, count_towards_daily=True)
+            if typed is not None:
+                self.store.record_news_try(step.ref, self.day, typed, mark, accepted, score, grader)
+            for wid in dict.fromkeys(credit):
+                mem = self.store.memory(wid)
+                if mem is None or not mem.learned:
+                    continue
+                update(mem, self.store.tries(wid, self.day, "read"), 1.0, self.day, practice=True)
+                self.store.record_attempt(wid, self.day, 1.0, practice=True, via=f"news:{step.ref}")
+                self.store.save_memory(mem, "read")
         self._advance()
 
     def finish_poem(self) -> None:
@@ -1186,10 +1133,9 @@ class Session:
         self._advance()
 
     def learn_more(self, n: int) -> None:
-        """Extra new words after the day is done, shown next: their pages come before any tests the
-        rebuilt round has, which would otherwise come first (their request, 2026-12-02)."""
+        """Queue `n` extra new words immediately, sorting their intro pages ahead of any tests in
+        the rebuilt round. Keeps `completed_at` intact so today's streak and return timer are preserved."""
         self.store.add_extra_new(self.day, n)
-        self.store.reopen_day(self.day)
         self.build()
         self.tail_built = True  # the sentences were already done today
         self.queue.sort(key=lambda st: st.kind != "intro")  # stable: the rest keep their order

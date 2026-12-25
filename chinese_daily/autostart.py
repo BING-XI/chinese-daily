@@ -1,6 +1,4 @@
-"""The launcher entry (for pinning to the Task Manager) and the login autostart entry: .desktop files
-on Linux, and on Windows (since 2026-12-07, for friends there) shortcuts in the Start menu and in its
-Startup folder, which start the app with pythonw, Python without a console window."""
+"""Desktop launcher and login autostart entries (.desktop files on Linux, Start menu shortcuts on Windows)."""
 
 from __future__ import annotations
 
@@ -17,8 +15,8 @@ if WINDOWS:
     EXECUTABLE = PROJECT / "venv" / "Scripts" / "pythonw.exe"
     ENTRY = f"{APP_NAME}.lnk"
 else:
-    APPLICATIONS = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
-    AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart"
+    APPLICATIONS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
+    AUTOSTART = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart"
     EXECUTABLE = PROJECT / "venv" / "bin" / APP_ID
     ENTRY = f"{APP_ID}.desktop"
 ICON_FILE = LAUNCHER_ICON
@@ -31,7 +29,7 @@ SHORTCUT = (
     "$s.TargetPath = $env:CD_TARGET; $s.Arguments = $env:CD_ARGS; $s.WorkingDirectory = $env:CD_DIR; "
     "$s.Description = $env:CD_DESC; if ($env:CD_ICON) { $s.IconLocation = $env:CD_ICON }; $s.Save()"
 )
-DESCRIPTION = "A daily Chinese lesson: reading, writing and speaking tests"
+DESCRIPTION = "Daily Chinese reading, writing, and speaking practice"
 
 
 def _entry(extra_args: str = "") -> str:
@@ -40,7 +38,7 @@ def _entry(extra_args: str = "") -> str:
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={APP_NAME}\n"
-        "GenericName=Chinese reading lessons\n"
+        "GenericName=Chinese language practice\n"
         f"Comment={DESCRIPTION}\n"
         f"Exec={exec_line}\n"
         f"Icon={ICON_FILE}\n"

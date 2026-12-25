@@ -255,3 +255,23 @@ def test_a_result_says_whether_the_word_comes_again_in_this_round(store):
     # of tries for the day)
     assert s.preview(s.current(), 0.0).returns
     assert s.answer(0.0).returns
+
+
+def test_er_title_modern_radicals_and_unambiguous_kind_entries(store):
+    # Every entry in content/families.toml resolves to one intended word (no unrelated [[own]] homographs)
+    for fid, _name, listed in fam.kinds():
+        for entry in listed:
+            ids = fam.resolve(store, entry)
+            assert len(ids) == 1, (fid, entry, ids)
+    # char:儿 title does not repeat neutral erhua "er" alongside "ér"
+    erzi = store.db.execute("SELECT id FROM c.words WHERE hanzi='儿子' AND source='hsk'").fetchone()[0]
+    yidianr = store.db.execute("SELECT id FROM c.words WHERE hanzi='一点儿' AND source='hsk'").fetchone()[0]
+    begin(store, erzi, yidianr)
+    er_fam = fam.find(store, "char:儿")
+    assert er_fam is not None and "er, ér" not in er_fam.name and "ér" in er_fam.name
+    # Modern simplified radical forms 艹 and 纟 are used as visible labels instead of archaic 艸/糸
+    caos = [r[0] for r in store.db.execute(
+        "SELECT id FROM c.words WHERE hanzi IN ('茶', '花', '草') AND source='hsk'").fetchall()]
+    begin(store, *caos)
+    grass = fam.find(store, "part:艹")
+    assert grass is not None and "艹" in grass.name and "艸" not in grass.name

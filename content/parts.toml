@@ -242,7 +242,7 @@ meanings = { "人" = "a person" }
 ["左"]
 part = "a left hand"
 origin = "A left hand holding a tool 工: the left, the hand that helps the right."
-meanings = { "工" = "a tool, a carpenter's square" }
+meanings = { "工" = "a tool, a carpenter’s square" }
 
 ["北"]
 part = "a person facing left"

@@ -1,36 +1,21 @@
-"""
-The microphone: recording what is said, cutting it into utterances at the pauses, and asking the
-listening process (python -m chinese_daily.listen --serve) what was said.
+"""Microphone capture, utterance segmentation, and client for the speech-judging worker.
 
-`Utterances` does the cutting (numpy only). It keeps track of how loud the room is: the first SETTLE_S
-of a page are only listened to, and after that the level of the room follows the sound up within
-RISE_S and down within FALL_S, so that it sits near the loudest thing going on in the room (a fan,
-music, a video talking). Speech starts when the level of START_BLOCKS 10 ms blocks in a row is LOUDER
-times that of the room, and ends after HANG_S under QUIETER times it; while speech goes on, the room's
-level stays as it was. An utterance comes out with PRE_ROLL_S of sound before it and TAIL_S after it.
-Anything with less than MIN_SPEECH_S of loud sound (a key click) is dropped, and so is anything that
-reaches MAX_S, which is no word but the room grown louder: the room is then learned again. So a voice
-has to stand out from the room to be heard at all, and what is cut out is still not taken for a word
-unless the judge finds one in it (speaking.assess).
-
-`Microphone` records from a sound input (by its PipeWire name, like the sound output) and emits each
-utterance. `Hearing` saves an utterance as a WAV file under data/speech/, sends it to the listening
-process with the word it should be, and emits what was heard (speaking.Heard). Every answer is logged
-to data/speech.jsonl, and recordings older than KEEP_DAYS are deleted. `part` cuts one syllable out of
-a recording, to be played by itself.
-"""
+`Utterances` detects speech against room noise, `Microphone` captures PipeWire audio, and `Hearing`
+saves WAV clips under data/speech/, logs judgements to data/speech.jsonl, and talks to
+`python -m chinese_daily.listen --serve`. See docs/speaking.md and docs/speech-models.md."""
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 import wave
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
 
 from . import listen, speaking
@@ -56,6 +41,9 @@ FLOOR = 0.002  # the least the room's level is taken to be (full scale is 1)
 SPEECH_DIR = DATA / "speech"
 SPEECH_LOG = DATA / "speech.jsonl"
 KEEP_DAYS = 30
+HEAR_TIMEOUT = 45  # seconds to wait for a judgment once the speech model is loaded
+WARM_TIMEOUT = 120  # seconds to wait while the speech model is first loading
+MAX_FILES = 200  # maximum recent request->wav entries kept in memory
 
 
 def input_name(device) -> str:
@@ -155,8 +143,45 @@ class Utterances:
         return np.concatenate(blocks) if enough and blocks else None
 
     def flush(self) -> np.ndarray | None:
-        """End an utterance that is still going, if there is one."""
-        return self._end() if self.speaking else None
+        """End an utterance that is still going, if there is one, and clear the pre-roll tail."""
+        if not self.speaking:
+            return None
+        done = self._end()
+        self.blocks = []
+        return done
+
+
+def _decode_pcm(raw: bytes, fmt: QAudioFormat) -> tuple[np.ndarray, bytes]:
+    """Decode raw PCM bytes in `fmt` to mono float64 samples at RATE, returning (samples, remainder)."""
+    sf = fmt.sampleFormat()
+    channels = max(1, fmt.channelCount())
+    rate = fmt.sampleRate() or RATE
+    if sf == QAudioFormat.SampleFormat.Int16:
+        width, dtype = 2, "<i2"
+    elif sf == QAudioFormat.SampleFormat.Int32:
+        width, dtype = 4, "<i4"
+    elif sf == QAudioFormat.SampleFormat.Float:
+        width, dtype = 4, "<f4"
+    elif sf == QAudioFormat.SampleFormat.UInt8:
+        width, dtype = 1, "u1"
+    else:
+        return np.zeros(0, dtype=np.float64), b""
+    frame_bytes = width * channels
+    whole = (len(raw) // frame_bytes) * frame_bytes
+    if whole == 0:
+        return np.zeros(0, dtype=np.float64), raw
+    arr = np.frombuffer(raw[:whole], dtype=dtype).astype(np.float64)
+    if sf == QAudioFormat.SampleFormat.Int16:
+        arr /= 32768.0
+    elif sf == QAudioFormat.SampleFormat.Int32:
+        arr /= 2147483648.0
+    elif sf == QAudioFormat.SampleFormat.UInt8:
+        arr = (arr - 128.0) / 128.0
+    if channels > 1:
+        arr = arr.reshape(-1, channels).mean(axis=1)
+    if rate != RATE:
+        arr = listen.resample(arr, rate, RATE)
+    return arr, raw[whole:]
 
 
 class Microphone(QObject):
@@ -170,12 +195,15 @@ class Microphone(QObject):
         self.device = device  # a sound input by its system name; "" for the system default
         self.source: QAudioSource | None = None
         self.io = None
+        self._fmt: QAudioFormat | None = None
+        self._remainder = b""
         self.cutter = Utterances()
 
     def configure(self, device: str) -> None:
         if device != self.device:
             was = self.listening
             self.stop()
+            self.cutter.room = 0.0
             self.device = device
             if was:
                 self.start()
@@ -196,11 +224,19 @@ class Microphone(QObject):
         fmt.setSampleRate(RATE)
         fmt.setChannelCount(1)
         fmt.setSampleFormat(QAudioFormat.Int16)
+        if not device.isFormatSupported(fmt):
+            fmt = device.preferredFormat()
+            if not fmt.isValid():
+                return False
         self.cutter.reset()
+        self._remainder = b""
+        self._fmt = fmt
         self.source = QAudioSource(device, fmt, self)
         self.io = self.source.start()
         if self.io is None:
+            self.source.deleteLater()
             self.source = None
+            self._fmt = None
             return False
         self.io.readyRead.connect(self._read)
         return True
@@ -210,6 +246,8 @@ class Microphone(QObject):
             self.source.stop()
             self.source.deleteLater()
             self.source, self.io = None, None
+        self._fmt = None
+        self._remainder = b""
         self.cutter.reset()
 
     def flush(self) -> None:
@@ -219,10 +257,12 @@ class Microphone(QObject):
             self.utterance.emit(done)
 
     def _read(self) -> None:
-        if self.io is None:
+        if self.io is None or self._fmt is None:
             return
-        raw = bytes(self.io.readAll())
-        samples = np.frombuffer(raw[: len(raw) // 2 * 2], dtype="<i2").astype(np.float64) / 32768.0
+        raw = self._remainder + bytes(self.io.readAll())
+        samples, self._remainder = _decode_pcm(raw, self._fmt)
+        if not len(samples):
+            return
         for done in self.cutter.feed(samples):
             self.utterance.emit(done)
         self.level.emit(min(1.0, self.cutter.level * 8), self.cutter.speaking)
@@ -231,11 +271,17 @@ class Microphone(QObject):
 def save_wav(path: Path, samples: np.ndarray, rate: int = RATE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2")
-    with wave.open(str(path), "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(rate)
-        f.writeframes(pcm.tobytes())
+    tmp = path.with_name(f".{path.stem}.{os.getpid()}.tmp.wav")
+    try:
+        with wave.open(str(tmp), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(rate)
+            f.writeframes(pcm.tobytes())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def part(path: str | Path, start: float, end: float, margin: float = 0.05) -> str | None:
@@ -290,6 +336,7 @@ class Hearing(QObject):
         self.files: dict[int, str] = {}  # the recording each answered request was saved to
         self.unlogged: dict[int, tuple[dict, dict]] = {}  # answers asked to wait to be logged (`log_answer`)
         self.is_ready = False
+        self.timer = QTimer(self, interval=1000, timeout=self._check_timeouts)
         try:
             prune()
         except OSError:
@@ -300,28 +347,57 @@ class Hearing(QObject):
         """Whether spoken words can be judged: the speech model is on this machine."""
         return listen.model_cached() and VENV_PYTHON.exists()
 
-    def _ensure_proc(self) -> QProcess:
-        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
-            return self.proc
+    def _detach_proc(self, p: QProcess) -> None:
+        for sig, slot in ((p.readyReadStandardOutput, self._read),
+                          (p.readyReadStandardError, self._read_errors),
+                          (p.errorOccurred, self._error),
+                          (p.finished, self._finished)):
+            try:
+                sig.disconnect(slot)
+            except RuntimeError:
+                pass
+
+    def _ensure_proc(self) -> QProcess | None:
+        if self.proc is not None:
+            if self.proc.state() != QProcess.NotRunning:
+                return self.proc
+            self._detach_proc(self.proc)
+            self.proc.deleteLater()
+            self.proc = None
+        if not VENV_PYTHON.exists():
+            log.warning("listening process python missing: %s", VENV_PYTHON)
+            return None
         p = QProcess(self)
         p.setProcessEnvironment(QProcessEnvironment.systemEnvironment())
         p.setWorkingDirectory(str(PROJECT))
         p.setProgram(str(VENV_PYTHON))
         p.setArguments(["-I", "-m", "chinese_daily.listen", "--serve"])
         p.readyReadStandardOutput.connect(self._read)
-        p.readyReadStandardError.connect(lambda: log.debug(bytes(p.readAllStandardError()).decode(errors="replace")))
+        p.readyReadStandardError.connect(self._read_errors)
+        p.errorOccurred.connect(self._error)
         p.finished.connect(self._finished)
         p.start()
         self.proc, self._buf, self.is_ready = p, b"", False
         return p
 
+    def _read_errors(self) -> None:
+        if self.proc is None:
+            return
+        log.debug(bytes(self.proc.readAllStandardError()).decode(errors="replace"))
+
     def warm(self) -> None:
         """Load the speech model now, so that the first word said isn't kept waiting for it."""
         if self.available():
-            self._ensure_proc().write(b'{"warm": true}\n')
+            p = self._ensure_proc()
+            if p is not None:
+                p.write(b'{"warm": true}\n')
+
+    def reset(self) -> None:
+        """Forget any unlogged pending answers (e.g. when leaving a page)."""
+        self.unlogged.clear()
 
     def ask(self, samples: np.ndarray, pinyin: str, word_id: str = "", same_as: int | None = None,
-            log: bool = True) -> int:
+            log: bool = True, hanzi: str = "") -> int:
         """Send an utterance to be judged as the word with this pinyin; returns the request's
         number, which comes back with `heard` or `failed`. `same_as`: an earlier request whose
         utterance this is too, judged as another word (its recording is not saved again). `log`:
@@ -330,25 +406,39 @@ class Hearing(QObject):
         what was meant to be said, for the sounds course and tools/train_tones.py)."""
         self._next += 1
         n = self._next
-        now = datetime.now()
+        now = datetime.now().astimezone()
         earlier = self.asked.get(same_as, {}).get("wav") or self.files.get(same_as)
         if earlier:
             path = Path(earlier)
         else:
             path = SPEECH_DIR / now.strftime("%Y-%m-%d") / f"{now.strftime('%H%M%S')}-{n:04d}-{word_id or 'word'}.wav"
-            save_wav(path, samples)
+            try:
+                save_wav(path, samples)
+            except OSError as e:
+                globals()["log"].exception("could not save %s", path)
+                QTimer.singleShot(0, lambda n=n, msg=str(e): self.failed.emit(n, f"could not save recording: {msg}"))
+                return n
+        p = self._ensure_proc()
+        if p is None:
+            QTimer.singleShot(0, lambda n=n: self.failed.emit(n, "the listening process is unavailable"))
+            return n
         self.asked[n] = {"at": now.isoformat(timespec="seconds"), "word": word_id, "pinyin": pinyin,
-                         "wav": str(path), "sent": time.monotonic(), "log": log}
-        self._ensure_proc().write((json.dumps({"id": n, "wav": str(path), "pinyin": pinyin}) + "\n").encode())
+                         "hanzi": hanzi, "wav": str(path), "sent": time.monotonic(), "log": log}
+        p.write((json.dumps({"id": n, "wav": str(path), "pinyin": pinyin, "hanzi": hanzi}) + "\n").encode())
+        self.timer.start()
         return n
 
     def _read(self) -> None:
+        if self.proc is None:
+            return
         self._buf += bytes(self.proc.readAllStandardOutput())
         *lines, self._buf = self._buf.split(b"\n")
         for line in lines:
             try:
                 msg = json.loads(line)
             except ValueError:
+                continue
+            if not isinstance(msg, dict):
                 continue
             if msg.get("ready"):
                 self.is_ready = True
@@ -359,6 +449,8 @@ class Hearing(QObject):
             if req is None:
                 continue
             self.files[n] = req["wav"]
+            while len(self.files) > MAX_FILES:
+                self.files.pop(next(iter(self.files)))
             if "heard" in msg:
                 heard = speaking.Heard.from_json(msg["heard"])
                 if req.get("log", True):
@@ -369,6 +461,8 @@ class Hearing(QObject):
             else:
                 log.warning("listening failed for %s: %s", req["pinyin"], msg.get("error"))
                 self.failed.emit(n, str(msg.get("error")))
+        if not self.asked:
+            self.timer.stop()
 
     def log_answer(self, n: int, others: list[int] = ()) -> None:
         """Log the answer to request `n`, asked not to be logged yet, and forget the `others`' answers
@@ -389,16 +483,41 @@ class Hearing(QObject):
         except OSError:
             log.exception("could not write %s", SPEECH_LOG)
 
+    def _check_timeouts(self) -> None:
+        now = time.monotonic()
+        limit = HEAR_TIMEOUT if self.is_ready else WARM_TIMEOUT
+        for n, req in list(self.asked.items()):
+            if now - req["sent"] > limit:
+                self.asked.pop(n, None)
+                self.failed.emit(n, f"no reply from the listening process in {limit} s")
+        if not self.asked:
+            self.timer.stop()
+
+    def _error(self, error) -> None:
+        if error == QProcess.ProcessError.FailedToStart:
+            self.is_ready = False
+            for n in list(self.asked):
+                self.asked.pop(n, None)
+                self.failed.emit(n, "the listening process could not start")
+            self.timer.stop()
+
     def _finished(self) -> None:
         """The process has gone (idle for a while, or crashed): what was asked gets no answer."""
         self.is_ready = False
         for n in list(self.asked):
-            self.asked.pop(n)
+            self.asked.pop(n, None)
             self.failed.emit(n, "the listening process stopped")
+        self.timer.stop()
 
     def shutdown(self) -> None:
-        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
-            self.proc.finished.disconnect(self._finished)
-            self.proc.closeWriteChannel()
-            if not self.proc.waitForFinished(3000):
-                self.proc.kill()
+        self.timer.stop()
+        if self.proc is not None:
+            p = self.proc
+            self.proc = None
+            self._detach_proc(p)
+            if p.state() != QProcess.NotRunning:
+                p.closeWriteChannel()
+                if not p.waitForFinished(3000):
+                    p.kill()
+                    p.waitForFinished(1000)
+            p.deleteLater()

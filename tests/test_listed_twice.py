@@ -20,11 +20,6 @@ HUI, HUI_N = "L1-0160", "L2-0245"  # 会 can; 会 the noun, a meeting
 TWICE = tomllib.loads((CONTENT_DIR / "listed_twice.toml").read_text(encoding="utf-8"))
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(progress_path=tmp_path / "p.sqlite")
-
-
 def test_each_entry_folded_is_an_earlier_entry_listed_again_whose_page_shows_and_takes_its_meaning(store):
     assert TWICE["twice"]
     for entry in TWICE["twice"]:
@@ -113,3 +108,24 @@ def test_a_folded_word_begun_before_is_let_go_with_the_extra_new_word_that_broug
                                 (HAO_ADV, HUI_N)).fetchone() == (0,)
     assert store.db.execute("SELECT extra_new FROM days WHERE day=?", (day.isoformat(),)).fetchone() == (0,)
     assert store.new_ids(day, 0, 0) == []  # no other new word comes in its place
+
+
+def test_curated_words_drop_raw_glosses_and_yao_homographs_pair(store):
+    gan = store.word("L1-0113")  # 干 gàn: curated ("to do; to work"), not raw gloss "tree trunk"
+    assert gan.curated and not mn.check(gan.answers(), "tree trunk")
+    yao_want, yao_if = store.word("L1-0423"), store.word("L4-0860")
+    assert yao_if.curated and not mn.check(yao_if.answers(), "to want")
+    store.learn(yao_want.id, store.study_day() - timedelta(days=3))
+    store.learn(yao_if.id, store.study_day() - timedelta(days=3))
+    assert store.same_written(yao_want.id) == [yao_if.id]
+    assert store.same_written(yao_if.id) == [yao_want.id]
+
+
+def test_folded_words_are_also_removed_from_companions(tmp_path):
+    path = tmp_path / "p.sqlite"
+    store = Store(progress_path=path)
+    day = store.study_day()
+    store.owe_companions([HAO_ADV], HAO, day)
+    store.db.close()
+    store = Store(progress_path=path)
+    assert store.db.execute("SELECT count(*) FROM companions WHERE word_id=?", (HAO_ADV,)).fetchone() == (0,)

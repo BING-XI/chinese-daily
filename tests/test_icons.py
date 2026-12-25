@@ -5,7 +5,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # drawing needs a GUI application, never a display
 
 import pytest  # noqa: E402
-from PySide6.QtGui import QColor, QGuiApplication, QImage  # noqa: E402
+from PySide6.QtGui import QColor, QImage  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from chinese_daily import icons  # noqa: E402
 
@@ -17,7 +18,7 @@ def rgb(image, x, y):
 
 @pytest.fixture(scope="module")
 def gui():
-    return QGuiApplication.instance() or QGuiApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture
@@ -32,6 +33,7 @@ def pictures(tmp_path, monkeypatch, gui):
     monkeypatch.setattr(icons, "HARE_DIR", folder)
     monkeypatch.setattr(icons, "LAUNCHER_ICON", tmp_path / "launcher.png")
     monkeypatch.setattr(icons, "LAUNCHER_HARE", tmp_path / "launcher-hare.txt")
+    monkeypatch.setattr(icons, "IS_MAIN_DATA", True)
     monkeypatch.setattr(icons, "_shown", None)
     monkeypatch.setattr(icons, "_opened", False)
     icons._fitted.clear()

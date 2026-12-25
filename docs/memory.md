@@ -1,82 +1,59 @@
 # Memory, scores and scheduling
 
-How a word's score is kept, what the range beside it means, when a word learned today is read again,
-and how a round fills its spare places. The tests themselves are in [reading](reading.md),
-[writing](writing.md) and [speaking](speaking.md); the day's shape is in [lesson](lesson.md).
+This document explains how memory scores are calculated, what score ranges represent, how same-day follow-up reading works, and how extra rounds choose filler words. Individual test rules are in [Reading tests and meaning](reading.md), [Writing on the pen display](writing.md), and [Speaking, tones and sounds](speaking.md); overall lesson order is in [A day's lesson](lesson.md).
 
-## The memory score
+## Memory score
 
-A word's memory score (`chinese_daily/memory.py`) is consolidation × recall. Recall is 100% on the
-day the word is passed, and halves over its half-life. Consolidation counts the days on which the
-word's test was right, less what misses took away, and rises with them on a log-odds curve, so that
-each right day closes less of the gap to 100%: one perfect day gives 75%, then 81%, 86%, 90%, 93%
-…, and ten perfect days in a row give 99%. Scores are shown rounded down, so that none shows 100%. A
-new word starts from the mean score of the day's tries, practice included: a perfect day gives 75%
-and a half-life of 1.7 days (50% the next day), and each try below 100% lowers both.
+Each memory score (`chinese_daily/memory.py`) is the product of two terms:
 
-On a later day the day's tries move the memory from where it stood that morning, as one grade in
-which each try weighs a tenth of the one before, so that the first try decides at least nine tenths
-of it. A grade of 50% leaves the memory as it was; 100% doubles the half-life and adds a day; and 0%
-cuts the half-life to a quarter and takes a day off, or half the days if that is more. Between these
-the change follows an exponential curve, so that every better grade moves the memory further: 90%
-multiplies the half-life by 1.8 and 25% by 0.56. A rise counts in proportion to how far the word had
-come towards its next test, so that a test before it is due raises it less. A word you keep getting
-right is tested after 1, 1, 1, 3, 7, 14, 31, 64 … days.
+$$\text{score} = \text{consolidation} \times \text{recall}$$
 
-Each word has three such scores, kept apart because writing is far harder than reading, and because
-saying a tone is another skill than knowing which one it is. Reading is moved only by reading tests.
-Writing is moved only by writing tests (of the word itself, or, for a word of one character, also of
-longer words with it; see [writing](writing.md#stroke-feedback-and-scoring)), since a writing test
-shows the tones that a reading test asks for. Speaking is moved only by speaking tests. Any one
-below 80% makes the word due in that direction. Writing counts only while a pen display is connected,
-and speaking only while a microphone is, and the speech model is on the machine. Scores made under
-earlier rules were worked out again from the tries logged since 2026-11-23, with the reading tries
-graded again from what was typed and the writing tries from the strokes logged.
+- **Recall** starts at 100% on the day a word passes and halves every `half_life` days afterwards.
+- **Consolidation** tracks `days`, the count of right days minus penalties from misses, mapped through a log-odds curve so each consecutive right day closes a smaller fraction of the gap to 100%: 75% after 1 perfect day, 81% after 2, 86% after 3, 90% after 4, 93% after 5, and 99% after 10. Displayed scores are floored and capped at 99%, so no score ever reads 100%.
 
-## The score's range
+When a new word is first passed on its learning day, its starting memory is computed from the mean score of all tries that day (including practice tries). A perfect first day gives `days = 1` (75% consolidation) and `half_life = 1.71` days (falling to 50% the next day). Any try below 100% reduces both `days` and `half_life` (`1.71 × 2^(mean - 1)`).
 
-A score is also shown as a range ("40–75%"), for how sure the app can be of it. The half-life is an
-estimate: after one day of tests the true one may be up to 4 times shorter or longer, and the range
-narrows with each day the word is tested (4 to the power 1/√n after n days). The low end is the score
-with the shortest half-life, and the high end with the longest, so that on the day the word passes
-its test both are the score itself (a miss leaves the range open until it passes again). With each
-day after that the low end falls faster than the score (you may have forgotten the word) and the high
-end more slowly (you may still know it). The chips on a word's page give the range (on a result
-page as the try just made leaves it; until 4 December 2026 a result showed the range from before the
-try, so 点 read right showed "reading 35–66%"), and the word list
-draws it as a bar: filled to the low end, lighter to the high end, with a tick at the score. A word
-still falls due by the score itself; the range only weighs the draw of the words not due that fill a
-round. Checked against the tries logged from 2026-11-23 to 2026-11-29 (gaps of one or two days only),
-reading tries were right about as often as the high end said, and writing tries as often as the
-middle of the range.
+On later days, every try in the same direction (lesson and practice) updates the memory from where it stood at the start of the day. Those tries combine into a single weighted grade where each subsequent try carries one tenth of the weight of the try before it, so the first try after the gap contributes at least 90% of the grade:
 
-## Reading a word again the day it is learned
+- A grade of **50%** leaves `half_life` and `days` unchanged.
+- A grade of **100%** doubles `half_life` and adds 1 to `days`.
+- A grade of **0%** quarters `half_life` (never below `MIN_HALF_LIFE`, half the initial half-life) and subtracts `max(1, days / 2)` from `days`.
+- Grades in between follow a smooth exponential curve (for example, 90% multiplies `half_life` by roughly 1.8, and 25% multiplies it by roughly 0.56).
 
-A word learned today is read again that day after gaps that widen by the clock: 5 minutes, half an
-hour, then three hours, each counted from the word's last reading try (`memory.FOLLOW_UPS`). The window gives these tests whenever it is next opened after a gap has run out, and a round still
-going when one runs out ends with them. So they fit however many sittings the day has: one sitting
-two hours after the lesson counts for the 5-minute gap, and the next gap is half an hour from then. A
-right answer after the gap moves on to the next gap; a miss starts the gaps again once the word has
-been got right; and an answer in between leaves the gap as it is. A word with a writing test waiting
-is read again only after it.
+Positive updates are scaled by how far the word had progressed towards its due date, so reviewing a word early raises its memory less; drops always apply in full. A word answered right consistently returns after 1, 1, 1, 3, 7, 14, 31, 64 … days.
 
-These are practice tries, so on the day a word is learned they count in its starting score. A right
-answer to one of them, or to a test that fills a gap, is enough, even after a miss that day; and a
-word answered wrongly comes back after two other pages. While one is due, the tray icon shows its dot
-and the number counts it; the reminders do not pop up for them, a finished day stays finished, and
-what has not been read again when the study day ends is dropped, since the next day tests the word
-anyway. The done page says how many words are still to be read again, and from when, and a passed
-word's result gives the time to its next reading test.
+Each word keeps three independent memories: **reading**, **writing**, and **speaking**. Reading is updated only by reading tests (and credited sentences), writing only by writing tests (including characters written right inside longer words; see [Scoring](writing.md#scoring)), and speaking only by speaking tests. Any direction whose score falls below 80% makes the word due in that direction. Writing counts only when a pen display is connected and **Characters** is enabled; speaking counts only when a microphone and speech model are available and **Speech** is enabled.
+
+For multi-character words not yet passed in writing, if every constituent character already has at least 80% writing consolidation in other learned words (two right days), the new word inherits the writing memory of its weakest character (`memory.inherit`). Its first writing test is therefore treated as a review that passes on a single right try.
+
+## Score range
+
+Scores are displayed as ranges (such as `40–75%`) because `half_life` is an estimate. After `n` tested days, the true half-life may be up to $4^{1/\sqrt{n}}$ times shorter or longer (`SPREAD = 4.0`). The low end of the range uses the shortest half-life estimate and the high end uses the longest:
+
+- On the day a word passes, both ends equal the point score (a miss leaves the range open until the word passes again).
+- On subsequent days, the low end drops faster than the point score while the high end drops more slowly, narrowing as the word accumulates more tested days.
+
+Word pages and result cards display the range as chips (on a result card, reflecting the score after the try just made). The word list draws each range as a horizontal bar filled darkly to the low end, shaded lightly to the high end, with a tick mark at the point score and a notch at the 80% due line. Due checks always use the point score; the low end is used to weight random filler words in extra rounds.
+
+## Same-day follow-up reading
+
+A word learned today is scheduled for same-day follow-up reading after three widening intervals (`memory.FOLLOW_UPS`): **5 minutes**, **30 minutes**, and **3 hours**.
+
+Initial learning tries up to and including the try that first passes the word do not consume follow-up slots. Once the word has passed its initial reading test, each gap is measured from the latest reading try:
+
+- A right try after the current gap has elapsed advances to the next gap.
+- A miss resets the schedule back to the 5-minute gap.
+- A nearly right try leaves the current gap unchanged.
+
+Because intervals are checked by wall-clock time whenever the window opens (and appended to an active round when a gap expires mid-round), they adapt to whatever sittings you have during the day: returning two hours after learning a word satisfies the 5-minute gap, and the 30-minute gap starts from that try. If the word still has a writing test waiting, follow-up reading waits until after writing.
+
+Follow-up tries count as practice tries, so on a word's learning day they factor into its starting mean score. A single right try clears a follow-up step (even after an earlier miss), while a wrong answer returns after two other pages. Due follow-ups light up the tray dot and increment the badge count, but desktop reminders stay quiet for them, a finished day stays finished, and any uncompleted follow-ups expire at the end of the study day because the word is due tomorrow regardless. The done page displays how many words await follow-up reading and when the earliest becomes ready; a passed word's result card shows the time until its next same-day check.
 
 ## Filling a round
 
-A round after the day's, with fewer words due than its size, fills up with words not due: up to 3
-words well learned both ways, written from the pinyin or the meanings as in
-[writing](writing.md#stroke-feedback-and-scoring), then words drawn at random. A word's chance of
-being drawn, and of being read, written or said, grows with how far its score may fall short of 100%
-(one minus the low end of its range), and is divided by one more than the number of times it was
-tested that way today. Weak words, and words the app is unsure of, therefore come up more often; a
-word tested again and again today makes way for the others; and every word comes up now and then. A
-word of one character is written only in a round that writes no longer word with its character,
-unless nothing else is left to test. A test of a word not due counts like any other, though a right
-answer raises its score less, the further it is from due, and a miss counts in full.
+When an extra round (**Keep going**) has fewer due words than **Words in a round**, it fills the remaining slots with words not yet due:
+
+1. Up to 3 words that are well learned in both reading and writing (consolidation at least 90% in both, roughly four right days), prompted from pinyin alone or meaning alone (see [Scoring](writing.md#scoring)).
+2. Randomly drawn learned words weighted by `(1 - low_bound) / (1 + tries_today)` for each eligible direction. Weaker and less-certain words appear more often, words already tested repeatedly today step aside, and strong words still resurface occasionally.
+
+A single-character word is not selected for writing in a round that already writes a longer word containing that character unless no other eligible test remains. Tests of non-due words count like any other try, except that right answers raise memory less when taken early, whereas misses count in full.

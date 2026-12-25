@@ -1,19 +1,8 @@
-"""
-Check that every meaning the app shows is one its tests take (written 2026-12-04, after the
-etymology panel showed "de: earth, ground, soil" for 地, whose test as the particle de rejects "soil").
-
-For each course word it types back, as a learner would (bracketed notes left out):
-- each meaning its pages list (Word.meanings);
-- for a word of one character, each meaning the etymology panel shows for the word's own reading
-  (Store.char_meanings).
-Each must be marked right by the meaning check (meaning.grade_box). It lists those that are not, and
-exits with 1 if there are any outside KNOWN.
-
-It reads the course's content and keeps no progress: the store it opens is in a folder of its own
-that is deleted afterwards.
+"""Verify that every displayed word and character meaning passes the meaning check (meaning.grade_box).
 
     venv/bin/python -I tools/audit_meanings.py [--most-level 3]
-"""
+
+Runs against a throwaway store and exits with status 1 on unexpected failures. See docs/development.md."""
 
 from __future__ import annotations
 
@@ -30,19 +19,27 @@ from chinese_daily import tones  # noqa: E402
 from chinese_daily.store import Store  # noqa: E402
 
 # meanings that are notes on grammar, which no one would type: shown, and not taken
-KNOWN = {"L4-0531", "L7-0710"}  # 哪 na (emphatic particle after -n), 大厦 (in names of grand buildings)
+KNOWN: set[str] = set()
 
 
 def as_typed(meaning: str) -> str:
     """A meaning as a learner would type it: without its bracketed notes."""
-    bare = re.sub(r"\s*[(（][^)）]*[)）]\s*", " ", meaning).strip(" ;,")
-    return re.sub(r"\s+", " ", bare)
+    bare = meaning
+    while True:
+        nxt = re.sub(r"\s*[(（][^)）]*[)）]\s*", " ", bare)
+        if nxt == bare:
+            break
+        bare = nxt
+    return re.sub(r"\s+", " ", bare.strip(" ;,"))
 
 
 def audit(store: Store, most_level: int = 9) -> list[tuple[str, str, str, str, str]]:
     """(word id, characters, pinyin, where, meaning) for each meaning shown and not taken."""
     out = []
-    rows = store.db.execute("SELECT id FROM c.words WHERE source='hsk' AND level<=? ORDER BY ord", (most_level,))
+    rows = store.db.execute(
+        "SELECT id FROM c.words WHERE source IN ('hsk', 'char') AND level<=? ORDER BY ord",
+        (most_level,),
+    )
     for (wid,) in rows.fetchall():
         w = store.word(wid)
         answers = w.answers()

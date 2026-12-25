@@ -1,18 +1,7 @@
-"""
-Pitch tracking and pitch reshaping for speech clips (numpy only).
+"""Pitch tracking (YIN / probabilistic YIN) and TD-PSOLA pitch reshaping (numpy only).
 
-`track` estimates the pitch (F0) every 10 ms by the YIN method. `reshape` gives a voiced syllable a new
-pitch contour by TD-PSOLA: it cuts the sound into grains of two periods at each glottal pulse, and
-overlaps them again at the spacing that the new pitch needs. The pinyin guide uses it to turn one level
-"mā" into the textbook second, third and fourth tones.
-
-`follow` tracks the pitch of a recording from the microphone, for drawing the pitch of a word as it was
-said (speaking.py). It is the probabilistic YIN of Tonara (github.com/dima-xd/tonara, MIT licence): in
-each 64 ms window every dip of the YIN difference function is a candidate pitch, weighted by how
-periodic the sound is at it and by a prior that favours the fundamental over its octaves; the path
-through the candidates with the fewest jumps is taken. `clean` pulls octave slips back, smooths
-single-frame spikes, and drops the first and last frame of a contour.
-"""
+Used to reshape tone-guide examples (`track`, `reshape`) and to extract and clean pitch contours
+of spoken recordings for display (`follow`, `clean`). See docs/speech-models.md and docs/speaking.md."""
 
 from __future__ import annotations
 
@@ -22,6 +11,8 @@ HOP_S = 0.01
 
 FOLLOW_FRAME = 1024  # samples in one of `follow`'s windows (64 ms at 16 kHz)
 FOLLOW_HOP = 160  # samples between them: 10 ms, the speech model's frame
+FOLLOW_FRAME_S = 0.064
+FOLLOW_HOP_S = 0.01
 MIN_HZ, MAX_HZ = 50.0, 500.0
 THRESHOLDS = (0.05, 0.10, 0.15, 0.20)  # dips of the difference function below these count for more
 VOICED = 0.5  # a frame is voiced when its best pitch is at least this probable
@@ -33,15 +24,18 @@ def track(x: np.ndarray, sr: int, fmin: float = 70, fmax: float = 450, threshold
     """Pitch in Hz per 10 ms frame, NaN where unvoiced or silent."""
     win = int(sr / fmin) * 2
     hop = int(sr * HOP_S)
-    tau_min, tau_max = int(sr / fmax), int(sr / fmin)
+    tau_min, tau_max = max(2, int(sr / fmax)), int(sr / fmin)
     n = max(0, (len(x) - win) // hop + 1)
     out = np.full(n, np.nan)
     if n == 0:
         return out
     loud = np.array([np.sqrt(np.mean(x[i * hop : i * hop + win] ** 2)) for i in range(n)])
-    floor = 0.08 * loud.max()
+    max_loud = float(loud.max())
+    if max_loud <= 1e-9:
+        return out
+    floor = 0.08 * max_loud
     for i in range(n):
-        if loud[i] < floor:
+        if loud[i] < floor or loud[i] <= 1e-9:
             continue
         f = x[i * hop : i * hop + win]
         half = win // 2
@@ -52,14 +46,17 @@ def track(x: np.ndarray, sr: int, fmin: float = 70, fmax: float = 450, threshold
         below = np.nonzero(cmnd[tau_min:] < threshold)[0]
         if not len(below):
             continue
-        tau = tau_min + below[0]
+        tau = tau_min + int(below[0])
         while tau + 1 < len(cmnd) and cmnd[tau + 1] < cmnd[tau]:
             tau += 1
+        refined = float(tau)
         if 0 < tau < len(cmnd) - 1:  # parabolic interpolation
             a, b, c = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
             denom = a - 2 * b + c
-            tau = tau + (0.5 * (a - c) / denom if denom else 0)
-        out[i] = sr / tau
+            if denom > 1e-12:
+                refined = tau + 0.5 * (a - c) / denom
+        refined = min(max(refined, float(tau_min)), float(tau_max))
+        out[i] = sr / refined
     return out
 
 
@@ -178,8 +175,9 @@ def _candidates(frames: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
             if 0 < tau < len(c) - 1:
                 a, b, e = c[tau - 1], c[tau], c[tau + 1]
                 denom = a - 2 * b + e
-                if abs(denom) >= 1e-12:
+                if denom > 1e-12:
                     refined = tau + 0.5 * (a - e) / denom
+            refined = min(max(refined, float(tau_min)), float(tau_max))
             freq = sr / refined
             if not MIN_HZ <= freq <= MAX_HZ:
                 continue
@@ -194,20 +192,25 @@ def _candidates(frames: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
     return freqs, probs
 
 
-def follow(x: np.ndarray, sr: int = 16000, hop: int = FOLLOW_HOP) -> np.ndarray:
+def follow(x: np.ndarray, sr: int = 16000, hop: int | None = None) -> np.ndarray:
     """The pitch in Hz of each frame of speech, NaN where it is unvoiced or silent. Frame i is
     centred on sample i * hop. Unlike `track`, it weighs several candidates in each frame and takes
     the smoothest likely path through them, which keeps it off the octave above or below."""
     x = np.asarray(x, dtype=np.float64)
+    frame = max(4, int(round(sr * FOLLOW_FRAME_S)))
+    hop = max(1, int(round(sr * FOLLOW_HOP_S))) if hop is None else hop
     count = len(x) // hop + 1
     if len(x) < hop:
         return np.full(0, np.nan)
-    padded = np.concatenate([np.zeros(FOLLOW_FRAME // 2), x, np.zeros(FOLLOW_FRAME)])
-    window = np.hanning(FOLLOW_FRAME)
-    frames = np.stack([padded[i * hop: i * hop + FOLLOW_FRAME] for i in range(count)]) * window
+    padded = np.concatenate([np.zeros(frame // 2), x, np.zeros(frame)])
+    window = np.hanning(frame)
+    frames = np.stack([padded[i * hop: i * hop + frame] for i in range(count)]) * window
     loud = np.sqrt((frames ** 2).mean(axis=1))
+    max_loud = float(loud.max()) if len(loud) else 0.0
+    if max_loud <= 1e-9:
+        return np.full(count, np.nan)
     freqs, probs = _candidates(frames, sr)
-    probs[loud < QUIET * loud.max()] = 0
+    probs[(loud < QUIET * max_loud) | (loud <= 1e-9)] = 0
     # the smoothest likely path through the candidates
     score = np.log(probs[0] + 1e-6)
     back = np.zeros((count, 4), dtype=int)
@@ -232,9 +235,12 @@ def clean(hz: np.ndarray) -> np.ndarray:
     """A voiced contour with octave slips pulled back towards its median, single-frame spikes
     smoothed out, and the first and last frame, the least sure ones, dropped."""
     hz = np.asarray(hz, dtype=float)
+    hz = hz[np.isfinite(hz) & (hz > 0)]
     if len(hz) < 5:
         return hz
-    median = np.median(hz)
+    median = float(np.median(hz))
+    if not np.isfinite(median) or median <= 0:
+        return hz
     fixed = hz.copy()
     for i, v in enumerate(fixed):
         while 0 < v < 0.6 * median:
@@ -260,6 +266,7 @@ def semitones(hz: np.ndarray, middle: float, n: int) -> list[float]:
     one decimal place; [] for a contour of fewer than five values, too short to show a shape, or
     with no middle to measure from."""
     hz = np.asarray(hz, dtype=float)
+    hz = hz[np.isfinite(hz) & (hz > 0)]
     if len(hz) < 5 or middle <= 0:
         return []
     return [round(float(v), 1) for v in resample(12 * np.log2(hz / middle), n)]

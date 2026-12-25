@@ -31,7 +31,12 @@ def test_the_speech_models_are_looked_for_where_hugging_face_puts_them(monkeypat
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     assert paths.hf_hub_cache() == tmp_path / "cache" / "huggingface" / "hub"
     assert not paths.model_cached("charsiu/zh_xlsr_fc_10ms")
-    (tmp_path / "cache" / "huggingface" / "hub" / "models--charsiu--zh_xlsr_fc_10ms").mkdir(parents=True)
+    model_dir = tmp_path / "cache" / "huggingface" / "hub" / "models--charsiu--zh_xlsr_fc_10ms"
+    model_dir.mkdir(parents=True)
+    assert not paths.model_cached("charsiu/zh_xlsr_fc_10ms")  # empty dir from an interrupted download
+    snap = model_dir / "snapshots" / "abc123"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}", encoding="utf-8")
     assert paths.model_cached("charsiu/zh_xlsr_fc_10ms")
     monkeypatch.setenv("HF_HOME", str(tmp_path / "home"))
     assert paths.hf_hub_cache() == tmp_path / "home" / "hub"

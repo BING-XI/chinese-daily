@@ -1,21 +1,9 @@
-"""Train the classifier that judges the tone of a syllable said into the microphone
-(chinese_daily/tone_model.json, see speaking.py) on recordings of words by native speakers
-(data/sources/lingua-libre, see tools/fetch_recordings.py).
+"""Train and cross-validate the single-word tone classifier (chinese_daily/tone_model.json).
 
     venv/bin/python -I tools/train_tones.py [--check]
 
-Each recording goes through the speech model, its word's sounds are found in it, and each
-syllable's tone evidence (speaking.tone_evidence) is paired with the tone the word gives it. A
-syllable whose tone speech may change (不, 一, a third tone before a third) is left out of the
-training, since either tone may have been said. The classifier is one linear layer and a softmax,
-fitted with the tones weighted so that each counts the same in all, and with a small penalty on
-large weights.
-
-Before the classifier is saved, it is tested the honest way: for each speaker, one is trained on
-all the other speakers and judges that speaker's syllables. The figures printed are how often
-the likeliest tone is the word's, how often the word's own tone would be called wrong at
-speaking.TONE_OK, and how often each other tone would pass. --check prints them and saves nothing.
-"""
+Fits a softmax classifier on Lingua Libre recordings (excluding sandhi syllables), reports
+leave-one-speaker-out accuracy, and saves unless --check is passed. See docs/speaking.md."""
 
 from __future__ import annotations
 
@@ -82,40 +70,56 @@ def main() -> int:
         expected = py.split_marked(e["pinyin"])
         for k, sounds in enumerate(word):
             finals = [g for g in segments if g.syllable == k and g.is_final]
+            if not finals:
+                continue
             evidence = speaking.tone_evidence(p, finals[0].start, finals[-1].end, speaking._position(k, len(word)))
-            rows.append((e["speaker"], evidence, sounds.tone, {t for t in ph.TONES if py.tone_accepted(expected, k, t)}))
+            rows.append((e["speaker"], evidence, sounds.tone,
+                         {t for t in ph.TONES if py.tone_accepted(expected, k, t, hanzi=e["hanzi"])}))
+    if not rows:
+        raise SystemExit("no usable recordings in index")
     speakers = np.array([r[0] for r in rows])
     x = np.array([r[1] for r in rows])
     y = np.array([r[2] for r in rows])
     right = [r[3] for r in rows]
     sure = np.array([len(r) == 1 for r in right])
+    if not sure.any():
+        raise SystemExit("no unambiguous tone syllables to train on")
     print(f"{len(rows)} syllables in {len(index)} recordings by {len(set(speakers))} speakers; "
           f"{dict(sorted(collections.Counter(y.tolist()).items()))} of each tone")
 
-    # each speaker judged by a classifier trained on the others
+    # each speaker judged by a classifier trained on the others (or in-sample if only one speaker)
+    unique_speakers = sorted(set(speakers))
     likely = np.zeros((len(rows), 5))
-    for speaker in sorted(set(speakers)):
-        test = speakers == speaker
-        model = fit(x[~test & sure], y[~test & sure])
-        likely[test] = [model.probabilities(row) for row in x[test]]
+    if len(unique_speakers) > 1:
+        for speaker in unique_speakers:
+            test = speakers == speaker
+            train = ~test & sure
+            if not train.any():
+                continue
+            model = fit(x[train], y[train])
+            likely[test] = [model.probabilities(row) for row in x[test]]
+    else:
+        model = fit(x[sure], y[sure])
+        likely[:] = [model.probabilities(row) for row in x]
     best = likely.argmax(axis=1) + 1
     own = np.array([max(likely[i, t - 1] for t in right[i]) for i in range(len(rows))])
     limit = np.where(y == py.NEUTRAL, speaking.TONE_OK / 2, speaking.TONE_OK)
     passes = [likely[i, t - 1] >= speaking.TONE_OK for i in range(len(rows)) for t in (1, 2, 3, 4)
               if t not in right[i] and y[i] != py.NEUTRAL]
+    other_passes = float(np.mean(passes)) if passes else 0.0
     hit = np.array([b in r for b, r in zip(best, right)])
     notes = {
         "trained_on": f"{int(sure.sum())} syllables of {len(index)} Lingua Libre recordings by {len(set(speakers))} speakers",
         "speech_model": REPO_ID,
         "likeliest_is_the_words_tone": round(float(hit.mean()), 3),
         "own_tone_called_wrong": round(float((own < limit).mean()), 3),
-        "other_tone_passes": round(float(np.mean(passes)), 3),
+        "other_tone_passes": round(other_passes, 3),
     }
     print("each speaker judged by a classifier trained on the others:")
     print(f"  the likeliest tone is the word's: {hit.mean():.1%}  (" + ", ".join(
         f"tone {t} {hit[y == t].mean():.0%}" for t in ph.TONES if (y == t).any()) + ")")
     print(f"  the word's own tone called wrong: {(own < limit).mean():.1%}")
-    print(f"  another tone passes: {np.mean(passes):.1%}")
+    print(f"  another tone passes: {other_passes:.1%}")
     for speaker, n in collections.Counter(speakers).most_common():
         print(f"    {speaker[:28]:28} {n:4d} syllables  likeliest right {hit[speakers == speaker].mean():.0%}")
     if args.check:

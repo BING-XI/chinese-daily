@@ -1,19 +1,7 @@
-"""
-Pinyin as the sounds that the speech model hears, and the finding of a word's sounds in what it heard.
+"""Pinyin-to-phone mapping and Viterbi alignment for Charsiu's Mandarin speech model.
 
-The model (listen.py) labels each 10 ms of a recording with one of PHONES: silence, an initial (b, zh,
-...) or a final with its tone (ang4, iii1, ...), as Charsiu's Mandarin models do. A syllable is an
-initial, if it has one, and a final: "zhōng" is zh + ong1, "yuè" is ve4, "shì" is sh + iii4 (the vowel
-of zhi, chi, shi and ri is iii, that of zi, ci and si is ii), "wēng" is u1 + eng1, and an erhua r is rr
-after the final.
-
-`align` finds where each sound of a word lies in a recording, given the model's log-probabilities for
-each frame: the most likely path through the word's sounds in order, with silence allowed before,
-after and between syllables (Viterbi). A frame of some other final counts a little (KIND) for the
-word's final, and likewise for initials, so that a sound said wrongly is still found where it was
-said, rather than squeezed into one frame. `runs` reads the frames without a word in mind. Numpy only,
-so that the tests need no speech model.
-"""
+Maps pinyin syllables to Charsiu phone labels and aligns model frame probabilities (`align`, `runs`)
+using numpy only so tests need no speech model. See docs/speech-models.md and docs/speaking.md."""
 
 from __future__ import annotations
 
@@ -108,14 +96,30 @@ def word_sounds(pinyin: str) -> list[Sounds] | None:
     return out if out and all(out) else None
 
 
-def spelt(initial: str | None, final: str) -> str:
-    """Toneless pinyin for an initial and a final as the model labels them: (None, "iou") -> "you",
-    ("j", "v") -> "ju", ("sh", "iii") -> "shi", ("l", "v") -> "lü"."""
+def spelt(initial: str | None, final: str | tuple[str, ...], expected: str = "", disambiguate: bool = False) -> str:
+    """Toneless pinyin for an initial and a final (or finals tuple) as the model labels them:
+    (None, "iou") -> "you", ("j", "v") -> "ju", ("sh", "iii") -> "shi", ("l", "v") -> "lü",
+    (None, ("u", "eng")) -> "weng", (None, "o", "yo") -> "yo". With `disambiguate`, combinations
+    that would otherwise spell like another Mandarin syllable keep a hyphen (e.g. ("sh", "i") ->
+    "sh-i", ("j", "u") -> "j-u")."""
+    if isinstance(final, tuple):
+        if initial is None and final == ("u", "eng"):
+            return "weng"
+        final = final[-1]
     if final in ("ii", "iii"):
         return (initial or "") + "i"
     if initial is None:
+        if final == "eng" and expected == "weng":
+            return "weng"
+        if final == "o" and expected == "yo":
+            return "yo"
         whole = {v: k for k, v in _WHOLE.items() if k != "yo"}
         return whole.get(final, final)
+    if disambiguate:
+        if initial in ("zh", "ch", "sh", "r", "z", "c", "s") and final == "i":
+            return f"{initial}-i"
+        if initial in ("j", "q", "x") and final in ("u", "uan", "un"):
+            return f"{initial}-{final}"
     if final in ("v", "ve", "van", "vn"):
         if initial in ("j", "q", "x"):
             return initial + {"v": "u", "ve": "ue", "van": "uan", "vn": "un"}[final]
@@ -127,6 +131,8 @@ def spelt(initial: str | None, final: str) -> str:
 def runs(logp: np.ndarray, least: int = 3) -> list[tuple[str, int, int]]:
     """The model's most likely label for each stretch of frames, as (label, first frame, frame
     after the last), with silence and stretches shorter than `least` frames left out."""
+    if not len(logp):
+        return []
     ids = logp.argmax(axis=1)
     out: list[tuple[str, int, int]] = []
     start = 0
@@ -173,11 +179,13 @@ def align(logp: np.ndarray, word: list[Sounds], tone_free: bool = True) -> list[
     syllables. With `tone_free`, a final may be said with any tone (its frames score by the
     likeliest tone at each), so that a wrong tone doesn't move the sounds' edges. None if the
     recording has fewer frames than the word has sounds."""
+    if not word or not len(logp):
+        return None
     states: list[tuple[str, int] | None] = [None]  # None: silence, which may be skipped
     for k, s in enumerate(word):
         states += [(p, k) for p in s.phones()] + [None]
     n, frames = len(states), len(logp)
-    if frames < sum(st is not None for st in states):
+    if n < 2 or frames < sum(st is not None for st in states):
         return None
     p = np.exp(logp)
     any_final = p[:, FINAL_IDS.ravel()].sum(axis=1)
@@ -188,9 +196,12 @@ def align(logp: np.ndarray, word: list[Sounds], tone_free: bool = True) -> list[
             emit[:, j] = logp[:, SIL_ID]
         elif st[0][-1].isdigit():
             own = p[:, FINAL_IDS[FINALS.index(st[0][:-1])]].max(axis=1) if tone_free else p[:, INDEX[st[0]]]
-            emit[:, j] = np.log(own + KIND * any_final + 1e-12)
+            other = np.maximum(0.0, any_final - own)
+            emit[:, j] = np.log(np.clip(own + KIND * other, 1e-12, 1.0))
         else:
-            emit[:, j] = np.log(p[:, INDEX[st[0]]] + KIND * any_initial + 1e-12)
+            own = p[:, INDEX[st[0]]]
+            other = np.maximum(0.0, any_initial - own)
+            emit[:, j] = np.log(np.clip(own + KIND * other, 1e-12, 1.0))
     skip = np.array([j >= 2 and states[j - 1] is None for j in range(n)])  # over a silence
     score = np.full(n, -np.inf)
     score[0] = emit[0, 0]

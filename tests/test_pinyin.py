@@ -99,3 +99,49 @@ def test_numbered_to_marked():
     assert py.numbered_to_marked("ma5") == "ma"
     assert py.mark("liu", 2) == "liú"
     assert py.mark("gou", 3) == "gǒu"
+
+
+def test_digits_six_to_nine_are_not_valid_tones():
+    for bad in ("ni6", "hao9", "ma7", "wo8", "ni39", "ni6 hao3"):
+        parsed = py.parse_typed(bad)
+        assert parsed is None or all((s.tone or 0) <= 5 for s in parsed), bad
+        assert not py.check("nǐ", bad).all_ok
+
+
+def test_erhua_r_rules():
+    assert not py.check("nǐ hǎo", "ni3r hao3r").all_ok
+    assert not py.check("nǐ hǎo", "ni3r hao3r").sounds_ok
+    assert py.parse_typed("ni3 r") is None  # r does not attach across whitespace
+    parsed = py.parse_typed("gon1r")
+    assert parsed is not None and [(s.base, s.tone, s.known) for s in parsed] == [("gonr", 1, False)]
+
+
+def test_tone_sandhi_respects_hanzi_and_context():
+    # Non-一/不 characters must not trigger 一/不 sandhi when hanzi is supplied
+    assert not py.check("yīshēng", "yi4sheng1", hanzi="医生").all_ok
+    assert not py.check("yīyuàn", "yi2yuan4", hanzi="医院").all_ok
+    assert not py.check("yīfu", "yi4fu5", hanzi="衣服").all_ok
+    assert not py.check("pǎobù", "pao3bu2", hanzi="跑步").all_ok
+    assert not py.check("bùfen", "bu2fen5", hanzi="部分").all_ok
+    # Standalone 一 and 不 do not take sandhi
+    assert not py.check("yī", "yi4", hanzi="一").all_ok
+    assert not py.check("yī", "yi2", hanzi="一").all_ok
+    assert not py.check("bù", "bu2", hanzi="不").all_ok
+    # Dates and ordinals keep first-tone 一
+    assert not py.check("yī yuè", "yi2 yue4", hanzi="一月").all_ok
+    assert not py.check("yī hào", "yi2 hao4", hanzi="一号").all_ok
+    assert not py.check("dì yī", "di4 yi4", hanzi="第一").all_ok
+    assert not py.check("dì yī", "di4 yi2", hanzi="第一").all_ok
+    # Genuine sandhi with hanzi passes
+    assert py.check("yīqǐ", "yi4qi3", hanzi="一起").all_ok
+    assert py.check("yīyàng", "yi2yang4", hanzi="一样").all_ok
+    assert py.check("yīge", "yi2ge5", hanzi="一个").all_ok
+    assert py.check("yīge", "yi4ge5", hanzi="一个").all_ok
+    assert py.check("bù shì", "bu2 shi4", hanzi="不是").all_ok
+    assert py.check("nǐ hǎo", "ni2 hao3", hanzi="你好").all_ok
+
+
+def test_single_syllable_neutral_tone_passes_without_digit():
+    res = py.check("de", "de")
+    assert res.readable and res.tones_given and res.all_ok
+    assert py.check("ma", "ma").all_ok

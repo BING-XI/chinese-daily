@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .news import DEFAULT_FEED_URLS
 from .paths import SETTINGS_FILE
 
 PAD_STYLES = ("font", "brush")  # Settings.pad_style
@@ -13,8 +14,8 @@ PAD_STYLES = ("font", "brush")  # Settings.pad_style
 
 @dataclass
 class Settings:
-    # the words a round tests ("Words in a round"; 20 until their request of 2026-12-15); the day's round
-    # comes back store.ROUND_GAP after it was finished, while words due that day are left
+    # Words tested per round ("Words in a round"); the day's round returns after store.ROUND_GAP
+    # while due words remain.
     words_per_day: int = 10
     new_per_day: int = 0  # new words the day's round brings by itself; "Learn 1 more word" adds the others
     sentences_per_day: int = 3
@@ -28,10 +29,9 @@ class Settings:
     play_writing_tests: bool = True
     play_sentences: bool = True  # sentences and poems, once their meaning is shown
     hanzi_font: str = "Noto Serif CJK SC"  # book style; Noto Sans CJK SC is screen style
-    # the writing pad's printed characters: "font", the hanzi font's glyphs split into strokes
-    # (glyphs.py); "brush", Make Me a Hanzi's own outlines, in a Kai (brush) style, which the pad
-    # falls back on where the split fails, as for 号 ("Writing pad" in Settings; their request of
-    # 2026-12-11)
+    # Writing pad stroke style ("Writing pad" in Settings): "font" uses split reading-font glyphs
+    # (glyphs.py), falling back to Make Me a Hanzi's brush outlines where a split fails; "brush"
+    # always draws Make Me a Hanzi's Kai outlines.
     pad_style: str = "font"
     drawing: bool = True  # writing tests on the pen display, when one is connected ("Characters" in Settings)
     # what reading tests ask for: the meaning, the pinyin, and the pinyin's tones (at least one of
@@ -43,11 +43,13 @@ class Settings:
     # ("Speech" in Settings); with tones not tested, a tone said wrong costs nothing
     speech: bool = True
     microphone: str = ""  # a sound input by its system name; empty for the system default
-    # the language model that grades the English typed for a sentence (translation.py), by its name
-    # on the llama.cpp server at grading_server; empty for none, and the NLI model grades ("Model"
-    # and "llama.cpp server" under "Grading" in Settings; their request of 2026-12-15)
+    # Language model used to grade sentence translations (translation.py) on `grading_server`;
+    # empty falls back to the local NLI model ("Model" and "llama.cpp server" under "Grading").
     grading_model: str = ""
     grading_server: str = "http://127.0.0.1:8080"  # llama-server's own default address
+    # News sentence reading: mix fetched news into daily rounds when available, and the RSS feed URLs
+    news_in_rounds: bool = True
+    news_feeds: list[str] = field(default_factory=lambda: list(DEFAULT_FEED_URLS))
     # whether the first run's setup page has been answered (LessonWindow.render_setup); false only
     # where there is no settings file yet
     set_up: bool = True
@@ -58,19 +60,35 @@ class Settings:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
         known = {f.name for f in fields(cls)}
         s = cls(**{k: v for k, v in raw.items() if k in known})
         if not path.exists():  # a first run: the setup page asks what there is to test with
             s.set_up = False
         if raw.get("autoplay_audio") is False:  # the single setting this replaced
             s.play_new_words = s.play_answers = s.play_writing_tests = s.play_sentences = False
-        s.volume = max(0, min(100, int(s.volume)))
-        s.new_per_day = max(0, min(50, int(s.new_per_day)))
-        s.words_per_day = max(1, min(200, int(s.words_per_day)))
-        s.sentences_per_day = max(0, min(20, int(s.sentences_per_day)))
+
+        def clamp(val, lo: int, hi: int, default: int) -> int:
+            try:
+                return max(lo, min(hi, int(val)))
+            except (TypeError, ValueError):
+                return default
+
+        s.day_starts_hour = clamp(s.day_starts_hour, 0, 23, cls.day_starts_hour)
+        s.volume = clamp(s.volume, 0, 100, cls.volume)
+        s.new_per_day = clamp(s.new_per_day, 0, 50, cls.new_per_day)
+        s.words_per_day = clamp(s.words_per_day, 1, 200, cls.words_per_day)
+        s.sentences_per_day = clamp(s.sentences_per_day, 0, 50, cls.sentences_per_day)
+        if not isinstance(s.news_feeds, list):
+            s.news_feeds = list(DEFAULT_FEED_URLS)
+        else:
+            cleaned_feeds = [str(u).strip() for u in s.news_feeds if isinstance(u, str) and str(u).strip()]
+            s.news_feeds = cleaned_feeds or list(DEFAULT_FEED_URLS)
+        s.news_in_rounds = bool(s.news_in_rounds)
         if s.pad_style not in PAD_STYLES:
             s.pad_style = "font"
-        if not s.grading_server.strip():
+        if not isinstance(s.grading_server, str) or not s.grading_server.strip():
             s.grading_server = cls.grading_server
         if not (s.test_meaning or s.test_pinyin):  # a reading test has to ask for something
             s.test_meaning = s.test_pinyin = True

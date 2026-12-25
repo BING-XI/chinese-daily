@@ -48,3 +48,28 @@ def test_reshape_makes_a_rise_a_fall_and_a_dip():
     assert fall[0] > fall[1] > fall[2] and fall[0] - fall[2] > 50
     dip = thirds(pitch.reshape(x, SR, pitch.chao([(0, 2), (0.55, 1), (1, 4)], 160, 260), 1.3))
     assert dip[1] < dip[0] and dip[1] < dip[2]
+
+
+def test_silence_returns_nan_instead_of_fmax():
+    quiet = np.zeros(SR)
+    f0_track = pitch.track(quiet, SR)
+    assert len(f0_track) > 0 and np.isnan(f0_track).all()
+    f0_follow = pitch.follow(quiet, SR)
+    assert len(f0_follow) > 0 and np.isnan(f0_follow).all()
+
+
+def test_follow_tracks_48khz_audio_accurately():
+    sr48 = 48000
+    n = int(sr48 * 0.5)
+    t = np.arange(n) / sr48
+    sig = sum(np.sin(2 * np.pi * k * 140 * t) / k for k in range(1, 6)) * 0.3
+    f0 = pitch.follow(sig, sr=sr48)
+    voiced = f0[~np.isnan(f0)]
+    assert len(voiced) > 30 and abs(float(np.median(voiced)) - 140) < 3
+
+
+def test_clean_guards_nonpositive_and_nan_without_hanging():
+    bad = np.array([0.0, -10.0, np.nan, 0.0, 0.0, 100.0])
+    cleaned = pitch.clean(bad)
+    assert np.all(cleaned > 0) and len(cleaned) == 1
+    assert len(pitch.clean(np.zeros(10))) == 0

@@ -1,151 +1,107 @@
-# The window, keys and settings
+# Window, shortcuts and settings
 
-How the window is laid out, a first run's setup, the guide, the buttons that switch kinds of test
-on and off, the keyboard shortcuts, the pinyin guide, and Settings. The lesson itself is in [lesson](lesson.md); the pages
-each key opens are described with their skill, in [reading](reading.md), [writing](writing.md) and
-[speaking](speaking.md).
+This document covers window behaviour, visual conventions, navigation, test toggles, keyboard shortcuts, and Settings. Lesson structure is in [A day's lesson](lesson.md); skill-specific pages are described in [Reading tests and meaning](reading.md), [Writing on the pen display](writing.md), and [Speaking, tones and sounds](speaking.md).
 
-## The window
+## Window layout and feedback
 
-The window opens maximised the first time it is opened after the app starts. A page with a great
-deal on it falls into as many columns as will fit: the results of a group test (one card for each
-word, three to a row), a word's meanings beside its etymology, the words of a writing test, and the
-word list (two columns). A page with little on it stays a narrow card in the middle, and so does a
-page of reading (a course lesson, a sound's page, a tone change, a tone explainer), whose lines ran
-across the whole of a maximised window until 5 December 2026. A page of cards (a group's results,
-similar words, look-alike characters) draws them on the paper; until 5 December 2026 they stood
-inside a card of the page's own. The bar under the header shows how far the round has gone on the
-pages of a round, and the course's lessons passed on the Course tab; elsewhere it is empty, where
-until 5 December 2026 the word list, the sounds pages and the tone mistakes showed it full and red
-after a round.
+The window opens maximised the first time it is shown after startup. Dense pages expand into multiple columns: group results display up to **4 cards to a row**, word pages place meanings beside etymology, writing tests lay words across rows, and the word list uses up to 2 columns. Short pages and reading pages (course lessons, sound notes, tone explainers) stay centred in a narrow column, and card-grid pages (group results, similar words, look-alikes) draw cards directly on the page background. The progress bar under the header tracks round progress on lesson pages and completed units on the Course tab, staying empty elsewhere.
 
-Right, nearly right and wrong are told by a mark in ink (✓ ≈ ✗), with the percentage where there is
-one, and not by a colour: red, orange, green and blue are the colours of the four tones, and mean
-nothing else on a page (since 4 December 2026). Until then they also meant wrong, nearly right and
-right, so that an orange dāo in a result read either way. A syllable typed or heard is shown in the
-colour of its own tone. One not right is struck through, with ≈ after it for a wrong tone and ✗ for
-a wrong sound, and then the right syllable in the colour of its tone: yǒu shí ~~hòu~~ ≈ hou for 有时候
-typed you3shi2hou4 (since 5 December 2026, at their request: until then "yǒu shí hòu ≈" said neither
-which syllable was wrong nor what it should be). A score's bar is in
-ink, with a notch at the 80% under which a word is due; and a box left unfinished is outlined in ink.
-The main button, the links and the cursor's outline keep the app's own red, and so does the gap
-of a comparison that the number keys fill; a word picked for a gap, or marked in an example or a
-look-alike's words, is bold and underlined in ink (until 5 December it was red too, and 到 dào in red
-read as a first tone).
+Hiding the window with **Esc** (or closing it via the window button) keeps the app running in the tray and preserves your active page, typed answers, pad strokes, and in-progress runs while hiding the writing pad and pausing the microphone. Reopening the window restores the page as you left it, re-showing the pad and resuming the microphone if active, unless a new study day has started, hardware availability changed while idle on Home or Done, or an idle Home or Done page now has a return round or due follow-ups waiting (`LessonWindow._needs_prepare`).
 
-Bold words are drawn at 600, the weight of the headings and buttons, in labels, the guides and on
-the pad (`theme.rich`): Qt draws Noto Sans at 700 with about a third more ink than its own Bold
-face, and until 5 December 2026 bold words stood out as blotches. A row of words (the characters,
-their pinyin and meaning) stands on one baseline (`theme.on_baseline`); until then the larger
-characters sat 8 to 15 px below the rest.
+### Visual conventions
 
-The unit of study is called a round everywhere (**Today's round**, **Again in this round**, **Words
-in a round**, **Open today's round** in the tray menu); "lesson" is kept for a lesson of the course.
+- **Marks vs. tone colours:** Right (`✓`), nearly right (`≈`), and wrong (`✗`) use ink marks and percentages rather than red/green status colours, so red, orange, green, and blue mean tones 1–4 exclusively across the app.
+- **Wrong syllables:** Typed or heard syllables appear in their own tone colour. An incorrect syllable is struck through with `≈` (wrong tone) or `✗` (wrong sound), followed by the expected syllable in its tone colour (for example, `yǒu shí` ~~`hòu`~~ `≈ hou` when `you3shi2hou4` is typed for 有时候).
+- **Score bars and highlights:** Score bars draw in ink with a notch at the 80% due threshold, and unfinished boxes outline in ink. Primary action buttons, links, active cursor outlines, and unfilled comparison gaps use the app's accent red; filled comparison picks and highlighted characters use bold ink with an underline.
+- **Typography:** Bold inline text renders at weight 600 (`theme.rich`) to match headings and buttons without Qt's heavy faux-bold at 700, and mixed-size rows (characters, pinyin, meanings) align on a shared baseline (`theme.on_baseline`).
+- **Terminology:** Daily sessions are consistently called **rounds** (**Today's round**, **Again in this round**, **Words in a round**, **Open today's round**); **lesson** refers to a unit of the pronunciation course.
 
-## A first run
+## First-run setup
 
-With no settings file and no word begun, the window opens on a setup page: **You have**, with a
-button each for a pen display and a microphone, switched on if one is found. **Start** keeps the
-answers as the Characters and Speech settings, opens the guide once, and goes on to the home page.
-"No pen display found" stands beside Characters only while Characters is on and no pen display is
-found, so not for someone who has none.
+When no `data/settings.json` file exists and no word has been begun, the window opens on a **Setup** page asking **You have** with toggles for **A pen display** and **A microphone** (pre-selected when detected). Clicking **Start** saves those choices as the **Characters** and **Speech** settings, opens the in-app guide once, and proceeds to the home page. On the home and done pages, "No pen display found" appears beside **Characters** only when **Characters** is switched on and no pen display is connected.
 
-## The guide
+## In-app guide
 
-**G** on the home or done page, or the **Guide** link there, opens the guide
-(`chinese_daily/guide.py`): a day and its rounds, what each test asks and what counts as right, how
-scores, ranges and "due" work, and the keys. Its figures come from the modules that use them and
-from Settings.
+Pressing **G** or clicking **Guide** on the home, done, or setup page opens the in-app guide (`chinese_daily/guide.py`), summarising daily rounds, test rules, memory scores, and keyboard shortcuts using live values from Settings and the scoring modules.
 
-## Pronunciation
+## Pronunciation tabs
 
-The course, the tones page, the sounds list and the tone mistakes are four tabs of one page, with a
-row of tabs at the top of each (**Course · C**, **Tones · T**, **Sounds · V**, **Tone mistakes ·
-M**). The **Pronunciation** link on the home and done pages opens the course; each key opens its tab
-from the home page, the done page or another tab; and Back returns to the page the first was opened
-from. Until 4 December 2026 each had its own link, five of the home page's seven.
+Four pronunciation pages share one tabbed bar at the top: **Course · C**, **Tones · T**, **Sounds · V**, and **Tone mistakes · M**. Clicking **Pronunciation** on the home or done page opens **Course**; each letter key opens its tab directly from Home, Done, or any other pronunciation tab, and **Back** returns to the page you opened them from.
 
-## Switching tests on and off
+## Test toggles
 
-The Tests buttons on the home and done pages switch each kind of test on (the button filled red) and
-off, and the lesson is built again at once. **Characters** switches on the writing tests on the pen
-display, and **Speech** the speaking tests on the microphone
-([speaking](speaking.md#speaking-tests)). **Meaning** makes reading tests ask for the meaning of the
-characters shown, and **Pinyin** for their pinyin. At least one of the two stays on; when only one
-is left, its button is pale and will not switch off. A test that asks for the meaning alone gives
-100% for a right meaning, 50% for a nearly right one and 0 for a wrong one. One that asks for the
-pinyin alone scores as though the meaning were right, as for a word with no English gloss to check.
-With **Tones** off, a tone typed or said wrongly, or left out, costs nothing; no tone number is
-asked for; and neither tone explainers nor tone questions appear
-([speaking](speaking.md#tones-the-words-change)). A writing test from the pinyin alone asks for the
-meaning as well, so it comes only with Meaning on; one from the meaning alone comes only with Pinyin
-on.
+The **Tests** toggle row on the home and done pages switches individual test modes on (filled red) or off and immediately rebuilds the round:
 
-## The word list
+- **Characters:** Writing tests on a connected pen display.
+- **Pinyin:** Pinyin input on reading tests.
+- **Tones:** Tone numbers and spoken tone checks. Switching **Tones** off removes tone boxes, ignores tone errors, and omits tone explainers and course tone steps.
+- **Meaning:** English meaning input on reading and sentence tests.
+- **Speech:** Spoken tests using the microphone and speech model.
 
-**W** on the home or done page opens the word list: every word begun so far, with its reading and
-writing ranges, and its speaking range where speaking tests can be given, along each row and then
-down; a row opens the word's page, and the play button after its pinyin says the word (since 15
-December 2026, at their request). **Order** puts the most recently begun first (**Newest**) or the
-lowest score first (**Lowest score**, by the lowest of a word's scores that count). The search box
-(Ctrl+F) keeps the words whose characters, pinyin (with tone marks, tone numbers or neither) or
-meanings have what is typed, and Enter in it opens the first word found.
+At least one of **Meaning** and **Pinyin** always remains on (when only one is active, its button disables). With **Pinyin** off, reading tests score 100% for a right meaning, 50% for nearly right, and 0% for wrong; with **Meaning** off, reading tests score pinyin alone. Pinyin-only writing prompts require **Meaning** on, and meaning-only writing prompts require **Pinyin** on.
 
-The list also opens from a round, by **W** or the **Word list** link at the top of the page, between
-tests: on a result, a new word's page, a page of similar words, an explainer, or a sentence once
-answered. Back returns to that page as it was. It does not open on a test not yet answered, which it
-would answer.
+## Word list
 
-**Back** at the foot of a page shows the page before it as it was left (since 5 December 2026, at
-their request): a result, a new word's page, a page of similar words, an explainer, a sentence once
-answered, or the course's lesson that ends a round, up to ten pages back; on the copy page, the
-test's result. **Next** there shows the page after it, and in the end the page Back was pressed on,
-as it stood, with what was typed or drawn on it. Since 7 December 2026, at their request, Back is on
-every page of a round that has a page before it, a test waiting for its answer too, though the page
-before may show the answer, and on the course's lesson in a round and the home and done pages; the
-pages kept carry on from one round to the next. On a speaking test the microphone stops listening
-while the page before is shown, and on a typing test the cursor goes back to its box. Until then
-Back was not on a test waiting for its answer, the course's lesson or the home and done pages, which
-forgot the pages kept. A page looked back at only shows: its buttons other than Listen do nothing,
-and keys other than Enter, **R** and **Esc** wait until the page Back was pressed on is shown again,
-except on a result. There **Accept my meaning** (**A**) and **Add my meaning** (**Shift+A**) still
-work (since 8 December 2026, at their request): the try already on record is counted again, the
-word's memory is worked out again from the day's tries, a test of the word that the miss brought back
-leaves the round once the word passes, and the result is drawn again. A character written as another
-you know, which left no try on record, cannot be accepted there.
-A page drawn again for the same step (a result once **A** accepts its meaning) is not kept as the
-page before it.
+Pressing **W** opens the word list from the home page, done page, or between tests inside a round (on results, new-word pages, comparison pages, explainers, and revealed sentences or poems; unavailable on unanswered tests). Each row shows the word, pinyin, a play button, glosses, and range bars for Reading, Writing, and (when enabled) Speaking; clicking a row opens the word's detail page.
 
-## Keys
+- **Order:** Sorts by **Newest** (most recently begun first) or **Lowest score** (lowest active direction score first).
+- **Search (`Ctrl+F`):** Filters by characters, tone-marked/numbered/plain pinyin, or meanings (including user-added meanings). Pressing **Enter** inside the search box opens the first matching word.
 
-**Enter** moves from the pinyin boxes to the meaning box, checks, and moves on; in the pinyin boxes a tone
-number moves on to the next syllable, and **Space** moves on without one. Neither Enter nor the
-Check button (greyed out in the meantime) will check a test in the first second after it appears, so
-pressing Enter twice on a result cannot fail the next test unanswered; and holding Enter down counts
-as one press. **R** plays the sound again; **A** accepts a rejected meaning (**Shift+A** adds it to the word's meanings), or a word heard
-wrongly; **P** plays your recording after a speaking test; **Backspace** has a speaking test, or the
-word of an explainer page, said again; **W** opens the word list; **M** the tone mistakes; **V** the
-sounds list; **T** the tones page (**H** practises there); **C** the course in tones and sounds (on a
-lesson's page **H** asks its questions and **Backspace** has you say its words; **0** answers Another
-tone); **K** starts another round (from the done
-page); **S** opens the settings page (from the home, done and word-list pages, where Enter saves);
-**G** opens the guide; **F1** opens the pinyin guide; **Esc** hides the window; and **1** to **9** fill the first empty gap
-of a comparison with that word, unless the comparison is written on the pad. Keys typed while the writing pad has the focus go to the lesson
-window.
+## Look-back history
 
-## The pinyin guide
+**Back** at the bottom of a page lets you inspect up to 10 previous round pages (`BACK_PAGES = 10`) without losing your place, continuing across rounds within the same study day (cleared on study-day rollover or round reset). It is available on active round pages (including unanswered tests and copy pages), course-step pages, Home, and Done, and hidden while a sentence waits for grading.
 
-The pinyin guide (F1, or the links on the home page and the test cards) explains pinyin, the four
-tones with drawn pitch shapes and audio, and how to type tones as numbers.
+Going back hides the writing pad and pauses the microphone cleanly; pressing **Next** (`Alt+Right`) returns through any intermediate pages back to the live page with typed text, scroll position, focus, pad visibility, and microphone state restored. When two or more pages back, a **Current** button jumps straight back to the live page in one step. Looked-back pages disable action buttons except audio replay, **Enter** / **Next**, **Alt+Left** / **Alt+Right**, **Esc**, and (on kept result pages) **Accept** (**A** or **1**–**9**) and **Add my meaning** (**Shift+A**). Accepting or adding on a looked-back result regrades the recorded attempt, recalculates memory from the day's tries, removes retries that are now passed, undoes whole-drawing misses or pending copies where applicable, and redraws the result (not available for unrecorded character mix-ups).
+
+## Keyboard shortcuts
+
+Keys typed while the writing pad has focus are forwarded directly to the lesson window (`LessonWindow.pad_key`), including typing into active text fields on pinyin-only or meaning-only writing tests. While looking back at an earlier page, navigation and editing keys wait until you return to the live page; only **Enter**/**Space** (advance), **Alt+Left**/**Alt+Right** (step back/forward), **R** (replay), **A**/**Shift+A**/**1–9** (accept/add on kept results), **P** (play recording), and **Esc** (hide) remain active.
+
+Neither **Enter** nor **Check** submits an untouched test during its first second (`TEST_PAUSE = 1.0`), preventing an accidental double-tap from submitting an empty test; entering any input (typing, drawing a stroke, or picking a gap) unlocks checking immediately. Holding **Enter** or **Space** down does not auto-repeat.
+
+| Key | Action |
+|---|---|
+| `Enter`, `Space` | Activate the primary footer button (check, continue, save in Settings, advance through look-back). In pinyin boxes, `Space` advances to the next syllable without a tone; on the word list, `Space` scrolls down a page. |
+| `Alt+Left`, `Alt+Right` | Step backwards and forwards through look-back history. |
+| `R` | Replay the current page's audio. |
+| `A` | Accept a rejected or nearly right meaning, sentence translation, OCR-flagged writing, or spoken word (works on live and looked-back results when one card is eligible). |
+| `Shift+A` | Accept a rejected meaning and save it permanently to the word (`Add my meaning`). |
+| `1`–`9` | Fill the first empty gap on a clickable comparison test, or accept card `1`–`9` on a group result (including looked-back results). |
+| `1`–`5` | Pick a tone (`1`–`5`) in tone-hearing quizzes (both Course and Tones tab), or pick sound choices `1`–`3` on course sound quizzes. |
+| `Backspace` | Undo the last freehand stroke, remove the last tone digit in a tone quiz, re-record on speaking tests/drills, or start Saying on a course unit page. In empty input boxes, steps back to the previous box. |
+| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo or redo the last freehand stroke (even when a text box has focus) or tone choice. |
+| `P` | Play your own recording on speaking results. |
+| `W` | Open the word list (from Home, Done, or between tests in a round). |
+| `C`, `T`, `V`, `M` | Open the pronunciation tabs: Course (`C`), Tones (`T`), Sounds (`V`), and Tone mistakes (`M`). |
+| `H` | Start hearing practice on the Tones tab or a course lesson page. |
+| `S` | Open Settings (from Home, Done, or the word list outside a round). |
+| `K` | Start another round (**Keep going**) from the done page. |
+| `G` | Open the in-app guide (from Home, Done, or Setup). |
+| `F1`, `?` | Open the pinyin guide (keys `1`–`4` inside it play the four tones). |
+| `Ctrl+F` | Focus and select the search box in the word list. |
+| `Esc` | Hide the window to the tray while keeping your place. |
+
+## Pinyin guide
+
+Opening the pinyin guide (**F1**, **?**, or its link on Home, Tones, and test pages) displays `chinese_daily/pinyin_help.py`, explaining pinyin, the four main tones (with drawn pitch curves and audio playable by clicking or pressing `1`–`4`), neutral tone, connected tone pairs, and how to type tone numbers.
 
 ## Settings
 
-Settings are a page of the lesson window, opened from the home, done and word-list pages or the tray
-menu. Characters are shown in a book-style (serif) font, and Settings can switch to the screen-style
-(sans) one. **Writing pad** draws the characters on the pen display in that font, or in a brush
-style (see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). Settings also choose the voice, the sound output and the microphone, each by its
-PipeWire name, so that Speakers or Headphones stay chosen; the volume; and which pages play their
-sound of their own accord: new words, writing tests, answers, and sentences and poems. Under
-**Grading**, **Model** chooses what grades the English typed for a sentence: the NLI model, or one of
-the language models on the llama.cpp server at the address in **llama.cpp server** (see [Sentence
-translations](reading.md#sentence-translations)).
+Open Settings via **S** (from Home, Done, or the standalone word list) or **Settings…** in the tray menu. Opening Settings snapshots your current page so clicking **Cancel**, or saving changes that do not alter round composition (such as sound or grading), returns to your active page without losing progress; changing round settings rebuilds the session. Pressing **Enter** saves Settings unless focus is inside the **llama.cpp server** field, where **Enter** refreshes the model list instead.
+
+| Section | Setting | Details |
+|---|---|---|
+| **Rounds** | `Words in a round` | Maximum due words/comparisons tested per round (`1–200`, default `10`). |
+| | `New words per day` | New words added automatically to each day's round (`0–50`, default `0`). |
+| | `Sentences to read per day` | Tatoeba sentences at the end of the day's first round (`0–20`, default `3`). |
+| **Display** | `Font` | Character font for reading pages: `Serif` (`Noto Serif CJK SC`) or `Sans serif` (`Noto Sans CJK SC`). |
+| | `Writing pad` | Character style on the pen display: `Same as Font` (glyphs split from the active font) or `Brush` (Make Me a Hanzi Kai outlines; see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). |
+| **Sound** | `Voice` | Kokoro Mandarin voice (`Female voice 1–3`, `Male voice 1–3`; default `zf_001`). |
+| | `Output` | Audio output device saved by system device name (`System default` or a specific output). |
+| | `Microphone` | Audio input device saved by system device name (`System default` or a specific input). |
+| | `Volume` | Playback volume slider (`0–100%`, default `100%`) with a **Test sound** preview button. |
+| | `Play automatically` | Independent toggles for automatic playback on `New words`, `Writing tests`, `Answers to tests`, and `Sentences and poems`. |
+| **Grading** | `llama.cpp server` | URL of a `llama-server` instance (default `http://127.0.0.1:8080`). Editing it triggers an asynchronous model list fetch off the UI thread. |
+| | `Model` | Sentence translation grader: `NLI model` (local CPU fallback) or any model fetched from the `llama.cpp` server (see [Sentence translations](reading.md#sentence-translations)). |
+| **Start-up** | `Start at login` | Creates or removes the OS login autostart entry (`--tray`). |
+| | `Reminder times` | Comma- or space-separated `HH:MM` notification times (`00:00–23:59`, default `19:00, 21:30`), validated live; invalid entries display a warning and prevent saving. |
