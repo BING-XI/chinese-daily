@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -374,3 +375,199 @@ class GlossedSentence(QWidget):
                 for tok in grp:
                     row.addWidget(make_cell(tok), 0, Qt.AlignTop)
                 flow.addWidget(holder)
+
+
+class DesktopSidebar(QFrame):
+    """Persistent PC left sidebar with navigation, live today's stats, and active hardware status."""
+
+    WIDTH = 268
+
+    def __init__(self, callbacks: dict[str, Callable[[], None]], parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("sidebar")
+        self.setFixedWidth(self.WIDTH)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: #ede6d9; }")
+        outer.addWidget(scroll, 1)
+
+        inner = QWidget()
+        inner.setStyleSheet("background: #ede6d9;")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(12, 14, 12, 14)
+        lay.setSpacing(10)
+        scroll.setWidget(inner)
+
+        # Brand + study day header
+        head = QVBoxLayout()
+        head.setSpacing(1)
+        self.brand = t.label("Chinese Daily", 13, t.INK, bold=True, wrap=False)
+        self.day_label = t.label("", 9, t.MUTED, wrap=False)
+        head.addWidget(self.brand)
+        head.addWidget(self.day_label)
+        lay.addLayout(head)
+
+        # Navigation buttons
+        lay.addWidget(t.label("STUDY & REFERENCE", 8, t.MUTED, bold=True, wrap=False))
+        nav_lay = QVBoxLayout()
+        nav_lay.setSpacing(2)
+        self.nav_buttons: dict[str, QPushButton] = {}
+        self.nav_badges: dict[str, QLabel] = {}
+        nav_spec = [
+            ("round", "Today's round", ""),
+            ("news", "News reader", "N"),
+            ("words", "Word list", "W"),
+            ("course", "Pronunciation", "C"),
+            ("sounds", "Sounds guide", "V"),
+            ("hearing", "Tone drills", "T"),
+            ("tones", "Tone mistakes", "M"),
+            ("pinyin", "Pinyin guide", "F1"),
+            ("guide", "User guide", "G"),
+            ("settings", "Settings", "S"),
+        ]
+        for key, text, shortcut in nav_spec:
+            btn = QPushButton()
+            btn.setObjectName("nav")
+            btn.setFixedHeight(30)
+            btn.setFocusPolicy(Qt.NoFocus)
+            btn.setCursor(Qt.PointingHandCursor)
+            row = QHBoxLayout(btn)
+            row.setContentsMargins(6, 0, 10, 0)
+            row.setSpacing(7)
+            bar = QFrame()
+            bar.setFixedSize(3, 15)
+            bar.setStyleSheet(f"background: {t.ACCENT}; border-radius: 1px;")
+            bar.setAttribute(Qt.WA_TransparentForMouseEvents)
+            bar_pol = bar.sizePolicy()
+            bar_pol.setRetainSizeWhenHidden(True)
+            bar.setSizePolicy(bar_pol)
+            bar.hide()
+            name_lab = t.label(text, 10, t.INK, wrap=False)
+            name_lab.setAttribute(Qt.WA_TransparentForMouseEvents)
+            badge_lab = t.label(shortcut, 8.5, t.MUTED, align=Qt.AlignRight | Qt.AlignVCenter, wrap=False)
+            badge_lab.setAttribute(Qt.WA_TransparentForMouseEvents)
+            row.addWidget(bar, 0, Qt.AlignVCenter)
+            row.addWidget(name_lab, 1, Qt.AlignVCenter)
+            row.addWidget(badge_lab, 0, Qt.AlignVCenter)
+            btn.setProperty("nameLabel", name_lab)
+            btn.setProperty("accentBar", bar)
+            if key in callbacks:
+                btn.clicked.connect(lambda _checked=False, fn=callbacks[key]: fn())
+            nav_lay.addWidget(btn)
+            self.nav_buttons[key] = btn
+            self.nav_badges[key] = badge_lab
+        lay.addLayout(nav_lay)
+
+        # Live Today's Progress card
+        lay.addWidget(t.label("TODAY'S PROGRESS", 8, t.MUTED, bold=True, wrap=False))
+        stats_card = QFrame()
+        stats_card.setObjectName("sidecard")
+        sl = QVBoxLayout(stats_card)
+        sl.setContentsMargins(10, 9, 10, 9)
+        sl.setSpacing(4)
+        self.round_summary = t.label("", 9.5, t.INK, bold=True)
+        sl.addWidget(self.round_summary)
+        self.side_progress = QProgressBar()
+        self.side_progress.setObjectName("progress")
+        self.side_progress.setTextVisible(False)
+        self.side_progress.setFixedHeight(5)
+        self.side_progress.setRange(0, 1000)
+        sl.addWidget(self.side_progress)
+        self.stat_accuracy = t.label("", 9, t.MUTED)
+        self.stat_sentences = t.label("", 9, t.MUTED)
+        self.stat_vocab = t.label("", 9, t.MUTED)
+        self.stat_tomorrow = t.label("", 9, t.MUTED)
+        for lab in (self.stat_accuracy, self.stat_sentences, self.stat_vocab, self.stat_tomorrow):
+            sl.addWidget(lab)
+        lay.addWidget(stats_card)
+
+        # Live Hardware & Grading card (click any item -> opens Settings immediately, even mid-test)
+        lay.addWidget(t.label("HARDWARE & ENGINE", 8, t.MUTED, bold=True, wrap=False))
+        hw_card = QFrame()
+        hw_card.setObjectName("sidecard")
+        hl = QVBoxLayout(hw_card)
+        hl.setContentsMargins(6, 7, 6, 7)
+        hl.setSpacing(3)
+
+        open_settings_fn = callbacks.get("settings", lambda: None)
+
+        def hw_row(title: str) -> QLabel:
+            box = ClickRow()
+            box.setObjectName("sidehw")
+            box.setToolTip("Click to open Settings")
+            box.clicked.connect(open_settings_fn)
+            vl = QVBoxLayout(box)
+            vl.setContentsMargins(6, 4, 6, 4)
+            vl.setSpacing(1)
+            k_lab = t.label(title, 7.5, t.MUTED, bold=True, wrap=False)
+            k_lab.setAttribute(Qt.WA_TransparentForMouseEvents)
+            v_lab = t.label("", 9, t.INK)
+            v_lab.setAttribute(Qt.WA_TransparentForMouseEvents)
+            vl.addWidget(k_lab)
+            vl.addWidget(v_lab)
+            hl.addWidget(box)
+            return v_lab
+
+        self.hw_mic = hw_row("MICROPHONE")
+        meter_wrap = QHBoxLayout()
+        meter_wrap.setContentsMargins(6, 0, 6, 3)
+        self.mic_meter = QProgressBar()
+        self.mic_meter.setObjectName("progress")
+        self.mic_meter.setTextVisible(False)
+        self.mic_meter.setFixedHeight(4)
+        self.mic_meter.setRange(0, 100)
+        self.mic_meter.setValue(0)
+        meter_wrap.addWidget(self.mic_meter)
+        hl.addLayout(meter_wrap)
+        self.hw_pen = hw_row("PEN DISPLAY")
+        self.hw_audio = hw_row("AUDIO & VOICE")
+        self.hw_grader = hw_row("TRANSLATION GRADER")
+        lay.addWidget(hw_card)
+        lay.addStretch(1)
+
+    def set_mic_level(self, level: float) -> None:
+        self.mic_meter.setValue(max(0, min(100, int(level * 100))))
+
+    def refresh(self, info: dict) -> None:
+        self.day_label.setText(info.get("day_text", ""))
+        active = info.get("active", "round")
+        disabled = set(info.get("disabled", ()))
+        badges = info.get("badges", {})
+        tooltips = info.get("tooltips", {})
+        for key, btn in self.nav_buttons.items():
+            is_active = key == active
+            btn.setProperty("active", "true" if is_active else "false")
+            btn.setEnabled(key not in disabled)
+            btn.setToolTip(tooltips.get(key, ""))
+            name_lab = btn.property("nameLabel")
+            if name_lab is not None:
+                colour = t.ACCENT if is_active else ("#b5ac9d" if key in disabled else t.INK)
+                name_lab.setStyleSheet(f"color: {colour}; background: transparent;")
+            bar = btn.property("accentBar")
+            if bar is not None:
+                bar.setVisible(is_active)
+            if key in badges:
+                self.nav_badges[key].setText(badges[key])
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+        self.round_summary.setText(info.get("round_summary", ""))
+        self.side_progress.setValue(int(info.get("progress", 0.0) * 1000))
+        self.stat_accuracy.setText(info.get("accuracy", ""))
+        self.stat_sentences.setText(info.get("sentences", ""))
+        self.stat_vocab.setText(info.get("vocab", ""))
+        self.stat_tomorrow.setText(info.get("tomorrow", ""))
+
+        self.hw_mic.setText(info.get("mic", ""))
+        self.hw_pen.setText(info.get("pen", ""))
+        self.hw_audio.setText(info.get("audio", ""))
+        self.hw_grader.setText(info.get("grader", ""))
+        if not info.get("mic_listening"):
+            self.mic_meter.setValue(0)

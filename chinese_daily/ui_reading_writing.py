@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from . import families
 from . import meaning as mn
 from . import pinyin as py
+from . import sounds as snd
 from . import theme as t
 from .drawing import DrawingResult
 from .grading import pinyin_score, reading_score
@@ -746,7 +747,7 @@ class ReadingWritingMixin:
             if marks is not None:
                 lay.addWidget(marks)
             return
-        panes = self._word_panes(w, fold=not single)
+        panes = self._word_panes(w, fold=not single, family=single)
         if marks is not None:
             first = panes[0].layout()
             first.insertWidget(0, marks)
@@ -772,6 +773,10 @@ class ReadingWritingMixin:
             picture = pitch_image(r)
             if picture:
                 rows.append(("Pitch", None, picture))
+            if r.said is not None:
+                tips = self._speaking_sound_tips(r)
+                if tips:
+                    rows.append(("How to say", None, label("<br>".join(tips), 10.5, INK)))
             rows.append(("Score", r.score, ""))
             return rows
         if r.pinyin_asked:
@@ -858,6 +863,39 @@ class ReadingWritingMixin:
             if origins:
                 rows.append(("Origin", None, "<br>".join(origins)))
         return rows
+
+    @staticmethod
+    def _speaking_sound_tips(r: Answer) -> list[str]:
+        """Short mouth-position tips from sounds.toml for any missed initial, final, or tone."""
+        if r.said is None or not r.said.found:
+            return []
+        notes = snd.notes()
+        misses: list[tuple[str, str, str]] = list(r.said.mistaken())
+        if r.tones:
+            try:
+                expected_syls = py.split_marked(r.word.pinyin)
+            except ValueError:
+                expected_syls = py.parse_typed(r.said.pinyin) or []
+            for said, own in zip(r.said.syllables, expected_syls):
+                if not said.tone_ok and own.tone and said.tone:
+                    misses.append(("tone", str(own.tone), str(said.tone)))
+        tips: list[str] = []
+        seen: set[tuple[str, str]] = set()
+        for kind, expected, heard_lbl in misses:
+            if (kind, expected) in seen or len(tips) >= 2:
+                continue
+            seen.add((kind, expected))
+            sound = notes.sound(kind, expected)
+            differ = notes.differ(expected, heard_lbl)
+            if sound is None and not differ:
+                continue
+            parts = []
+            if sound is not None:
+                parts.append(f"<b>{html.escape(sound.name)}</b>: {html.escape(sound.made)}")
+            if differ:
+                parts.append(f"<span style='color:{MUTED}'>{html.escape(differ)}</span>")
+            tips.append(" ".join(parts))
+        return tips
 
     def _next_line(self, r: Answer, outcome) -> tuple[str, str]:
         if outcome.passed and outcome.again is not None:

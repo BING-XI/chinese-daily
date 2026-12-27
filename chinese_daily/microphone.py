@@ -60,6 +60,22 @@ def connected() -> bool:
     return bool(QMediaDevices.audioInputs())
 
 
+def active_description(configured: str = "") -> tuple[str, bool]:
+    """Human-readable name of the active microphone and whether an input device is connected."""
+    devs = QMediaDevices.audioInputs()
+    if not devs:
+        return "No microphone", False
+    if configured:
+        for d in devs:
+            if input_name(d) == configured:
+                return d.description() or configured, True
+        return f"{configured} (disconnected)", False
+    default = QMediaDevices.defaultAudioInput()
+    if default.isNull():
+        return devs[0].description() or "Default", True
+    return f"Default: {default.description()}", True
+
+
 class Utterances:
     """Cuts a stream of samples (floats from -1 to 1 at RATE) into utterances."""
 

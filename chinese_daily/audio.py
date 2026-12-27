@@ -27,6 +27,22 @@ def outputs() -> list[tuple[str, str]]:
     return [(output_name(d), d.description()) for d in QMediaDevices.audioOutputs()]
 
 
+def active_output_description(configured: str = "") -> str:
+    """Human-readable name of the active audio output device."""
+    devs = QMediaDevices.audioOutputs()
+    if not devs:
+        return "No audio output"
+    if configured:
+        for d in devs:
+            if output_name(d) == configured:
+                return d.description() or configured
+        return f"{configured} (disconnected)"
+    default = QMediaDevices.defaultAudioOutput()
+    if default.isNull():
+        return devs[0].description() or "Default"
+    return f"Default: {default.description()}"
+
+
 def _model_cached() -> bool:
     return model_cached(REPO_ID)
 

@@ -66,7 +66,28 @@ STYLE = f"""
 QMainWindow, QDialog {{ background: {BG}; }}
 QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {BG}; }}
 QFrame#card {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 18px; }}
+QFrame#sidebar {{ background: #ede6d9; border-right: 1px solid #ddd3c2; }}
+QFrame#sidecard {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 12px; }}
+QFrame#micbar {{ background: {TINT}; border: 1px solid {LINE}; border-radius: 12px; }}
 QFrame#tint {{ background: {TINT}; border-radius: 12px; }}
+QPushButton#nav {{
+    background: transparent; color: {INK}; border: 1px solid transparent;
+    border-radius: 8px; padding: 0; min-height: 0; text-align: left;
+}}
+QPushButton#nav:hover {{ background: #e4dbc9; }}
+QPushButton#nav:disabled {{ color: #b5ac9d; }}
+QPushButton#nav[active="true"] {{
+    background: {SURFACE}; color: {ACCENT}; border: 1px solid #d7cdbb; font-weight: 600;
+}}
+QFrame#sidehw {{
+    background: transparent; border: none; border-radius: 7px;
+}}
+QFrame#sidehw:hover {{ background: {TINT}; }}
+QPushButton#topbar {{
+    background: {SURFACE}; color: {INK}; border: 1px solid {LINE}; border-radius: 8px;
+    padding: 3px 10px; min-height: 0;
+}}
+QPushButton#topbar:hover {{ background: {TINT}; border-color: #cdbfa8; }}
 QFrame#tile {{ background: {TINT}; border-radius: 12px; }}
 QFrame#row {{ border-radius: 10px; }}
 QFrame#row:hover {{ background: {TINT}; }}

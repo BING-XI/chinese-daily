@@ -372,7 +372,7 @@ class PronunciationMixin:
         lay.addStretch(1)
 
         def go_back():
-            self.render_done() if self.sounds_back == "done" else self.render_home()
+            self._go_from_subpage(self.sounds_back)
 
         self.primary = go_back
         self._set_footer([self._button("Back  ⏎", go_back, primary=True)])
@@ -684,7 +684,7 @@ class PronunciationMixin:
 
     def _tones_footer(self) -> None:
         def go_back():
-            self.render_done() if self.hearing_back == "done" else self.render_home()
+            self._go_from_subpage(self.hearing_back)
 
         buttons = []
         if self.pair_picked:
@@ -817,7 +817,7 @@ class PronunciationMixin:
         lay.addStretch(1)
 
         def go_back():
-            self.render_done() if self.course_back == "done" else self.render_home()
+            self._go_from_subpage(self.course_back)
 
         nxt = crs.current(self.store, can_say=can_say, record=record)
         buttons = [self._button("Back", go_back)]
@@ -1272,7 +1272,7 @@ class PronunciationMixin:
         lay.addStretch(1)
 
         def go_back():
-            self.render_done() if self.tones_back == "done" else self.render_home()
+            self._go_from_subpage(self.tones_back)
 
         self.primary = go_back
         self._set_footer([self._button("Back  ⏎", go_back, primary=True)])

@@ -25,6 +25,7 @@ from .markup import (
     plural,
     pos_text,
     range_text,
+    when,
 )
 from .memory import THRESHOLD, Memory
 from .session import Step
@@ -208,8 +209,44 @@ class WordsMixin:
                 for item in slang:
                     pl.addWidget(label(self._slang_html(item), 11.5))
             rl.addWidget(t.Fold(title, panel, auto=True) if fold else panel)
+            if not fold:
+                mem_box = self._memory_schedule_box(w)
+                if mem_box is not None:
+                    rl.addSpacing(8)
+                    rl.addWidget(t.section("Memory & schedule"))
+                    rl.addWidget(mem_box)
             panes.append(right_pane)
         return panes
+
+    def _memory_schedule_box(self, w: Word) -> QWidget | None:
+        """Compact desktop summary of Reading, Writing, and Speaking memory state for `w`."""
+        day = self.store.study_day()
+        rows = []
+        for direction, name in (("read", "Reading"), ("write", "Writing"), ("speak", "Speaking")):
+            mem = self.store.memory(w.id, direction)
+            if mem is None or not mem.learned:
+                continue
+            days = self.store.tested_days(w.id, direction)
+            lo, hi = mem.bounds(day, days)
+            strength = range_text(lo, hi)
+            hl = f"{mem.half_life:.1f}d" if mem.half_life < 10 else f"{round(mem.half_life)}d"
+            nxt = mem.next_test()
+            due_str = when(nxt, day) if nxt is not None else "—"
+            days_str = f"{mem.days:.1f}" if mem.days % 1 else f"{int(mem.days)}"
+            rows.append((name, strength, f"half-life {hl} · {days_str}d passed · next {due_str}"))
+        if not rows:
+            return None
+        box, bl = t.frame("tint", margins=(16, 10, 16, 10), spacing=4)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(4)
+        for i, (name, strength, meta) in enumerate(rows):
+            grid.addWidget(label(name, 10, MUTED, bold=True, wrap=False), i, 0, Qt.AlignVCenter)
+            grid.addWidget(label(f"<b>{html.escape(strength)}</b>", 10.5, INK, wrap=False), i, 1, Qt.AlignVCenter)
+            grid.addWidget(label(html.escape(meta), 9.5, MUTED), i, 2, Qt.AlignVCenter)
+        grid.setColumnStretch(2, 1)
+        bl.addLayout(grid)
+        return box
 
     def _level_text(self, w: Word) -> str:
         if not w.level:
@@ -334,6 +371,9 @@ class WordsMixin:
             self.list_scroll, self.list_search = 0, ""
             self.round_page = (redraw, self.title.text(), self.count.text(), self.progress.value())
             self.render_word_list(back="round")
+        elif self.page != "words" and (back := self._pronunciation_from()) is not None:
+            self.list_scroll, self.list_search = 0, ""
+            self.render_word_list(back=back)
 
     def _round_redraw(self):
         if self.page != "lesson" or self.session is None or self.copying or self._grading():

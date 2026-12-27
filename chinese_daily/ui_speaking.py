@@ -6,7 +6,7 @@ import html
 import time
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import microphone
 from . import speaking
@@ -44,6 +44,7 @@ class SpeakingMixin:
         self.spoken = [None] * len(words)
         self.utterances, self.asking, self.say_views = [], None, []
         self.matching, self.matched = {}, {}
+        self._speak_mic_label: QLabel | None = None
         row = QHBoxLayout()
         row.setSpacing(40)
         row.addStretch(1)
@@ -83,6 +84,16 @@ class SpeakingMixin:
             row.addLayout(cell)
         row.addStretch(1)
         lay.addLayout(row)
+        lay.addSpacing(18)
+        mic_bar = QFrame()
+        mic_bar.setObjectName("micbar")
+        ml = QHBoxLayout(mic_bar)
+        ml.setContentsMargins(16, 8, 14, 8)
+        ml.setSpacing(14)
+        self._speak_mic_label = label("", 10, INK, wrap=False)
+        ml.addWidget(self._speak_mic_label, 0, Qt.AlignVCenter)
+        ml.addWidget(pill_button("Switch mic  ·  S", self.open_settings), 0, Qt.AlignVCenter)
+        self._centred(lay, mic_bar)
         mic_notice = label("", 10.5, ACCENT, align=Qt.AlignCenter)
         mic_notice.hide()
         lay.addWidget(mic_notice)
@@ -91,11 +102,30 @@ class SpeakingMixin:
         again = [self._button("Again  ·  ⌫", self._say_again)] if not single else []
         self._set_footer(again + [self._check_button()])
         self._show_said()
+        started_ok = True
         if not self.quiet and not self._start_mic():
+            started_ok = False
             for _hanzi, _mark, meter in self.say_views:
                 meter.setVisible(False)
-            mic_notice.setText("Microphone unavailable — check Settings or press Check to continue.")
+            mic_notice.setText("Microphone unavailable — click Switch mic above or press Check to continue.")
             mic_notice.show()
+        self._refresh_speaking_mic_bar(listening=started_ok and not self.quiet)
+
+    def _refresh_speaking_mic_bar(self, listening: bool | None = None) -> None:
+        lab = getattr(self, "_speak_mic_label", None)
+        if lab is None:
+            return
+        try:
+            desc, ok = microphone.active_description(self.settings.microphone)
+            active = (self.mic is not None and self.mic.listening) if listening is None else listening
+            status = "Listening" if active else ("Ready" if ok else "Unavailable")
+            colour = "#2c9a4a" if active else (MUTED if ok else ACCENT)
+            lab.setText(
+                f"<span style='color:{colour}'>●</span>&nbsp;<b>Mic:</b>&nbsp;{html.escape(desc)}"
+                f"&nbsp;<span style='color:{MUTED}'>({status})</span>"
+            )
+        except RuntimeError:
+            self._speak_mic_label = None
 
     @staticmethod
     def _level_meter() -> QProgressBar:
@@ -129,6 +159,8 @@ class SpeakingMixin:
     def _on_level(self, level: float, _speaking: bool) -> None:
         if self.ahead:
             return
+        if getattr(self, "sidebar", None) is not None:
+            self.sidebar.set_mic_level(level)
         try:
             if self.drill_on and self.drill_meter is not None:
                 self.drill_meter.setValue(int(level * 100))

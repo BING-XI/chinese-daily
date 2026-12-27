@@ -200,6 +200,8 @@ class HistoryMixin:
                 page.focus.setFocus()
             except RuntimeError:
                 pass
+        self._sync_sidebar_visibility()
+        self._refresh_sidebar()
 
     def _go_back(self) -> None:
         """Show the previous kept page of the round without destroying the active page."""
@@ -278,6 +280,7 @@ class HistoryMixin:
             buttons.append(self._button("Current", self._go_current))
         self._fill_footer(buttons + [self._button("Next  ⏎", self._go_forward, primary=True)])
         self.list_link.setVisible(False)
+        self._refresh_sidebar()
 
     def _show_page(self, page: KeptPage) -> None:
         self.title.setText(page.title)

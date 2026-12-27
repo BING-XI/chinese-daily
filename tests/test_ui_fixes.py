@@ -277,22 +277,32 @@ def test_tray_settings_cancel_and_cosmetic_save_preserve_mid_test(app, tmp_path,
     assert win.page == "home" and win.session is not old_session and win.results is None
 
 
-def test_settings_shortcut_blocked_from_mid_round_word_list(app, tmp_path, monkeypatch):
+def test_settings_shortcut_works_mid_round_and_from_mid_round_word_list(app, tmp_path, monkeypatch):
     monkeypatch.setattr(translation, "server_models", lambda _s: [])
     store = Store(progress_path=tmp_path / "p.sqlite")
     store.learn(WO, store.study_day() - timedelta(days=3))
     win = make_window(app, store)
     win.start()
+
+    # Mid-test: S opens Settings and Cancel restores the unanswered test intact
     win.inputs[0][0].fill("wo3")
+    win.open_settings()
+    assert win.page == "settings"
+    click_footer(win, "Cancel")
+    assert win.page == "lesson" and win.results is None and win.inputs[0][0].text() == "wo3"
+
     win.inputs[0][1][0].setText("I")
     win.shown_at -= 2
     win._check()
     assert win.results is not None
 
+    # Mid-round Word list: S opens Settings and Cancel returns to Word list (still linked to round)
     win.show_word_list()
     assert win.page == "words" and win.list_back == "round"
     win.open_settings()
-    assert win.page == "words"  # blocked!
+    assert win.page == "settings"
+    click_footer(win, "Cancel")
+    assert win.page == "words" and win.list_back == "round"
 
     # From Home -> Word list, S is allowed and Cancel returns to Word list
     win.render_home()

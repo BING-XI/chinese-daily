@@ -185,11 +185,15 @@ class ReadingMixin:
 
     # ------------------------------------------------------------ glossed news reading
     def show_news_reader(self) -> None:
-        """Open the standalone glossed Chinese news reader from Home or Done."""
-        if self.page not in ("home", "done", "news"):
+        """Open the standalone glossed Chinese news reader from any non-answering page."""
+        back = self._pronunciation_from()
+        if self.page == "news":
+            self.news_standalone = True
+            self._open_next_standalone_news()
             return
-        if self.page in ("home", "done"):
-            self.news_back = self.page
+        if back is None:
+            return
+        self.news_back = back
         self.news_standalone = True
         self._open_next_standalone_news()
 
@@ -606,7 +610,7 @@ class ReadingMixin:
     def _leave_news_reader(self) -> None:
         self.news_item, self.news_tokens, self.sentence_try = None, [], None
         self.news_standalone = False
-        self.prepare()
+        self._go_from_subpage(self.news_back)
 
     # ------------------------------------------------------------ poem
     def render_poem(self, step: Step) -> None:

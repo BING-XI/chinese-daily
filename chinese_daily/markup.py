@@ -30,10 +30,10 @@ LATIN = re.compile(r"[A-Za-zÀ-ɏ]+|[^A-Za-zÀ-ɏ]+")
 LATIN_STOPS = str.maketrans({"，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "、": ","})
 
 # Page widths and timing/UI constants.
-NARROW = 760
-READING_GROUP = 880  # width of a group reading test: each word with two boxes beside it
+NARROW = 920
+READING_GROUP = 1040  # width of a group reading test: each word with two boxes beside it
 SYLLABLE_ROOM = 125  # room a syllable and its tone box get in a group's pinyin boxes
-WIDE = 1680  # width of a multi-column page
+WIDE = 1800  # width of a multi-column page
 CARD_WIDTH = 360  # narrowest card of a group's results: four fit side by side on a wide page
 RESULTS_WIDE = 2000  # width of a group's result page
 TEST_PAUSE = 1.0  # seconds after a test appears before Enter or Check can check it
