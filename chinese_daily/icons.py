@@ -84,7 +84,7 @@ def choose(persist: bool | None = None) -> Path | None:
 
 
 def _tile(size: int) -> QPainterPath:
-    m = size * 0.04
+    m = max(1, round(size * 0.04)) if size >= 16 else size * 0.04
     path = QPainterPath()
     path.addRoundedRect(QRectF(m, m, size - 2 * m, size - 2 * m), size * 0.2, size * 0.2)
     return path

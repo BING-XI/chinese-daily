@@ -1349,3 +1349,27 @@ def test_lookback_alt_shortcuts_current_button_and_guide_entry(app, tmp_path):
     assert any("Alt+Left" in k and "Alt+Right" in k for k, _ in guide.KEYS)
 
 
+def test_hidpi_seal_renders_at_live_dpr(app, tmp_path, monkeypatch):
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    win = make_window(app, store)
+    win.render_home()
+    assert win.seal is not None
+    dpr = 1.0
+    monkeypatch.setattr(win.seal, "devicePixelRatioF", lambda: dpr)
+    assert win.seal.pixmap().width() == 92
+    assert win.seal.pixmap().devicePixelRatio() == 1.0
+
+    # Moving onto or mapping on a 1.5x or 2.0x HiDPI screen paints at full physical resolution
+    dpr = 1.5
+    assert win.seal.pixmap().width() == round(92 * 1.5)
+    assert win.seal.pixmap().devicePixelRatio() == 1.5
+
+    dpr = 2.0
+    assert win.seal.pixmap().width() == 184
+    assert win.seal.pixmap().devicePixelRatio() == 2.0
+    win.refresh_seal()
+    assert not win.seal.grab().isNull()
+
+
+
+

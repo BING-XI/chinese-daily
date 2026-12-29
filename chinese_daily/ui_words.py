@@ -121,11 +121,20 @@ class WordsMixin:
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(4)
+        core_idx = 0
         for i, m in enumerate(w.meanings):
-            num = label(str(i + 1), 11, MUTED, align=Qt.AlignRight | Qt.AlignTop, wrap=False)
+            is_opt = i < len(w.optional) and w.optional[i]
+            if is_opt:
+                marker = "+"
+            else:
+                core_idx += 1
+                marker = str(core_idx)
+            num = label(marker, 11, MUTED, align=Qt.AlignRight | Qt.AlignTop, wrap=False)
             num.setFixedWidth(18)
             grid.addWidget(num, i, 0, Qt.AlignTop)
             text = html.escape(m)
+            if is_opt:
+                text = f"<span style='color:{MUTED};font-size:9.5pt'>also</span>&nbsp;&nbsp;{text}"
             example = w.examples[i] if i < len(w.examples) else None
             if example:
                 zh, en = example

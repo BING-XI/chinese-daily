@@ -10,15 +10,13 @@
 # kind when one of its words means the kind itself (家人 in Family, 天气 in Weather, 动物 in Animals);
 # 白天 (daytime), 家长 (family head) and 舒服 (feeling well) are left out of Times of day, Family and
 # Feelings, whose titles the test would take for them.
-# A word the course has with more than one reading is written with the reading meant ("长:cháng"),
-# and a word written and read like another course word with its id ("两:L1-0215"): until
-# 2026-12-05 哪, 好 and 看 also stood for 哪 na (a particle), 好 hào (to be fond of) and 看 kān
+# A word the course has with more than one reading is written with the reading meant ("长:cháng"):
+# until 2026-12-05 哪, 好 and 看 also stood for 哪 na (a particle), 好 hào (to be fond of) and 看 kān
 # (to look after).
 # A word whose test does not take the meaning its family calls to mind is left out. Money and 号
 # (date) were left out of the first pass on 2026-12-05, because the tests of 块 and 元 took no
-# "yuan" and that of 号 no "date"; content/plain_meanings.toml adds those answers since. 毛 (ten
-# cents) is still left out of Money: listed, it would also stand for 毛 the noun (hair, L3-0475),
-# whose test does not take "ten cents".
+# "yuan" and that of 号 no "date"; content/plain_meanings.toml adds those answers since, and 毛
+# is now one canonical word covering both "hair" and "ten cents".
 # tests/test_families.py checks that every word is a course word of one reading, and that no title
 # is taken for a word that does not mean the kind itself.
 
@@ -42,7 +40,7 @@ words = ["这", "那", "这里", "那里", "这儿", "那儿", "这边", "那边
 [[family]]
 id = "numbers"
 name = "Counting"
-words = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "百", "千", "万", "亿", "两:L1-0215", "零", "半", "一半"]
+words = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "百", "千", "万", "亿", "两", "零", "半", "一半"]
 
 [[family]]
 id = "family"
@@ -84,7 +82,7 @@ words = ["点", "钟", "小时", "分钟", "刻", "半"]
 [[family]]
 id = "places"
 name = "Where things are"
-words = ["上", "下:L1-0389", "前", "后", "里", "外", "左", "右", "中", "中间", "旁边", "对面", "上边", "下边", "前边", "后边", "里边",
+words = ["上", "下", "前", "后", "里", "外", "左", "右", "中", "中间", "旁边", "对面", "上边", "下边", "前边", "后边", "里边",
          "外边", "左边", "右边", "上面", "下面", "前面", "后面", "里面", "外面", "里头", "内", "面前", "背后"]
 
 [[family]]
@@ -100,12 +98,12 @@ words = ["大", "小", "多", "少", "长:cháng", "短", "高", "矮", "低", "
 [[family]]
 id = "coming-and-going"
 name = "Opposites: movement"
-words = ["来", "去", "进", "出", "回:L1-0154", "上来", "下来", "进来", "出来", "回来", "出去", "回去", "进去", "上去", "下去",
+words = ["来", "去", "进", "出", "回", "上来", "下来", "进来", "出来", "回来", "出去", "回去", "进去", "上去", "下去",
          "过来", "过去", "起来"]
 
 [[family]]
 id = "good-and-bad"
-name = "Opposites: how things are"
+name = "Contrasts: how things are"
 words = ["好:hǎo", "坏", "对", "错", "新", "旧", "快", "慢", "冷", "热", "难", "容易", "贵", "便宜", "干净", "脏", "安全",
          "危险", "简单", "复杂", "安静", "吵"]
 
@@ -143,24 +141,24 @@ words = ["想", "想到", "想起", "知道", "认识", "觉得", "认为", "以
 [[family]]
 id = "feelings"
 name = "Feelings"
-words = ["喜欢", "爱", "高兴", "快乐", "开心", "幸福", "生气", "难过", "伤心", "累", "怕:L2-0406", "害怕", "紧张", "放心", "满意",
+words = ["喜欢", "爱", "高兴", "快乐", "开心", "幸福", "生气", "难过", "伤心", "累", "怕", "害怕", "紧张", "放心", "满意",
          "感动", "难受", "不好意思", "感觉", "感到"]
 
 [[family]]
 id = "measure-words"
 name = "Measure words"
-words = ["个", "本:L1-0022", "杯", "件", "张", "只:zhī", "条", "块", "次:L1-0053", "位", "岁", "口", "页", "句", "双", "份", "辆", "遍",
-         "瓶", "篇", "段", "套", "座", "层", "封:L2-0169", "片", "场", "种:zhǒng"]
+words = ["个", "本", "杯", "件", "张", "只:zhī", "条", "块", "次", "位", "岁", "口", "页", "句", "双", "份", "辆", "遍",
+         "瓶", "篇", "段", "套", "座", "层", "封", "片", "场", "种:zhǒng"]
 
 [[family]]
 id = "money"
 name = "Money"
-words = ["钱", "元", "块", "买", "卖", "贵", "便宜"]
+words = ["钱", "元", "块", "毛", "买", "卖", "贵", "便宜"]
 
 [[family]]
 id = "modal-verbs"
 name = "Modal verbs"
-words = ["会", "能", "可以", "可能", "要:L1-0423", "想", "应该", "必须", "愿意", "敢", "需要"]
+words = ["会", "能", "可以", "可能", "要", "想", "应该", "必须", "愿意", "敢", "需要"]
 
 [[family]]
 id = "linking-words"
@@ -176,12 +174,12 @@ words = ["很", "太", "非常", "最", "更", "比较", "特别", "十分", "�
 [[family]]
 id = "body"
 name = "Parts of the body"
-words = ["身体", "头:L2-0549", "头发", "脸", "眼睛", "眼", "嘴", "口", "手", "脚", "腿", "心"]
+words = ["身体", "头:tóu", "头发", "脸", "眼睛", "眼", "嘴", "口", "手", "脚", "腿", "心"]
 
 [[family]]
 id = "animals"
 name = "Animals"
-words = ["动物", "狗", "猫", "鸟", "鱼", "鸡", "马", "牛:L3-0515", "羊", "猪"]
+words = ["动物", "狗", "猫", "鸟", "鱼", "鸡", "马", "牛", "羊", "猪"]
 
 [[family]]
 id = "weather"

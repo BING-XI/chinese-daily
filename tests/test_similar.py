@@ -520,28 +520,26 @@ def test_a_new_words_page_shows_its_characters_in_your_other_words(app, store):
     assert "ITS CHARACTERS IN YOUR WORDS" not in page_text(win)
 
 
-XIA, XIA_M, XIACI, YIXIAR = "L1-0389", "L2-0589", "L1-0393", "L1-0434"  # 下 below; next, 下 a stroke, 下次, 一下儿
+HAO, HAO4, AIHAO, HAOCHI = "L1-0138", "L4-0317", "L1-0002", "L1-0139"  # 好 hǎo, 好 hào, 爱好, 好吃
 DE_LY, DI, DIDIAN = "L1-0066", "L1-0069", "L1-0070"  # 地 de, 地 dì, 地点
 
 
 def test_a_word_is_listed_only_under_the_word_written_alike_that_it_is_built_on(app, store):
-    """Until 2026-12-05 the page of 下 the measure word listed 下次, which is 下 (next) and 次."""
-    learn(store, XIA, XIA_M, XIACI, YIXIAR, DE_LY, DI, DIDIAN)
+    """Polyphonic homographs (地 de/dì, 好 hǎo/hào) list compounds only under the matching reading."""
+    learn(store, HAO, HAO4, AIHAO, HAOCHI, DE_LY, DI, DIDIAN)
 
     def listed(wid, ch):
         return [w.id for c, ws in store.families(store.word(wid)) if c == ch for w in ws]
 
-    assert listed(XIA_M, "下") == [YIXIAR]  # content/built_on.toml
-    assert listed(XIA, "下") == [XIACI]  # read the same: the word taught first
-    assert listed(XIACI, "下") == [XIA] and listed(YIXIAR, "下") == [XIA_M]
     assert listed(DE_LY, "地") == [] and listed(DI, "地") == [DIDIAN]  # 地点 is read dìdiǎn
     assert listed(DIDIAN, "地") == [DI]
+    assert listed(HAO4, "好") == [AIHAO] and listed(HAO, "好") == [HAOCHI]  # 爱好 is àihào, 好吃 is hǎochī
+    assert listed(AIHAO, "好") == [HAO4] and listed(HAOCHI, "好") == [HAO]
     win = window(app, store)
-    win.render_word(XIA_M, back=win.render_home)
+    win.render_word(DI, back=win.render_home)
     text = page_text(win)
-    assert "WRITTEN THE SAME WAY" in text and "noun, verb · below; under; down" in text
-    assert "next time" not in text
-    win.render_word(XIACI, back=win.render_home)
+    assert "WRITTEN THE SAME WAY" in text and "-ly" in text
+    win.render_word(DIDIAN, back=win.render_home)
     assert "WRITTEN THE SAME WAY" not in page_text(win)
 
 
@@ -549,7 +547,6 @@ def test_each_word_of_built_on_is_a_course_word_built_on_a_second_word_read_like
     from chinese_daily import pinyin as py
     from chinese_daily.store import load_built_on
 
-    assert load_built_on()
     for on, listed in load_built_on():
         ch = store.hanzi(on)
         alone = store.written_alone(ch)

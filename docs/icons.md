@@ -70,14 +70,14 @@ Each icon defines a square crop box `x:y:side` in its cut-out's pixel coordinate
 
 All icons share one background plate (`hare-workspace/plate-580.png`), built by `plate.py` from `new2.jpg`:
 
-- The five stars are extracted from `new2.jpg` by yellowness, scaled to 85%, and placed at `(46, 34)` so the large star clears the rounded corner.
-- The red faceted background is synthesised as an 8 × 8 grid of slightly irregular shaded quads sampled from uncovered regions of `new2.jpg` (Content-Aware Fill smears uncovered areas rather than reconstructing crisp facets).
+- The five stars are drawn as 4× supersampled regular five-pointed vector stars matching the positions, sizes, and Chinese-flag angles of `new2.jpg`, with a subtle golden glow and no JPEG halos.
+- The red faceted background is synthesised at 1024 px as an 8 × 8 grid of slightly irregular shaded quads sampled from uncovered regions of `new2.jpg`, with crisp anti-aliased edges rather than a heavy blur.
 
-### 5. Compose
+### 5. Restore and compose
 
 `hare-workspace/compose.sh` scales the plate to 512 px, resamples each cut-out by `512 / side` using Lanczos filtering, composites it onto the plate, and writes `hare-NN-name.png` into `implemented-hare-icons/` (or a custom output directory argument).
 
-A fresh run reproduces all **29 scripted icons** byte for byte. The **7 hand-edited PSD icons** (`01-stand`, `11-brick`, `19-angry`, `30-window`, `31-cheeky`, `32-note`, and `36-wish`) are currently exported directly from Photoshop and will be overwritten by a full `compose.sh` run unless their edits are folded back into `cutouts/`.
+To sharpen soft/low-resolution sources and remove JPEG ringing without halos, `hare-workspace/restore_icons.py` runs `RealESRGAN_x4plus_anime_6B` (from `AI_MODELS_DIR/esrgan/`) on edge-bled RGB and alpha channels, preserves the framing and painted outlines of all **7 hand-edited PSD icons** (`01-stand`, `11-brick`, `19-angry`, `30-window`, `31-cheeky`, `32-note`, and `36-wish`), composites onto the 1024 px crisp flag plate, and downscales cleanly to 512 px RGB PNGs.
 
 ### 6. Layered PSD files
 
@@ -175,8 +175,7 @@ Key caveats:
 
 ## Known limits
 
-- The flag plate's facets are synthesised approximations; only the five stars come directly from `new2.jpg`.
-- Small sources soften at large sizes (such as the 150 px HiDPI seal): `10 glance` (114 px of art), `32 note` (158 px), `36 wish` (167 px), `30 window` (168 px), `29 bashful` (183 px), `18 sunglasses` (200 px), `19 angry` (228 px), and `25 tracker` (288 px wide).
+- The flag plate's facets and vector stars are synthesised approximations matching `new2.jpg`'s colours and layout.
 - The 8 whole-figure icons (`26`–`28`, `30`, `33`–`34`, `37`–`38`) render smaller faces at 22 px than head-and-shoulders icons.
 - Several icons retain small ground shadows beneath the feet from their source artwork.
 - `hare-workspace/cutouts/before-fixes/` preserves earlier cut-outs for icons `13`, `18`, `19`, and `24`.

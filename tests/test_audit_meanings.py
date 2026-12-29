@@ -19,8 +19,9 @@ def test_every_meaning_shown_is_taken(tmp_path):
     spec.loader.exec_module(tool)
     store = Store(progress_path=tmp_path / "p.sqlite")
     assert tool.KNOWN == set()
-    found = tool.audit(store)
-    assert found == []
+    assert tool.audit(store) == []
+    assert tool.audit_duplicate_words(store) == []
+    assert tool.audit_dropped_senses(store) == []
 
 
 def test_no_empty_hsk_meanings_and_clean_char_entries_and_hints(tmp_path):

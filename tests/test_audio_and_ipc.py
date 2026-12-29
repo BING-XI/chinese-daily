@@ -139,6 +139,12 @@ def test_speech_sequence_advances_on_end_of_media_and_invalid_media(app, tmp_pat
     speech._status(QMediaPlayer.MediaStatus.InvalidMedia)
     assert played == [a, b, c] and speech.sequence == []
 
+    # Final EndOfMedia with no remaining sequence emits finished
+    done = []
+    speech.finished.connect(lambda: done.append(True))
+    speech._status(QMediaPlayer.MediaStatus.EndOfMedia)
+    assert done == [True]
+
 
 def test_speech_clears_waiting_on_already_failed_item(app, tmp_path, monkeypatch):
     speech = audio.Speech("zf_001")
@@ -731,3 +737,27 @@ def test_listener_and_speaker_fall_back_to_cpu_on_cuda_runtime_oom():
     speaker.pipeline = lambda text, voice, speed: (_ for _ in ()).throw(RuntimeError("CUBLAS_STATUS_ALLOC_FAILED"))
     assert speaker._run_pipeline("你好", 1.0) == ["ok"]
     assert speaker.device == "cpu"
+
+
+def test_speech_player_error_emits_finished_and_advances_sequence(app, tmp_path, monkeypatch):
+    from PySide6.QtMultimedia import QMediaPlayer
+
+    s = audio.Speech("zf_001")
+    finished = []
+    s.finished.connect(lambda: finished.append(True))
+
+    # NoError is ignored
+    s._player_error(QMediaPlayer.Error.NoError, "")
+    assert finished == []
+
+    # Playback error with empty sequence emits finished so mic resume is not stuck
+    s._player_error(QMediaPlayer.Error.ResourceError, "decode failed")
+    assert finished == [True]
+
+    # Playback error mid-sequence advances to the next clip instead of stalling
+    played = []
+    monkeypatch.setattr(s, "_play", lambda kind, ref: played.append((kind, ref)) or True)
+    s.sequence = [("word", "L1-0002")]
+    s._player_error(QMediaPlayer.Error.FormatError, "bad format")
+    assert played == [("word", "L1-0002")] and s.sequence == []
+

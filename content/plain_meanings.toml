@@ -1,10 +1,20 @@
-# Plain meanings for grammar words and for words with several uses, shown instead of the
-# dictionary's glosses.
-# Keyed by word id (c.words.id in data/content.sqlite). Each entry is one numbered meaning;
-# `example` and `english` show it in use, and `accept` lists extra answers the test takes
-# without showing them. Words with `text` entries accept only those meanings, their `accept`
-# answers and any meanings added by the learner (not unrelated dictionary glosses).
-# An entry with no `text` only adds answers, and the word keeps the dictionary's meanings.
+# Plain meanings for grammar words, high-frequency multi-use words, and characters whose primary
+# senses need clear presentation.
+#
+# Keyed by word id (c.words.id in data/content.sqlite). Each `[[meaning]]` block with `text` is one
+# displayed meaning; `example` and `english` show it in use, and `accept` lists extra synonyms for
+# that use.
+#
+# - `optional = true` marks a secondary, measure-word, or bonus meaning: it is displayed on the card
+#   and accepted on tests (and tracked for multi-box deduplication), without increasing the number
+#   of mandatory meaning boxes required by Store.uses_required(). Core (non-optional) entries always
+#   appear before optional ones.
+# - By default, all modern cleaned CC-CEDICT glosses remain accepted alongside curated meanings so
+#   valid dictionary translations are never silently dropped.
+# - `exclude = [...]` removes specific misleading raw CC-CEDICT pieces from grading on that word.
+# - `drop_glosses = true` restricts grading to the curated meanings, `accept`, and user-added
+#   meanings (used for grammatical particles and idioms whose raw CC-CEDICT entries are meta-notes).
+# - An entry with no `text` only adds answers or exclusions while keeping dictionary display.
 
 [[meaning]]
 id = "L1-0067"  # 的
@@ -12,6 +22,7 @@ text = "'s; of"
 example = "我的书"
 english = "my book"
 accept = ["possessive"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0067"  # 的
@@ -24,7 +35,8 @@ id = "L1-0210"  # 了
 text = "done; already"
 example = "我吃了。"
 english = "I've eaten."
-accept = ["past", "past tense", "completed", "finished"]
+accept = ["past", "past tense", "completed", "completed action", "finished"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0210"  # 了
@@ -152,6 +164,7 @@ text = "-ing; ongoing"
 example = "他笑着说。"
 english = "He said, smiling."
 accept = ["continuous", "continuing", "progressive", "ing", "still"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0232"  # 没
@@ -184,6 +197,7 @@ text = "let's"
 example = "走吧！"
 english = "Let's go!"
 accept = ["suggestion", "shall we"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0005"  # 吧
@@ -198,6 +212,7 @@ text = "question; ? (yes or no)"
 example = "你好吗？"
 english = "How are you?"
 accept = ["question mark", "?"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0269"  # 呢
@@ -205,6 +220,7 @@ text = "and …?; what about …?"
 example = "你呢？"
 english = "And you?"
 accept = ["how about"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0269"  # 呢
@@ -218,15 +234,15 @@ text = "-ly"
 example = "慢慢地走"
 english = "to walk slowly"
 accept = ["ly", "adverb"]
+drop_glosses = true
 
 [[meaning]]
-id = "L1-0075"  # 第: the dictionary gives "(prefix indicating ordinal number …)" all in brackets, which
-# meaning.plain() drops as grammar talk, so until 2026-12-06 it showed only the literary senses
-# (imperial examination grades, an official's residence, "but"), which the test still takes
+id = "L1-0075"  # 第: raw CC-CEDICT mixes ordinal prefix with obsolete imperial exam grades and "but"
 text = "-th"
 example = "第六天"
 english = "the sixth day"
 accept = ["ordinal", "ordinal prefix", "nth"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0492"  # 最
@@ -261,6 +277,7 @@ id = "L1-0056"  # 打
 text = "to hit; to beat"
 example = "打人"
 english = "to hit someone"
+exclude = ["semantically light"]
 
 [[meaning]]
 id = "L1-0056"  # 打
@@ -269,11 +286,20 @@ example = "打电话"
 english = "to make a phone call"
 
 [[meaning]]
+id = "L1-0056"  # 打, the preposition (L5-0153, folded into this)
+text = "from; since"
+example = "你打哪儿来？"
+english = "Where have you come from?"
+accept = ["starting from"]
+optional = true
+
+[[meaning]]
 id = "L1-0489"  # 子
 text = "ending of many words for things"
 example = "桌子"
 english = "table"
 accept = ["ending", "suffix", "noun suffix", "noun ending"]
+drop_glosses = true
 
 [[meaning]]
 id = "L1-0160"  # 会, the verb (the dictionary lacks "to be able to")
@@ -296,12 +322,15 @@ id = "L1-0442"  # 有的: the dictionary's "some (exist)" was read as "to exist"
 text = "some (not all)"
 example = "有的人喜欢喝茶，有的人喜欢喝咖啡。"
 english = "Some people like tea, and some like coffee."
+accept = ["some people", "some of them"]
+drop_glosses = true
 
 [[meaning]]
-id = "L1-0113"  # 干 gàn: the dictionary starts with "tree trunk", which 干 means only inside words like 树干
+id = "L1-0113"  # 干 gàn: exclude "tree trunk" (which belongs to compounds like 树干)
 text = "to do"
 example = "你在干什么？"
 english = "What are you doing?"
+exclude = ["tree trunk", "main part"]
 
 [[meaning]]
 id = "L1-0113"  # 干 gàn
@@ -361,6 +390,14 @@ text = "to need to; should"
 example = "我明天要上班。"
 english = "I have to go to work tomorrow."
 accept = ["need", "must", "have to", "ought to"]
+
+[[meaning]]
+id = "L1-0423"  # 要, the conjunction (L4-0860, folded into this)
+text = "if"
+example = "要下雨，我就不去了。"
+english = "If it rains, I won't go."
+accept = ["supposing"]
+optional = true
 
 [[meaning]]
 id = "L1-0138"  # 好
@@ -663,6 +700,14 @@ english = "We'll get off here."
 accept = ["descend", "go down", "get down"]
 
 [[meaning]]
+id = "L1-0389"  # 下, the measure word (L2-0589, folded into this)
+text = "stroke; time"
+example = "他敲了三下门。"
+english = "He knocked on the door three times."
+accept = ["times", "strokes"]
+optional = true
+
+[[meaning]]
 id = "L1-0476"  # 中
 text = "middle; centre"
 example = "中午"
@@ -717,6 +762,7 @@ text = "really; truly"
 example = "我真的很喜欢。"
 english = "I really like it."
 accept = ["indeed", "honestly", "actually"]
+exclude = ["(math.) proper"]
 
 [[meaning]]
 id = "L1-0471"  # 真的
@@ -731,6 +777,7 @@ text = "good-looking; pretty"
 example = "她很好看。"
 english = "She's very pretty."
 accept = ["beautiful", "nice-looking", "attractive", "handsome", "lovely", "nice"]
+exclude = ["embarrassing"]
 
 [[meaning]]
 id = "L1-0140"  # 好看
@@ -841,11 +888,19 @@ accept = ["don't mention it", "my pleasure", "think nothing of it", "not at all"
 # dictionary lists 次 as "next in sequence" before the measure word, 太 as "highest", 里 as "lining".
 
 [[meaning]]
-id = "L1-0053"  # 次 (measure word; the adjective is L4-0124)
+id = "L1-0053"  # 次 (L4-0124 folded into this)
 text = "time; occasion"
 example = "我去过三次。"
 english = "I've been there three times."
 accept = ["times", "occurrence", "instance"]
+
+[[meaning]]
+id = "L1-0053"  # 次, the adjective (L4-0124, folded into this)
+text = "second; next in order; inferior"
+example = "其次"
+english = "secondly; next"
+accept = ["next", "secondary", "next in sequence", "sequence"]
+optional = true
 
 [[meaning]]
 id = "L1-0358"  # 太
@@ -961,14 +1016,22 @@ accept = ["to inform", "to tell"]
 # lacked "by", 并 lacked "(not) at all", and 码 showed "agate; number; code" instead of "to stack".
 
 [[meaning]]
-id = "L1-0434"  # 一下儿, after a verb (all at once is L5-0893)
+id = "L1-0434"  # 一下儿 (L5-0893 folded into this)
 text = "a bit; for a moment"
 example = "请等一下儿。"
 english = "Please wait a moment."
 accept = ["a little", "a moment", "briefly", "a while", "a little while", "give it a go"]
 
 [[meaning]]
-id = "L2-0063"  # 成
+id = "L1-0434"  # 一下儿, the adverb (L5-0893, folded into this)
+text = "all at once; suddenly"
+example = "天一下儿就冷了。"
+english = "It suddenly turned cold."
+accept = ["at once", "in an instant", "all of a sudden", "in no time"]
+optional = true
+
+[[meaning]]
+id = "L2-0063"  # 成 (L6-0123 folded into this)
 text = "to become; to turn into"
 example = "我们成了好朋友。"
 english = "We became good friends."
@@ -982,6 +1045,14 @@ english = "It worked!"
 accept = ["to finish", "to complete", "to accomplish", "to work out"]
 
 [[meaning]]
+id = "L2-0063"  # 成, the measure word (L6-0123, folded into this)
+text = "a tenth (10%)"
+example = "价格涨了两成。"
+english = "Prices went up by 20%."
+accept = ["tenth", "10%", "ten percent", "ten per cent", "10 percent", "10 per cent"]
+optional = true
+
+[[meaning]]
 id = "L3-0032"  # 被
 text = "by"
 example = "他被老师批评了。"
@@ -989,7 +1060,14 @@ english = "He was told off by the teacher."
 accept = ["passive", "passive marker"]
 
 [[meaning]]
-id = "L3-0052"  # 并, the adverb, before a negative
+id = "L3-0032"  # 被
+text = "quilt; blanket"
+example = "被子"
+english = "quilt"
+optional = true
+
+[[meaning]]
+id = "L3-0052"  # 并, the adverb, before a negative (L4-0051 folded into this)
 text = "(not) at all; actually (not)"
 example = "这个问题并不难。"
 english = "This problem isn't difficult at all."
@@ -1003,24 +1081,40 @@ english = "He passed the exam and got a scholarship."
 accept = ["also", "moreover", "besides", "together with"]
 
 [[meaning]]
-id = "L7-2773"  # 码, the verb (for counting matters is L7-2774)
+id = "L3-0052"  # 并, the verb (L4-0051, folded into this)
+text = "to combine; to join"
+example = "把两张桌子并在一起。"
+english = "Put the two tables together."
+accept = ["to merge", "to put together", "to put side by side"]
+optional = true
+
+[[meaning]]
+id = "L7-2773"  # 码 (L7-2774 folded into this)
 text = "to stack; to pile up"
 example = "把箱子码整齐。"
 english = "Stack the boxes neatly."
 accept = ["to heap up"]
 
-# The other words written as a word of HSK 1, which come as new words before that word is read
-# alone (Session._bring_other_readings). The dictionary gave the first the meanings of the HSK 1
-# word (下 the measure word "down; downwards"), and the second a note in brackets that no one would
-# type. Written on 2026-12-04. 好 the adverb, so; very, had an entry here until 2026-12-06, when it
-# was folded into 好, whose third use it is (content/listed_twice.toml).
+[[meaning]]
+id = "L7-2773"  # 码
+text = "number; code"
+example = "号码"
+english = "number"
 
 [[meaning]]
-id = "L2-0589"  # 下 (measure word; the noun and verb are L1-0389). "Stroke" first since 2026-12-05: 次 is "time" too
-text = "stroke; time"
-example = "他敲了三下门。"
-english = "He knocked on the door three times."
-accept = ["times", "strokes", "measure word"]
+id = "L7-2773"  # 码, the measure word (L7-2774, folded into this)
+text = "for counting matters"
+example = "这是两码事。"
+english = "These are two different things."
+accept = ["matter", "thing", "for counting things"]
+optional = true
+
+[[meaning]]
+id = "L7-2773"  # 码, the measure word (L7-2774, folded into this)
+text = "yard (unit of length)"
+example = "一码大约是九十一厘米。"
+english = "A yard is about 91 centimetres."
+optional = true
 
 [[meaning]]
 id = "L2-0210"  # 过 guo (the verb guò is L1-0131)
@@ -1029,194 +1123,259 @@ example = "我去过北京。"
 english = "I have been to Beijing."
 accept = ["have been", "have done", "before", "experience", "experienced", "have ever"]
 
-# The other entries that the HSK list gives with the characters and pinyin of an earlier word and
-# that are words of their own (content/listed_twice.toml). The dictionary has one entry for both,
-# so until 2026-12-06 their pages showed the earlier word's first glosses: 老 the adverb, always,
-# showed "old (of people)", and 花 the verb, to spend, "flower; blossom". Written on 2026-12-06, at
-# their request.
+# Canonical multi-use entries whose later HSK duplicates are folded into them (content/listed_twice.toml).
+# Secondary, literary, slang, and measure-word uses are marked `optional = true` so they are shown
+# and accepted without adding mandatory quiz boxes.
 
 [[meaning]]
-id = "L2-0339"  # 老, the adverb (old is L1-0207)
+id = "L1-0207"  # 老 (L2-0339 and L2-0340 folded into this)
+text = "old (of people, things)"
+example = "他老了。"
+english = "He has grown old."
+accept = ["old", "aged", "experienced", "venerable"]
+
+[[meaning]]
+id = "L1-0207"  # 老, the adverb (L2-0339, folded into this)
 text = "always; keep (doing)"
 example = "他老迟到。"
 english = "He's always late."
 accept = ["all the time", "constantly", "keep doing", "keep on"]
+optional = true
 
 [[meaning]]
-id = "L2-0232"  # 花, the verb (a flower is L1-0150)
+id = "L1-0150"  # 花 (L2-0232 and L4-0327 folded into this)
+text = "flower; blossom"
+example = "一朵花"
+english = "a flower"
+
+[[meaning]]
+id = "L1-0150"  # 花, the verb (L2-0232, folded into this)
 text = "to spend (money, time)"
 example = "我花了很多钱。"
 english = "I spent a lot of money."
 
 [[meaning]]
-id = "L3-0752"  # 为 wéi, the preposition (to act as is L3-0751; for, wèi, is L2-0570)
-text = "by"
-example = "这首歌为很多人所喜爱。"
-english = "This song is loved by many people."
-accept = ["passive", "passive marker"]
+id = "L1-0150"  # 花, the adjective (L4-0327, folded into this)
+text = "patterned; colourful"
+example = "花衬衫"
+english = "a patterned shirt"
+accept = ["fancy pattern", "florid", "multi-colored", "multicolored"]
+optional = true
 
 [[meaning]]
-id = "L3-0355"  # 叫, the preposition (to call is L1-0176)
+id = "L1-0176"  # 叫 (L3-0355 folded into this)
+text = "to call; to be called"
+example = "你叫什么名字？"
+english = "What's your name?"
+
+[[meaning]]
+id = "L1-0176"  # 叫
+text = "to shout; to order"
+example = "别叫了。"
+english = "Stop shouting."
+accept = ["to ask", "to cry out"]
+
+[[meaning]]
+id = "L1-0176"  # 叫, the preposition (L3-0355, folded into this)
 text = "by"
 example = "我的蛋糕叫狗吃了。"
 english = "My cake was eaten by the dog."
 accept = ["passive", "passive marker"]
+optional = true
 
 [[meaning]]
-id = "L3-0724"  # 头, the adjective (the head is L2-0549)
-text = "first"
-example = "这是我头一次来北京。"
-english = "This is my first time in Beijing."
-accept = ["leading"]
+id = "L2-0477"  # 生 (L3-0628 folded into this)
+text = "to be born; to give birth; to grow"
+example = "出生"
+english = "to be born"
+accept = ["to produce", "life", "student"]
 
 [[meaning]]
-id = "L3-0628"  # 生, the adjective (to be born is L2-0477)
+id = "L2-0477"  # 生, the adjective (L3-0628, folded into this)
 text = "raw; uncooked"
 example = "这块肉还是生的。"
 english = "This meat is still raw."
 accept = ["unripe"]
 
 [[meaning]]
-id = "L3-0628"  # 生
+id = "L2-0477"  # 生, the adjective (L3-0628, folded into this)
 text = "unfamiliar; strange"
 example = "生人"
 english = "a stranger"
 accept = ["unknown"]
+optional = true
 
 [[meaning]]
-id = "L3-0521"  # 怕, the adverb (to fear is L2-0406)
+id = "L2-0406"  # 怕 (L3-0521 folded into this)
+text = "to fear; to be afraid"
+example = "我怕黑。"
+english = "I'm afraid of the dark."
+accept = ["to dread"]
+
+[[meaning]]
+id = "L2-0406"  # 怕, the adverb (L3-0521, folded into this)
 text = "perhaps; probably"
 example = "这个西瓜怕有十斤吧。"
 english = "This watermelon probably weighs five kilos."
 accept = ["maybe", "I'm afraid that", "I fear"]
+optional = true
 
 [[meaning]]
-id = "L3-0599"  # 任, the conjunction (to appoint is L3-0598)
+id = "L3-0598"  # 任 (L3-0599 folded into this)
+text = "to assign; to appoint; to take up a post"
+example = "任命"
+english = "to appoint"
+accept = ["office", "responsibility", "to allow"]
+
+[[meaning]]
+id = "L3-0598"  # 任, the conjunction (L3-0599, folded into this)
 text = "no matter (how, what)"
 example = "任你怎么说，他都不听。"
 english = "No matter what you say, he won't listen."
 accept = ["whatever", "however", "regardless"]
 
 [[meaning]]
-id = "L4-0860"  # 要, the conjunction (to want is L1-0423)
-text = "if"
-example = "要下雨，我就不去了。"
-english = "If it rains, I won't go."
-accept = ["supposing"]
+id = "L3-0751"  # 为 wéi (L3-0752 folded into this; for, wèi, is L2-0570)
+text = "as; to act as; to become"
+example = "作为"
+english = "as; to serve as"
+accept = ["to serve as", "to take as", "to do"]
 
 [[meaning]]
-id = "L4-0051"  # 并, the verb (and; (not) at all is L3-0052)
-text = "to combine; to join"
-example = "把两张桌子并在一起。"
-english = "Put the two tables together."
-accept = ["to merge", "to put together", "to put side by side"]
+id = "L3-0751"  # 为 wéi, the preposition (L3-0752, folded into this)
+text = "by"
+example = "这首歌为很多人所喜爱。"
+english = "This song is loved by many people."
+accept = ["passive", "passive marker"]
+optional = true
 
 [[meaning]]
-id = "L4-0340"  # 火, the adjective (fire is L3-0311)
+id = "L3-0311"  # 火 (L4-0340 folded into this)
+text = "fire"
+example = "起火了。"
+english = "A fire broke out."
+accept = ["flame", "anger"]
+
+[[meaning]]
+id = "L3-0311"  # 火, the adjective (L4-0340, folded into this)
 text = "popular; hot (in demand)"
 example = "这家饭馆很火。"
 english = "This restaurant is very popular."
 accept = ["in demand", "booming"]
+optional = true
 
 [[meaning]]
-id = "L4-0556"  # 批, the measure word (to criticise is L4-0555)
+id = "L4-0555"  # 批 (L4-0556 folded into this)
+text = "to criticise; to approve"
+example = "批评"
+english = "to criticise"
+accept = ["to act on", "to pass on", "to ascertain"]
+
+[[meaning]]
+id = "L4-0555"  # 批, the measure word (L4-0556, folded into this)
 text = "batch; group"
 example = "一批货"
 english = "a batch of goods"
 accept = ["lot", "for counting batches", "for counting groups"]
 
 [[meaning]]
-id = "L5-0153"  # 打, the preposition (to hit is L1-0056)
-text = "from; since"
-example = "你打哪儿来？"
-english = "Where have you come from?"
-accept = ["starting from"]
+id = "L3-0515"  # 牛 (L5-0530 folded into this)
+text = "ox; cow; cattle"
+example = "一头牛"
+english = "a cow"
+accept = ["bull"]
 
 [[meaning]]
-id = "L5-0530"  # 牛, the adjective (an ox is L3-0515)
+id = "L3-0515"  # 牛, the adjective (L5-0530, folded into this)
 text = "awesome (slang)"
 example = "你真牛！"
 english = "You're amazing!"
 accept = ["amazing", "impressive", "cool", "great"]
+optional = true
 
 [[meaning]]
-id = "L5-0893"  # 一下儿, the adverb (a bit; give it a go is L1-0434)
-text = "all at once; suddenly"
-example = "天一下儿就冷了。"
-english = "It suddenly turned cold."
-accept = ["at once", "in an instant", "all of a sudden", "in no time"]
+id = "L6-0290"  # 副 (L6-0291 folded into this)
+text = "secondary; deputy; assistant"
+example = "副校长"
+english = "vice-principal"
+accept = ["auxiliary", "vice"]
 
 [[meaning]]
-id = "L6-0778"  # 所, the particle (a place is L3-0691)
-text = "what; that which"
-example = "这就是我所知道的。"
-english = "This is what I know."
-accept = ["which", "that"]
-
-[[meaning]]
-id = "L6-0123"  # 成, the measure word (to become is L2-0063)
-text = "a tenth (10%)"
-example = "价格涨了两成。"
-english = "Prices went up by 20%."
-accept = ["tenth", "10%", "ten percent", "ten per cent", "10 percent", "10 per cent"]
-
-[[meaning]]
-id = "L6-0443"  # 节, the verb (a festival is L2-0288)
-text = "to save; to economise"
-example = "节电"
-english = "to save electricity"
-accept = ["to economize", "to conserve", "to cut down on"]
-
-[[meaning]]
-id = "L6-0291"  # 副, the measure word (deputy is L6-0290)
+id = "L6-0290"  # 副, the measure word (L6-0291, folded into this)
 text = "pair; set"
 example = "一副眼镜"
 english = "a pair of glasses"
 accept = ["deck", "for counting pairs", "for counting glasses", "for counting gloves"]
+optional = true
 
 [[meaning]]
-id = "L7-1233"  # 该, the pronoun (should is L2-0172)
+id = "L2-0172"  # 该 (L7-1233 folded into this)
+text = "should; ought to"
+example = "我该走了。"
+english = "I ought to go."
+accept = ["probably", "must be"]
+
+[[meaning]]
+id = "L2-0172"  # 该, the pronoun (L7-1233, folded into this)
 text = "this; the above-mentioned"
 example = "该公司有三百名员工。"
 english = "This company has 300 employees."
 accept = ["that", "the said", "the aforementioned"]
+optional = true
 
 [[meaning]]
-id = "L7-4547"  # 像, the noun (to resemble is L2-0601)
+id = "L2-0601"  # 像 (L7-4547 folded into this)
+text = "to resemble; to be like"
+example = "他很像他爸爸。"
+english = "He really looks like his dad."
+accept = ["to look as if", "such as"]
+
+[[meaning]]
+id = "L2-0601"  # 像, the noun (L7-4547, folded into this)
 text = "image; portrait"
 example = "墙上挂着他爷爷的像。"
 english = "His grandfather's portrait hangs on the wall."
 accept = ["likeness", "picture", "statue"]
+optional = true
 
 [[meaning]]
-id = "L7-5340"  # 之, the particle (him; her; it is L7-5339)
+id = "L7-5339"  # 之 (L7-5340 folded into this)
 text = "'s; of (literary)"
 example = "父母之爱"
 english = "the love of parents"
 accept = ["possessive"]
 
 [[meaning]]
-id = "L7-5217"  # 则, the measure word (but; then is L7-5216)
+id = "L7-5339"  # 之, the pronoun (L7-5339)
+text = "him; her; it"
+example = "取而代之"
+english = "to replace it"
+optional = true
+
+[[meaning]]
+id = "L7-5216"  # 则 (L7-5217 folded into this)
+text = "but; then (literary); standard; norm"
+example = "原则"
+english = "principle"
+accept = ["principle", "rule", "to imitate"]
+
+[[meaning]]
+id = "L7-5216"  # 则, the measure word (L7-5217, folded into this)
 text = "for counting news items and notices"
 example = "一则新闻"
 english = "a news item"
 accept = ["item", "piece", "for counting news", "for counting notices", "for counting adverts"]
+optional = true
 
 [[meaning]]
-id = "L7-2774"  # 码, the measure word (to stack is L7-2773): 一码事, the same thing
-text = "for counting matters"
-example = "这是两码事。"
-english = "These are two different things."
-accept = ["matter", "thing", "for counting things"]
+id = "L7-2761"  # 麻 (L7-2762 folded into this)
+text = "hemp; flax; sesame"
+example = "芝麻"
+english = "sesame"
+accept = ["rough", "coarse"]
 
 [[meaning]]
-id = "L7-2774"  # 码
-text = "yard (unit of length)"
-example = "一码大约是九十一厘米。"
-english = "A yard is about 91 centimetres."
-
-[[meaning]]
-id = "L7-2762"  # 麻, the adjective (hemp is L7-2761)
+id = "L7-2761"  # 麻, the adjective (L7-2762, folded into this)
 text = "numb; tingling"
 example = "我的腿麻了。"
 english = "My leg has gone numb."
@@ -1236,6 +1395,13 @@ english = "This book is twenty yuan."
 accept = ["currency unit"]
 
 [[meaning]]
+id = "L1-0450"  # 元
+text = "first; primary; basic; original"
+example = "元旦"
+english = "New Year's Day"
+optional = true
+
+[[meaning]]
 id = "L1-0203"  # 块
 text = "piece; lump"
 example = "一块蛋糕"
@@ -1247,6 +1413,13 @@ id = "L1-0203"  # 块
 text = "yuan (in speech)"
 example = "十块钱"
 english = "ten yuan"
+
+[[meaning]]
+id = "L1-0231"  # 毛 (L3-0475 folded into this)
+text = "hair; feather; wool"
+example = "毛衣"
+english = "sweater"
+accept = ["down", "fur"]
 
 [[meaning]]
 id = "L1-0231"  # 毛
@@ -1277,7 +1450,7 @@ english = "Building 3"
 # counting school subjects) have a use for each.
 
 [[meaning]]
-id = "L1-0169"  # 家
+id = "L1-0169"  # 家 (L2-0257 folded into this)
 text = "home; family"
 example = "我在家。"
 english = "I'm at home."
@@ -1289,12 +1462,36 @@ example = "一家商店"
 english = "a shop"
 accept = ["for counting businesses", "for counting companies", "for counting families",
           "for counting restaurants"]
+optional = true
 
 [[meaning]]
-id = "L1-0172"  # 间 ("between" and "among" are its senses inside words: 中间, 时间)
+id = "L1-0169"  # 家, the suffix (L2-0257, folded into this)
+text = "-ist; -er (an expert)"
+example = "科学家"
+english = "scientist"
+accept = ["expert", "specialist"]
+optional = true
+
+[[meaning]]
+id = "L1-0172"  # 间
+text = "between; among; within (a time or space); room"
+example = "房间；中间"
+english = "room; in the middle"
+accept = ["space"]
+
+[[meaning]]
+id = "L1-0172"  # 间
 text = "for counting rooms"
 example = "一间教室"
 english = "a classroom"
+optional = true
+
+[[meaning]]
+id = "L1-0022"  # 本 (L6-0030 folded into this)
+text = "root; origin; this; one's own"
+example = "本来"
+english = "originally"
+accept = ["stem", "source", "originally"]
 
 [[meaning]]
 id = "L1-0022"  # 本
@@ -1302,6 +1499,7 @@ text = "for counting books"
 example = "一本书"
 english = "a book"
 accept = ["copy", "volume", "for counting magazines", "for counting notebooks"]
+optional = true
 
 [[meaning]]
 id = "L1-0353"  # 岁: "years old" is "year" with one word more; as a meaning it would make "old" right
@@ -1310,7 +1508,14 @@ example = "他五岁了。"
 english = "He's five years old."
 
 [[meaning]]
-id = "L1-0109"  # 分 (the verb, to divide, is L2-0164)
+id = "L1-0109"  # 分 (L2-0164 folded into this)
+text = "to divide; to separate"
+example = "把苹果分给大家。"
+english = "Share the apples out among everyone."
+accept = ["to share out", "to distribute", "to allocate", "to distinguish", "part"]
+
+[[meaning]]
+id = "L1-0109"  # 分
 text = "minute"
 example = "三点十分"
 english = "ten past three"
@@ -1328,6 +1533,7 @@ text = "cent (a hundredth of a yuan)"
 example = "五分钱"
 english = "five cents"
 accept = ["fen"]
+optional = true
 
 [[meaning]]
 id = "L1-0238"  # 门
@@ -1341,6 +1547,13 @@ text = "for counting school subjects"
 example = "这个学期我有五门课。"
 english = "I have five subjects this term."
 accept = ["for counting courses", "for counting languages"]
+optional = true
+
+[[meaning]]
+id = "L1-0202"  # 口
+text = "mouth; opening"
+example = "门口"
+english = "doorway"
 
 [[meaning]]
 id = "L1-0202"  # 口
@@ -1348,12 +1561,7 @@ text = "for counting people in a family"
 example = "我家有三口人。"
 english = "There are three people in my family."
 accept = ["for counting family members", "mouthful", "bite"]
-
-[[meaning]]
-id = "L1-0202"  # 口
-text = "mouth; opening"
-example = "门口"
-english = "doorway"
+optional = true
 
 [[meaning]]
 id = "L1-0017"  # 杯
@@ -1377,11 +1585,33 @@ english = "to wrap a present"
 accept = ["to wrap up"]
 
 [[meaning]]
-id = "L1-0154"  # 回, the verb (the measure word is L2-0243)
+id = "L1-0154"  # 回 (L2-0243 folded into this)
 text = "to go back; to return"
 example = "我要回家。"
 english = "I want to go home."
-accept = ["to come back"]
+accept = ["to come back", "to turn back", "to turn around"]
+
+[[meaning]]
+id = "L1-0154"  # 回
+text = "to reply; to answer"
+example = "回信"
+english = "to reply to a letter"
+optional = true
+
+[[meaning]]
+id = "L1-0154"  # 回, the measure word (L2-0243, folded into this)
+text = "time (occurrence)"
+example = "我去过两回。"
+english = "I've been there twice."
+accept = ["occasion", "chapter"]
+optional = true
+
+[[meaning]]
+id = "L2-0572"  # 位
+text = "position; place; seat"
+example = "座位"
+english = "seat"
+accept = ["location", "status"]
 
 [[meaning]]
 id = "L2-0572"  # 位
@@ -1389,6 +1619,14 @@ text = "for counting people (polite)"
 example = "这位老师"
 english = "this teacher"
 accept = ["for counting guests"]
+optional = true
+
+[[meaning]]
+id = "L2-0534"  # 条
+text = "strip; item; clause"
+example = "面条"
+english = "noodles"
+accept = ["article", "bar"]
 
 [[meaning]]
 id = "L2-0534"  # 条
@@ -1397,6 +1635,13 @@ example = "一条路"
 english = "a road"
 accept = ["for counting roads", "for counting rivers", "for counting fish", "for counting trousers",
           "for counting dogs"]
+optional = true
+
+[[meaning]]
+id = "L2-0058"  # 场
+text = "field; venue; stage; scene"
+example = "现场"
+english = "on the scene"
 
 [[meaning]]
 id = "L2-0058"  # 场
@@ -1404,20 +1649,37 @@ text = "for counting games, films and shows"
 example = "一场足球比赛"
 english = "a football match"
 accept = ["for counting matches", "for counting performances", "for counting events"]
+optional = true
+
+[[meaning]]
+id = "L2-0265"  # 件
+text = "item; piece; document"
+example = "文件"
+english = "document; file"
+accept = ["component", "matter"]
 
 [[meaning]]
 id = "L2-0265"  # 件
 text = "for counting clothes and matters"
 example = "一件衣服"
 english = "a piece of clothing"
-accept = ["piece", "for counting things", "for counting luggage", "for counting events"]
+accept = ["for counting things", "for counting luggage", "for counting events"]
+optional = true
 
 [[meaning]]
-id = "L2-0112"  # 道 (road and way are its noun)
+id = "L2-0112"  # 道
+text = "road; path; way; principle"
+example = "道理"
+english = "reason; principle"
+accept = ["reason", "method", "to say"]
+
+[[meaning]]
+id = "L2-0112"  # 道
 text = "for counting questions and dishes"
 example = "这道题很难。"
 english = "This question is difficult."
 accept = ["for counting courses", "for counting doors"]
+optional = true
 
 [[meaning]]
 id = "L2-0307"  # 句 (the dictionary kept only "phrase")
@@ -1455,10 +1717,18 @@ accept = ["for counting cars", "for counting bikes", "for counting bicycles", "f
 
 [[meaning]]
 id = "L2-0521"  # 套
-text = "set"
+text = "set; suit"
 example = "一套书"
 english = "a set of books"
-accept = ["suit", "for counting sets", "for counting flats"]
+accept = ["for counting sets", "for counting flats"]
+
+[[meaning]]
+id = "L2-0521"  # 套
+text = "cover; sheath; to put over"
+example = "手套"
+english = "gloves"
+accept = ["to cover", "to encase"]
+optional = true
 
 [[meaning]]
 id = "L2-0323"  # 克
@@ -1468,30 +1738,61 @@ english = "five hundred grams"
 accept = ["gramme"]
 
 [[meaning]]
+id = "L2-0323"  # 克
+text = "to overcome; to restrain"
+example = "克服"
+english = "to overcome"
+accept = ["to subdue"]
+optional = true
+
+[[meaning]]
+id = "L2-0768"  # 座
+text = "seat; base; stand"
+example = "座位"
+english = "seat"
+
+[[meaning]]
 id = "L2-0768"  # 座
 text = "for counting mountains, buildings and bridges"
 example = "一座山"
 english = "a mountain"
 accept = ["for counting cities"]
+optional = true
 
 [[meaning]]
 id = "L2-0139"  # 度
-text = "degree"
+text = "degree; extent; limit"
 example = "今天三十度。"
 english = "It's thirty degrees today."
+accept = ["measure"]
 
 [[meaning]]
-id = "L2-0288"  # 节
+id = "L2-0139"  # 度
+text = "to pass; to spend (time)"
+example = "度假"
+english = "to spend a holiday"
+optional = true
+
+[[meaning]]
+id = "L2-0288"  # 节 (L6-0443 folded into this)
 text = "festival; holiday"
 example = "春节"
 english = "the Spring Festival"
 
 [[meaning]]
 id = "L2-0288"  # 节
-text = "for counting lessons"
+text = "section; joint; for counting lessons"
 example = "我今天有四节课。"
 english = "I have four lessons today."
-accept = ["for counting classes", "for counting carriages"]
+accept = ["node", "segment", "for counting classes", "for counting carriages"]
+
+[[meaning]]
+id = "L2-0288"  # 节, the verb (L6-0443, folded into this)
+text = "to save; to economise"
+example = "节电"
+english = "to save electricity"
+accept = ["to economize", "to conserve", "to cut down on"]
+optional = true
 
 [[meaning]]
 id = "L2-0407"  # 排
@@ -1534,11 +1835,25 @@ example = "请再说一遍。"
 english = "Please say it again."
 
 [[meaning]]
+id = "L2-0027"  # 遍
+text = "everywhere; all over"
+example = "遍地"
+english = "everywhere"
+optional = true
+
+[[meaning]]
+id = "L2-0169"  # 封 (L5-0246 folded into this)
+text = "to seal; to close"
+example = "封口"
+english = "to seal shut"
+
+[[meaning]]
 id = "L2-0169"  # 封
 text = "for counting letters"
 example = "一封信"
 english = "a letter"
 accept = ["for counting emails"]
+optional = true
 
 [[meaning]]
 id = "L2-0273"  # 角: the written word for 毛
@@ -1554,41 +1869,67 @@ example = "墙角"
 english = "the corner of a wall"
 
 [[meaning]]
-id = "L2-0356"  # 两, the weight (the number two is L1-0215)
-text = "liang (50 grams)"
-example = "三两饺子"
-english = "150 grams of dumplings"
-accept = ["tael", "fifty grams", "50 g"]
-
-[[meaning]]
-id = "L2-0243"  # 回, the measure word (the verb is L1-0154)
-text = "time (occurrence)"
-example = "我去过两回。"
-english = "I've been there twice."
-accept = ["occasion", "chapter"]
-
-[[meaning]]
 id = "L2-0380"  # 名: the dictionary's name, place and famous are shown
 accept = ["for counting people"]
 
 [[meaning]]
-id = "L2-0549"  # 头: the dictionary's head, top and end are shown
-accept = ["for counting cattle", "for counting cows", "for counting pigs"]
+id = "L2-0549"  # 头 (L3-0724 folded into this)
+text = "head; top; end"
+example = "头痛"
+english = "headache"
 
 [[meaning]]
-id = "L2-0377"  # 面: the dictionary's face, side and surface are shown
-accept = ["for counting mirrors", "for counting flags"]
+id = "L2-0549"  # 头, the adjective (L3-0724, folded into this)
+text = "first"
+example = "这是我头一次来北京。"
+english = "This is my first time in Beijing."
+accept = ["leading"]
+optional = true
+
+[[meaning]]
+id = "L2-0549"  # 头
+text = "for counting cattle and pigs"
+example = "一头牛"
+english = "a cow"
+accept = ["for counting cows", "for counting livestock"]
+optional = true
+
+[[meaning]]
+id = "L2-0377"  # 面 (L2-0378 folded into this)
+text = "face; side; surface"
+example = "表面"
+english = "surface"
+
+[[meaning]]
+id = "L2-0377"  # 面 (L2-0378, folded into this)
+text = "flour; noodles"
+example = "一碗面"
+english = "a bowl of noodles"
+accept = ["wheat flour"]
+
+[[meaning]]
+id = "L2-0377"  # 面
+text = "for counting mirrors and flags"
+example = "一面旗"
+english = "a flag"
+optional = true
 
 [[meaning]]
 id = "L2-0142"  # 段: 一段时间 "a period of time", 一段路 "a stretch of road"
 accept = ["period", "stretch"]
 
 [[meaning]]
-id = "L2-0257"  # 家, the suffix (home and family are L1-0169)
-text = "-ist; -er (an expert)"
-example = "科学家"
-english = "scientist"
-accept = ["expert", "specialist"]
+id = "L3-0691"  # 所 (L6-0778 folded into this)
+text = "place"
+example = "厕所"
+english = "toilet"
+
+[[meaning]]
+id = "L3-0691"  # 所, the particle (L6-0778, folded into this)
+text = "what; that which"
+example = "这就是我所知道的。"
+english = "This is what I know."
+accept = ["which", "that"]
 
 [[meaning]]
 id = "L3-0691"  # 所
@@ -1596,18 +1937,20 @@ text = "for counting schools and houses"
 example = "一所大学"
 english = "a university"
 accept = ["for counting universities", "for counting hospitals"]
-
-[[meaning]]
-id = "L3-0691"  # 所
-text = "place"
-example = "厕所"
-english = "toilet"
+optional = true
 
 [[meaning]]
 id = "L3-0931"  # 种
 text = "kind; type; sort"
 example = "这种水果"
 english = "this kind of fruit"
+
+[[meaning]]
+id = "L3-0931"  # 种
+text = "seed; species"
+example = "种子"
+english = "seed"
+optional = true
 
 [[meaning]]
 id = "L3-0883"  # 张
@@ -1625,7 +1968,7 @@ english = "to open your mouth"
 
 [[meaning]]
 id = "L3-0067"  # 部
-text = "part; section"
+text = "part; section; ministry; department"
 example = "中国北部"
 english = "the north of China"
 
@@ -1635,6 +1978,7 @@ text = "for counting films and books"
 example = "一部电影"
 english = "a film"
 accept = ["for counting movies", "for counting novels", "for counting phones"]
+optional = true
 
 [[meaning]]
 id = "L3-0683"  # 束
@@ -1644,18 +1988,19 @@ english = "a bunch of flowers"
 accept = ["beam"]
 
 [[meaning]]
+id = "L3-0902"  # 支 (L4-0952 folded into this)
+text = "to support; to prop up; branch"
+example = "支持"
+english = "to support"
+accept = ["to sustain", "to erect", "to raise"]
+
+[[meaning]]
 id = "L3-0902"  # 支
 text = "for counting pens, songs and teams"
 example = "一支笔"
 english = "a pen"
 accept = ["for counting cigarettes", "for counting flowers"]
-
-[[meaning]]
-id = "L3-0693"  # 台: the dictionary's first gloss was "(classical) you (in letters)"
-text = "for counting machines"
-example = "一台电脑"
-english = "a computer"
-accept = ["for counting computers", "for counting televisions", "for counting TVs"]
+optional = true
 
 [[meaning]]
 id = "L3-0693"  # 台
@@ -1665,17 +2010,26 @@ english = "He's singing on stage."
 accept = ["stand"]
 
 [[meaning]]
-id = "L3-0337"  # 架
-text = "for counting planes and pianos"
-example = "一架飞机"
-english = "a plane"
-accept = ["for counting aeroplanes", "for counting airplanes", "for counting aircraft"]
+id = "L3-0693"  # 台
+text = "for counting machines"
+example = "一台电脑"
+english = "a computer"
+accept = ["for counting computers", "for counting televisions", "for counting TVs"]
+optional = true
 
 [[meaning]]
 id = "L3-0337"  # 架
 text = "frame; rack; shelf"
 example = "书架"
 english = "bookshelf"
+
+[[meaning]]
+id = "L3-0337"  # 架
+text = "for counting planes and pianos"
+example = "一架飞机"
+english = "a plane"
+accept = ["for counting aeroplanes", "for counting airplanes", "for counting aircraft"]
+optional = true
 
 [[meaning]]
 id = "L3-0544"  # 期
@@ -1705,20 +2059,33 @@ english = "to eat three meals a day"
 accept = ["meal", "bout", "for counting beatings", "for counting scoldings"]
 
 [[meaning]]
-id = "L3-0007"  # 把, the measure word (the preposition is L3-0006)
+id = "L3-0170"  # 顿
+text = "to pause; to stop; suddenly"
+example = "停顿"
+english = "to pause"
+optional = true
+
+[[meaning]]
+id = "L3-0006"  # 把 (L3-0007 folded into this)
+text = "take … and (do something to it)"
+example = "请把门关上。"
+english = "Please close the door."
+accept = ["object marker", "marks the object"]
+
+[[meaning]]
+id = "L3-0006"  # 把
+text = "to hold; to grasp"
+example = "把握"
+english = "to grasp; certainty"
+
+[[meaning]]
+id = "L3-0006"  # 把, the measure word (L3-0007, folded into this)
 text = "for counting things with handles"
 example = "一把椅子"
 english = "a chair"
 accept = ["handful", "for counting chairs", "for counting umbrellas", "for counting knives",
           "for counting keys"]
-
-[[meaning]]
-id = "L3-0006"  # 把, the preposition: the dictionary's first glosses are the verb's ("to hold; to grasp").
-# 请把门关上 is "take the door and close it", 把书给我 "take the book and give it to me".
-text = "take … and (do something to it)"
-example = "请把门关上。"
-english = "Please close the door."
-accept = ["object marker", "marks the object"]
+optional = true
 
 [[meaning]]
 id = "L3-0905"  # 只 zhī
@@ -1814,7 +2181,7 @@ english = "over a hundred students"
 accept = ["more than", "odd", "extra", "too many"]
 
 [[meaning]]
-id = "L1-0215"  # 两
+id = "L1-0215"  # 两 (L2-0356 folded into this)
 text = "two"
 example = "我有两个哥哥。"
 english = "I have two older brothers."
@@ -1825,6 +2192,14 @@ text = "a few; a couple (of)"
 example = "过两天再说吧。"
 english = "Let's talk about it in a couple of days."
 accept = ["some", "several"]
+
+[[meaning]]
+id = "L1-0215"  # 两, the weight (L2-0356, folded into this)
+text = "liang (50 grams)"
+example = "三两饺子"
+english = "150 grams of dumplings"
+accept = ["tael", "fifty grams", "50 g"]
+optional = true
 
 [[meaning]]
 id = "L1-0068"  # 等
@@ -2027,6 +2402,14 @@ text = "emphatic particle (after -n)"
 example = "天哪！"
 english = "Good heavens!"
 accept = ["particle", "exclamation", "emphasis", "oh"]
+drop_glosses = true
+
+[[meaning]]
+id = "L6-1004"  # 园: CC-CEDICT uses "land used for ..." and "abbr. for a place ending in ..."
+text = "garden; park; orchard"
+example = "公园"
+english = "park"
+accept = ["grounds", "land used for growing plants", "site used for public recreation"]
 
 [[meaning]]
 id = "L7-0710"  # 大厦

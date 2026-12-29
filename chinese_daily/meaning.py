@@ -42,7 +42,146 @@ IRREGULAR = {
     **dict.fromkeys("has had".split(), "have"),
     **dict.fromkeys("does did done doing".split(), "do"),
     **dict.fromkeys("goes went gone going".split(), "go"),
+    # Unambiguous irregular verb and noun inflections (omitting homographs like left, saw, rose, bit, found, thought).
+    **dict.fromkeys("ate eaten".split(), "eat"),
+    **dict.fromkeys("gave given".split(), "give"),
+    "came": "come",
+    **dict.fromkeys("took taken".split(), "take"),
+    "made": "make",
+    **dict.fromkeys("got gotten".split(), "get"),
+    "told": "tell",
+    **dict.fromkeys("knew known".split(), "know"),
+    "bought": "buy",
+    "brought": "bring",
+    "built": "build",
+    "caught": "catch",
+    **dict.fromkeys("chose chosen".split(), "choose"),
+    **dict.fromkeys("drank drunk".split(), "drink"),
+    **dict.fromkeys("drove driven".split(), "drive"),
+    "fallen": "fall",
+    **dict.fromkeys("flew flown".split(), "fly"),
+    **dict.fromkeys("forgot forgotten".split(), "forget"),
+    **dict.fromkeys("grew grown".split(), "grow"),
+    "heard": "hear",
+    "held": "hold",
+    "kept": "keep",
+    "lost": "lose",
+    "meant": "mean",
+    "met": "meet",
+    "paid": "pay",
+    "ran": "run",
+    "said": "say",
+    "sold": "sell",
+    "sent": "send",
+    "slept": "sleep",
+    **dict.fromkeys("spoke spoken".split(), "speak"),
+    "spent": "spend",
+    "stood": "stand",
+    **dict.fromkeys("swam swum".split(), "swim"),
+    "taught": "teach",
+    "understood": "understand",
+    **dict.fromkeys("wore worn".split(), "wear"),
+    **dict.fromkeys("wrote written".split(), "write"),
+    **dict.fromkeys("began begun".split(), "begin"),
+    **dict.fromkeys("broke broken".split(), "break"),
+    **dict.fromkeys("drew drawn".split(), "draw"),
+    **dict.fromkeys("hid hidden".split(), "hide"),
+    **dict.fromkeys("rode ridden".split(), "ride"),
+    "risen": "rise",
+    **dict.fromkeys("sang sung".split(), "sing"),
+    **dict.fromkeys("sank sunk".split(), "sink"),
+    **dict.fromkeys("shook shaken".split(), "shake"),
+    **dict.fromkeys("stole stolen".split(), "steal"),
+    **dict.fromkeys("threw thrown".split(), "throw"),
+    **dict.fromkeys("woke woken".split(), "wake"),
+    "became": "become",
+    **dict.fromkeys("blew blown".split(), "blow"),
+    "bitten": "bite",
+    "burnt": "burn",
+    "dealt": "deal",
+    "dug": "dig",
+    "dreamt": "dream",
+    "fed": "feed",
+    "fought": "fight",
+    **dict.fromkeys("forgave forgiven".split(), "forgive"),
+    **dict.fromkeys("froze frozen".split(), "freeze"),
+    "hung": "hang",
+    "knelt": "kneel",
+    "learnt": "learn",
+    "lent": "lend",
+    **dict.fromkeys("rang rung".split(), "ring"),
+    "sought": "seek",
+    "shone": "shine",
+    "shown": "show",
+    **dict.fromkeys("shrank shrunk".split(), "shrink"),
+    "smelt": "smell",
+    "spelt": "spell",
+    "spilt": "spill",
+    "spoilt": "spoil",
+    "stuck": "stick",
+    "struck": "strike",
+    **dict.fromkeys("swore sworn".split(), "swear"),
+    "swept": "sweep",
+    **dict.fromkeys("tore torn".split(), "tear"),
+    "children": "child",
+    "men": "man",
+    "women": "woman",
+    "feet": "foot",
+    "teeth": "tooth",
+    "mice": "mouse",
+    "geese": "goose",
+    "knives": "knife",
+    "wives": "wife",
+    "halves": "half",
+    "shelves": "shelf",
+    "wolves": "wolf",
+    "thieves": "thief",
+    "loaves": "loaf",
 }
+UK_US = {
+    "storey": "story", "grey": "gray", "colour": "color", "colourful": "colorful",
+    "favour": "favor", "favourite": "favorite", "favourable": "favorable", "unfavourable": "unfavorable",
+    "honour": "honor", "honourable": "honorable", "humour": "humor", "humorous": "humorous",
+    "labour": "labor", "labourer": "laborer", "neighbour": "neighbor", "neighbourhood": "neighborhood",
+    "flavour": "flavor", "flavourful": "flavorful", "behaviour": "behavior", "behavioural": "behavioral",
+    "harbour": "harbor", "rumour": "rumor", "vapour": "vapor", "odour": "odor", "savour": "savor",
+    "valour": "valor", "vigour": "vigor", "parlour": "parlor", "tumour": "tumor", "armour": "armor",
+    "centre": "center", "metre": "meter", "kilometre": "kilometer", "centimetre": "centimeter",
+    "millimetre": "millimeter", "litre": "liter", "theatre": "theater", "fibre": "fiber",
+    "sombre": "somber", "calibre": "caliber", "sabre": "saber", "lustre": "luster", "meagre": "meager",
+    "spectre": "specter", "dialogue": "dialog", "catalogue": "catalog", "analogue": "analog",
+    "monologue": "monolog", "prologue": "prolog", "epilogue": "epilog",
+    "defence": "defense", "offence": "offense", "pretence": "pretense", "licence": "license",
+    "practise": "practice", "programme": "program", "cheque": "check", "tyre": "tire",
+    "mum": "mom", "mummy": "mommy", "plough": "plow", "doughnut": "donut", "jewellery": "jewelry",
+    "pyjamas": "pajamas", "aeroplane": "airplane", "aluminium": "aluminum", "draught": "draft",
+    "gaol": "jail", "kerb": "curb", "mould": "mold", "moult": "molt", "sceptic": "skeptic",
+    "sceptical": "skeptical", "sulphur": "sulfur", "woollen": "woolen", "ageing": "aging",
+    "judgement": "judgment", "acknowledgement": "acknowledgment", "axe": "ax", "cosy": "cozy",
+    "foetus": "fetus", "manoeuvre": "maneuver", "paediatric": "pediatric",
+    "gramme": "gram", "kilogramme": "kilogram", "tonne": "ton",
+    "traveller": "traveler", "counsellor": "counselor", "marvellous": "marvelous",
+    "enrol": "enroll", "enrolment": "enrollment", "fulfil": "fulfill", "fulfilment": "fulfillment",
+    "skilful": "skillful", "wilful": "willful", "instil": "instill", "distil": "distill",
+    "towards": "toward", "afterwards": "afterward", "backwards": "backward", "forwards": "forward",
+    "upwards": "upward", "downwards": "downward", "inwards": "inward", "outwards": "outward",
+    "amongst": "among", "whilst": "while",
+    **dict.fromkeys("travelling travelled".split(), "travel"),
+    **dict.fromkeys("cancelling cancelled".split(), "cancel"),
+    **dict.fromkeys("modelling modelled".split(), "model"),
+    **dict.fromkeys("labelling labelled".split(), "label"),
+    **dict.fromkeys("signalling signalled".split(), "signal"),
+    **dict.fromkeys("counselling counselled".split(), "counsel"),
+}
+PINYIN_PAREN = re.compile(r"\([^()]*[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ][^()]*\)")
+EXAMPLE_TAIL = re.compile(r"(?:,\s*|\s+)(?:e\.g\.|(?:as in|such as)\b).*$", re.I)
+OBSOLETE_GLOSS = re.compile(
+    r"^\s*\((?:old|archaic|dialect|courteous|classical)\)"
+    r"|\((?:euph\.?|euphemism)\)"
+    r"|\bKangxi radical\b|\bradical in Chinese characters\b"
+    r"|^\s*\((?:pattern:|grammatical equivalent of)\b",
+    re.I,
+)
 THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?:,\d{3})*\b)")
 COMMA = re.compile(r"(?<!\d),|,(?!\d{3}(?:,\d{3})*\b)")
 
@@ -124,6 +263,7 @@ def _classifier_shown(text: str) -> str | None:
 
 
 def _part_senses(part: str, affixes: bool = True) -> list[str]:
+    part = PINYIN_PAREN.sub(" ", part)
     part = CJK.sub(" ", part).strip()
     # Skip cross-reference notes naming a classifier or antonym (e.g. "opposite: new 新" on 旧).
     if not part or part.startswith(("CL:", "opposite:")):
@@ -138,20 +278,24 @@ def _part_senses(part: str, affixes: bool = True) -> list[str]:
         unwrapped.append(part[pos:a])
         inner = part[a + 1 : b - 1]
         notes.append(inner)
-        if part[:a].strip() and part[b:].strip():  # a group inside the text is part of it: "to be (located) at"
+        if _letters(part[:a]) and _letters(part[b:]):  # a group inside the text is part of it: "to be (located) at"
             unwrapped.append(inner)
         pos = b
     outside.append(part[pos:])
     unwrapped.append(part[pos:])
-    plain = " ".join("".join(outside).split())
+    plain = EXAMPLE_TAIL.sub("", " ".join("".join(outside).split())).strip(" ,;:")
     classifier = _classifier_senses(plain)
     if classifier is not None:
         return classifier
     if groups and _letters(plain) < 3:  # the meaning is in the brackets: "(completed action marker)",
         # and a short word outside them too: "my (sister, uncle etc)", "as (in the capacity of)", "IQ (...)"
         inside = " ".join(" ".join(notes).replace("(", " ").replace(")", " ").split())
-        return [inside] + ([plain] if _letters(plain) or plain in ("?", "？") else [])
-    full = " ".join(" ".join(unwrapped).replace("(", " ").replace(")", " ").split())
+        inside = EXAMPLE_TAIL.sub("", inside).strip(" ,;:")
+        out = [inside] if inside else []
+        if _letters(plain) or plain in ("?", "？"):
+            out.append(plain)
+        return out
+    full = EXAMPLE_TAIL.sub("", " ".join("".join(unwrapped).replace("(", " ").replace(")", " ").split())).strip(" ,;:")
     senses = [s.strip() for s in COMMA.split(plain)]
     if full != plain:
         senses += [s.strip() for s in COMMA.split(full)]
@@ -247,6 +391,18 @@ def forms(w: str) -> frozenset[str]:
         out.add(w[:-1])
     elif w.endswith("ly") and len(w) >= 6:  # not only -> on, early -> ear
         out.add(w[:-2])
+    # UK/US spelling variants: normalise every derived stem so inflected forms match across dialects too.
+    variants = set()
+    for f in out:
+        if f in UK_US:
+            variants.add(UK_US[f])
+        if len(f) >= 6 and f.endswith("ise"):
+            variants.add(f[:-3] + "ize")
+        elif len(f) >= 7 and f.endswith("lyse"):
+            variants.add(f[:-4] + "lyze")
+        elif len(f) >= 9 and f.endswith("isation"):
+            variants.add(f[:-7] + "ization")
+    out |= variants
     return frozenset(out)
 
 
@@ -594,7 +750,7 @@ JARGON = re.compile(
 )
 NOTE = re.compile(
     r"^(after|before|following|followed|same as|in many|of sb|of sth|as in|e\.g|i\.e|also|usu|esp|coll|"
-    r"colloquial|dialect|literary|polite|abbr|commonly|since|in this sense|third-person|respectful|joining)\b",
+    r"colloquial|dialect|literary|polite|abbr|commonly|since|in this sense|third-person|respectful|joining|note:)\b",
     re.I,
 )
 AFFIX = re.compile(r"-?[a-z]+-|-[a-z]+", re.I)
@@ -622,6 +778,32 @@ def _balance(text: str) -> str:
     return "".join(out) + ")" * depth
 
 
+def grading_glosses(glosses: list[str], exclude: list[str] = (), keep_all_if_empty: bool = True) -> list[str]:
+    """Filter raw CC-CEDICT glosses for answer grading: drops obsolete/dialect/pattern glosses
+    (when other glosses or curated meanings exist) and any piece matching `exclude`."""
+    ex_low = [e.strip().lower() for e in exclude if e.strip()]
+    ex_senses = _senses(tuple(exclude)) if exclude else ()
+
+    def strip_excluded(g: str) -> str:
+        if not ex_low:
+            return g
+        pieces = []
+        for piece in split_meaning(g):
+            low = piece.lower()
+            if any(e in low for e in ex_low):
+                continue
+            if ex_senses and any(s in ex_senses for s in _senses((piece,))):
+                continue
+            pieces.append(piece)
+        return "; ".join(pieces)
+
+    cleaned = [c for g in glosses if (c := strip_excluded(g))]
+    modern = [g for g in cleaned if not OBSOLETE_GLOSS.search(g)]
+    if modern or not keep_all_if_empty:
+        return modern
+    return cleaned
+
+
 def _strip_notes(part: str) -> str:
     out, pos = [], 0
     for a, b in _top_level_groups(part):
@@ -631,18 +813,22 @@ def _strip_notes(part: str) -> str:
         pos = b
     out.append(part[pos:])
     text = re.sub(r"\{[^}]*\}", "…", "".join(out)).replace("~", "")
+    text = PINYIN_PAREN.sub(" ", text)
     text = CJK.sub(" ", text)
     text = re.sub(r"\([^()]*\)", lambda g: g.group(0) if _letters(g.group(0)) else "", text)
     text = re.sub(r"\s+[a-zü]+[1-5](\s+[a-zü]+[1-5])*\]?", "", text)  # stray numbered pinyin
+    text = EXAMPLE_TAIL.sub("", text)
     return " ".join(_balance(text).split()).strip(" ,:")
 
 
 def plain(meanings: list[str]) -> list[str]:
     """Dictionary glosses without grammar jargon: notes like "(bound form)" and "(completed action
     marker)" go, and so do senses that only describe grammar ("plural marker for pronouns").
-    Glosses left empty are dropped."""
+    Obsolete/dialect/pattern glosses are skipped when modern glosses are present."""
+    modern = [m for m in meanings if not OBSOLETE_GLOSS.search(m)]
+    source = modern or meanings
     out: list[str] = []
-    for m in meanings:
+    for m in source:
         parts = [_strip_notes(p) for p in m.split(";")]
         measure = [s for s in map(_classifier_shown, parts) if s]  # "for counting vehicles": shown as it is
         parts = [p for p in parts if _classifier_shown(p) is None]

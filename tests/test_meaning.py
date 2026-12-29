@@ -330,3 +330,35 @@ def test_shows_ignores_stop_words_and_classifiers_and_matches_numbers():
     assert not shows(["a", "of", "in", "is"], "a book of stories is in the bag")
     assert not shows(["for counting books"], "I bought three books")
     assert shows(["three"], "I have 3 cats") and shows(["3"], "I have three cats")
+
+
+def test_uk_us_spelling_and_safe_irregular_forms():
+    for gloss, typed in (
+        ("storey", "story"), ("storeys", "stories"), ("metre", "meter"), ("metres", "meters"),
+        ("centre", "center"), ("colour", "color"), ("colours", "colors"),
+        ("to economise", "economize"), ("to economise", "economizing"), ("criticised", "criticize"),
+        ("labourer", "laborer"), ("towards", "toward"), ("amongst", "among"), ("travelling", "traveling"),
+        ("to eat", "ate"), ("to eat", "eaten"), ("to speak", "spoken"), ("to write", "wrote"),
+        ("child", "children"), ("knife", "knives"),
+    ):
+        assert m.check([gloss], typed), (gloss, typed)
+    # Homograph irregulars must NOT cross-match unrelated headwords (左 left, 见 see, 建立 found)
+    for gloss, wrong_word in (("left", "leave"), ("saw", "see"), ("found", "find"), ("better", "good")):
+        assert not m.same_word(gloss, wrong_word), (gloss, wrong_word)
+
+
+def test_grading_glosses_filters_obsolete_and_excluded_and_example_tails():
+    raw = ["family member", "(old) servant", "(dialect) dad", "to die (euph.)"]
+    assert m.grading_glosses(raw) == ["family member"]
+    # Pure literary word retains its gloss when keep_all_if_empty=True
+    assert m.grading_glosses(["(classical) of"]) == ["(classical) of"]
+    assert m.grading_glosses(["(classical) of"], keep_all_if_empty=False) == []
+    # Explicit per-piece exclusion
+    assert m.grading_glosses(["tree trunk; main part of sth", "to manage; to do"], ["tree trunk", "main part"]) == [
+        "to manage; to do"
+    ]
+    # Inline example clauses and pinyin parentheticals do not leak into senses
+    senses = m.senses(['noun suffix, as in 椅子 (yǐ zi) "chair"'])
+    assert not any("chair" in s for s in senses), senses
+    da_senses = m.senses(['to hit; to strike', '(in many expressions) verb, e.g. 打伞 (dǎ sǎn) "to hold an umbrella"'])
+    assert not any("umbrella" in s for s in da_senses), da_senses

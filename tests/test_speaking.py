@@ -758,3 +758,46 @@ def test_assess_evaluates_erhua_rr_and_preserves_json_compatibility():
     legacy = h_ok.to_json()
     del legacy["syllables"][0]["erhua_ok"]
     assert speaking.Heard.from_json(legacy).syllables[0].erhua_ok is True
+
+
+def test_utterances_quiet_dynamic_mic_no_self_poisoning_and_immediate_resume():
+    from chinese_daily.microphone import _meter_level
+
+    # 1. Quiet dynamic-mic voice (rms ~ 0.008 over 0.0005 room) is detected reliably
+    quiet_room = lambda s, seed=0: room(s, level=0.0005, seed=seed)
+    quiet_voice = word(0.35) * 0.032  # RMS ~ 0.0082
+    cutter = Utterances()
+    got = cutter.feed(np.concatenate([quiet_room(0.5), quiet_voice + quiet_room(0.35, 1), quiet_room(1.0, 2)]))
+    assert len(got) == 1
+
+    # 2. A brief mid-level onset / breath ramp (0.25 s) does not poison the room floor and drop the word
+    cutter = Utterances()
+    cutter.feed(quiet_room(1.0))
+    ramp = room(0.25, level=0.005, seed=5)
+    got = cutter.feed(np.concatenate([ramp, quiet_voice, quiet_room(1.0, 6)]))
+    assert len(got) >= 1
+
+    # 3. Speaking immediately after reset() (e.g. next page or after Listen resumes) is caught with no blind window
+    cutter = Utterances()
+    cutter.feed(quiet_room(0.5))
+    cutter.reset()
+    got = cutter.feed(np.concatenate([quiet_voice, quiet_room(1.0, 7)]))
+    assert len(got) == 1
+
+    # 4. Recovering from a temporarily elevated room level does not deadlock when the user retries
+    cutter = Utterances()
+    cutter.feed(room(1.0, level=0.014, seed=8))
+    normal_voice = word(0.45) * 0.11  # RMS ~ 0.028, typical ATR2100x voice
+    got = cutter.feed(np.concatenate([quiet_room(0.8, 9), normal_voice, quiet_room(1.0, 10)]))
+    assert len(got) == 1
+
+    # 5. Low-frequency (< 40 Hz) desk rumble / DC offset is attenuated by the high-pass detector
+    t = np.arange(int(1.0 * RATE)) / RATE
+    rumble = 0.015 * np.sin(2 * np.pi * 25 * t) + 0.05  # DC + 25 Hz rumble
+    cutter = Utterances()
+    cutter.feed(quiet_room(0.5))
+    assert cutter.feed(np.concatenate([rumble, quiet_room(1.0, 11)])) == []
+
+    # 6. Perceptual meter curve maps normal dynamic-mic RMS (~0.025) to a clearly visible reading
+    assert 0.4 <= _meter_level(0.025) <= 0.65 and _meter_level(0.0005) < 0.08
+

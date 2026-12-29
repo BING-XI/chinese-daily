@@ -81,6 +81,79 @@ def has(pinyin: str, kind: str, label: str) -> bool:
     return any(label in s.finals for s in word)
 
 
+# Self-contained pronunciation cues for Mandarin initials, finals, and deceptive pinyin spellings
+# that have no close English equivalent (shown on speaking tests and pronunciation course drills).
+ALIEN_INITIALS: dict[str, tuple[str, str]] = {
+    "j": ("j", "Tongue tip down behind the lower teeth, flat of the tongue against the roof of the mouth, lips spread, no puff of air; sharper and flatter than English ‘j’."),
+    "q": ("q", "Tongue tip down behind the lower teeth, flat of the tongue released with a strong puff of air and spread lips; never ‘kw’, and flatter than English ‘ch’."),
+    "x": ("x", "Tongue tip down behind the lower teeth, hiss softly over the flat of the tongue with spread lips; between ‘s’ and ‘sh’, never ‘ks’ or ‘z’."),
+    "zh": ("zh", "Curl the tongue tip up and back behind the tooth ridge, lips flat (not rounded), and release without a puff of air."),
+    "ch": ("ch", "Curl the tongue tip up and back behind the tooth ridge, lips flat (not rounded), and release with a strong puff of air."),
+    "sh": ("sh", "Curl the tongue tip up and back behind the tooth ridge and hiss with flat, unrounded lips; further back than English ‘sh’."),
+    "r": ("r", "Curl the tongue tip up and back as for ‘sh’ without touching the roof, turn the voice on, and keep the lips flat (not rounded like English ‘red’)."),
+    "z": ("z", "Unvoiced ‘ds’ as in ‘kids’, tongue tip behind the upper teeth, no puff of air; not the buzzing English ‘z’."),
+    "c": ("c", "Strongly puffed ‘ts’ as in ‘cats’, tongue tip behind the upper teeth; never ‘k’ or ‘s’."),
+    "h": ("h", "Raise the back of the tongue towards the soft palate for a raspy breath; rougher than English ‘h’, closer to Scottish ‘loch’."),
+}
+
+ALIEN_FINALS: dict[str, tuple[str, str]] = {
+    "ii": ("i (after z, c, s)", "Not ‘ee’: hold the tongue behind the upper teeth where z, c, or s left it and voice a buzzed ‘zz’ with spread lips."),
+    "iii": ("i (after zh, ch, sh, r)", "Not ‘ee’: hold the tongue curled back where zh, ch, sh, or r left it and voice straight through with flat, unrounded lips."),
+    "v": ("ü", "Say ‘ee’ as in ‘see’ while rounding your lips tightly as for ‘oo’, keeping the tongue forward."),
+    "ve": ("üe", "Brief ‘ü’ (rounded ‘ee’) gliding into the ‘e’ of ‘bed’."),
+    "van": ("üan", "Brief ‘ü’ (rounded ‘ee’) gliding into ‘en’ as in ‘bed’ + ‘n’, not ‘oo-ahn’."),
+    "vn": ("ün", "Rounded ‘ee’ (‘ü’) followed directly by ‘n’."),
+    "e": ("e", "Say ‘o’ with the tongue pulled back, then spread your lips apart without moving the tongue; not ‘eh’ or ‘ee’."),
+    "er": ("er", "Relaxed mid vowel while curling the tongue tip up and back."),
+    "ian": ("ian / yan", "Written with ‘a’ but said with ‘e’: a brief ‘i’ gliding into ‘en’ (rhymes with ‘yen’, not ‘ee-ahn’)."),
+    "ui": ("ui", "Hidden ‘e’ in the middle: a brief ‘u’ gliding into ‘ei’ (sounds like ‘way’, not ‘oo-ee’)."),
+    "iou": ("iu", "Hidden ‘o’ in the middle: a brief ‘i’ gliding into ‘ou’ (sounds like ‘yoh’, not ‘ee-oo’)."),
+    "un": ("un", "Hidden ‘e’ in the middle: a brief ‘u’ gliding into ‘en’ (like ‘wun’, not ‘oon’)."),
+    "iong": ("iong / yong", "Starts with rounded ‘ü’ (not ‘i’), gliding into ‘ong’."),
+    "o": ("o (after b, p, m, f)", "Hidden ‘u’ glide before the ‘o’: sounds like ‘wo’ (as in ‘bwo’, ‘mwo’), not a plain English ‘o’."),
+}
+NEUTRAL_E_TIP = ("e (neutral)", "Short, light ‘uh’ like the ‘a’ in ‘sofa’; keep it brief and unrounded.")
+ERHUA_TIP = ("-r (erhua)", "Curl the tongue tip up and back at the end of the syllable so the ‘r’ blends straight into the vowel.")
+
+
+def alien_tips(pinyins: list[str]) -> list[tuple[str, str]]:
+    """Deduplicated `(label, explanation)` cues for Mandarin sounds in `pinyins` that are foreign or
+    deceptively spelt for an English speaker, in order of appearance."""
+    seen: set[tuple[str, str]] = set()
+    out: list[tuple[str, str]] = []
+
+    def add(key: tuple[str, str], item: tuple[str, str]) -> None:
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+
+    for pinyin in pinyins:
+        for s in ph.word_sounds(pinyin) or ():
+            if s.initial in ALIEN_INITIALS:
+                add(("initial", s.initial), ALIEN_INITIALS[s.initial])
+            for f in s.finals:
+                if f == "e":
+                    if s.tone == 5:
+                        add(("final", "e5"), NEUTRAL_E_TIP)
+                    else:
+                        add(("final", "e"), ALIEN_FINALS["e"])
+                elif f in ("iou", "ui", "un") and s.initial is None:
+                    continue  # written transparently as you / wei / wen without an initial
+                elif f == "o" and s.initial not in ("b", "p", "m", "f"):
+                    continue  # hidden u-glide applies after labials b, p, m, f
+                elif f in ("v", "ve", "van", "vn"):
+                    name, tip = ALIEN_FINALS[f]
+                    if s.initial in ("j", "q", "x") or s.initial is None:
+                        spelt = {"v": "u / yu", "ve": "ue / yue", "van": "uan / yuan", "vn": "un / yun"}[f]
+                        name = f"{name} (written {spelt})"
+                    add(("final", f), (name, tip))
+                elif f in ALIEN_FINALS:
+                    add(("final", f), ALIEN_FINALS[f])
+            if s.erhua:
+                add(("erhua", "rr"), ERHUA_TIP)
+    return out
+
+
 @dataclass
 class Tally:
     """How one sound or tone has fared in what was said."""

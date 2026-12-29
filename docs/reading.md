@@ -16,7 +16,7 @@ Some characters represent more than one course word with different readings and 
 - Typed answers across homograph entries are matched to the words in whichever permutation yields the highest combined score, so you can answer them in any order.
 - Any unbegun homograph at an HSK level you have reached is introduced automatically before the first reading test (`Session._bring_other_readings`).
 
-Where the HSK list repeats an earlier word with the same characters and reading, `content/listed_twice.toml` classifies it: **47** `twice` entries are folded into the earlier word (combining parts of speech, such as the adverb 好 into 好 "good"), while **37** `own` entries remain distinct words with their own meanings. Speaking pages that show characters alone follow the same homograph pairing rules (see [Speaking tests](speaking.md#speaking-tests)).
+Where the HSK list repeats an earlier word with the same characters and reading, `content/listed_twice.toml` folds every later duplicate (**84** entries) into its canonical earlier word (combining parts of speech, such as the verb `花` into `花` and the measure word `下` into `下`), so every active HSK entry has a unique `(hanzi, pinyin)` pair and `same_hanzi` strictly marks true polyphonic characters whose readings differ. Speaking pages that show characters alone follow the same homograph pairing rules (see [Speaking tests](speaking.md#speaking-tests)).
 
 ### Pinyin input boxes
 
@@ -62,7 +62,7 @@ Tone checking (`pinyin.tone_accepted`) accepts standard spoken tone sandhi as we
 
 ### Meaning checking
 
-The meaning checker (`chinese_daily/meaning.py`) matches typed English against accepted glosses, handling plurals, verb inflections (`-ing`, `-ed`, irregular forms of *be/have/do/go*), swapped adjacent letters in words of 5+ letters, and single-letter typos in words of 7+ letters:
+The meaning checker (`chinese_daily/meaning.py`) matches typed English against accepted glosses, handling plurals, regular and unambiguous irregular inflections (`-ing`, `-ed`, `ate`/`eat`, `spoken`/`speak`, `children`/`child`), British/American spelling variants (`storey`/`story`, `metre`/`meter`, `economise`/`economize`, `colour`/`color`), swapped adjacent letters in words of 5+ letters, and single-letter typos in words of 7+ letters:
 
 - **Numbers and percentages:** Thousands-separated numbers (`1,000`, `10,000`) and English number words (`ten thousand`) are parsed to numeric values and must match the sense's number exactly. A bare number never passes a gloss that contains other content words (`ten` is rejected for `ten thousand` and `ten cents`). Percentage tokens (`50%`) are preserved as units.
 - **Question marks:** `?` and `？` are accepted directly for question particles such as 吗.
@@ -71,7 +71,7 @@ The meaning checker (`chinese_daily/meaning.py`) matches typed English against a
 - **Nearly right meanings (`≈`):** An answer is nearly right when it matches part of a sense with at most one extra non-negation word, or when it matches the meaning of one of the word's non-particle characters (such as "to exist" for 有的 from 有).
 - **Swapped fields:** Pinyin typed into a meaning box and English typed into a pinyin box are automatically swapped before grading.
 
-Every meaning shown on a word's pages is accepted when typed without its bracketed notes, verified across the course by `tools/audit_meanings.py`.
+Every meaning shown on a word's pages is accepted when typed without its bracketed notes, zero duplicate `(hanzi, pinyin)` words remain active, and no non-excluded modern CC-CEDICT sense is silently dropped on curated words, verified across the course by `tools/audit_meanings.py`.
 
 ### Accepting and adding meanings
 
@@ -83,11 +83,11 @@ A score under 50% is a miss, and 90% or higher is right. A previously learned wo
 
 ## Meanings and uses
 
-Curated word entries in `content/plain_meanings.toml` provide plain English meanings (usually with short examples) for grammar words (了, 吗, 着), high-frequency uses buried in CC-CEDICT (会, 次, 太, 里, 走, 别, 被, 把), currency/date words (元, 块, 毛, 号), measure words up to HSK 3 (phrased as "for counting …" rather than "classifier for …"), multi-use words (看: to look at, to read, to visit), and the 37 standalone `own` homographs from `content/listed_twice.toml`.
+Curated word entries in `content/plain_meanings.toml` provide clear English meanings (usually with short examples) for grammar words (了, 吗, 着), high-frequency multi-use words (会, 次, 太, 里, 走, 别, 被, 把), currency/date words (元, 块, 毛, 号), characters that combine a core meaning with a measure-word or secondary role (间, 道, 本, 位, 件, 座, 分), and words whose duplicate HSK entries were folded in via `content/listed_twice.toml`.
 
-For any word with curated entries in `content/plain_meanings.toml`, those entries replace the dictionary glosses on every page (including writing pad labels) and restrict accepted answers to the curated meanings, their `accept` lists, and any user-added meanings, excluding unrelated raw CC-CEDICT glosses. Words without curated entries have grammar jargon stripped by `meaning.plain()`.
+For any word with curated entries in `content/plain_meanings.toml`, those entries replace raw dictionary glosses on cards and writing-pad labels while keeping all modern cleaned CC-CEDICT glosses accepted in `Word.answers()` by default (full cleaned glosses are kept in `data/content.sqlite`, while uncurated cards display up to four plain lines). Obsolete, dialectal, euphemistic, and radical-note glosses are filtered automatically when modern senses exist, and individual entries may specify `exclude = [...]` to remove a specific misleading dictionary gloss (such as "tree trunk" on `干` `gàn`) or `drop_glosses = true` for pure grammatical particles whose raw CC-CEDICT entries are meta-notes.
 
-Words with multiple curated uses ask for **2 uses** from their first test and **3 uses** once they have accumulated 6 right reading days (`Store.uses_required`). Each requested use gets its own meaning box (`meaning`, `another meaning`, `a third meaning`), accepted in any order. Each box is marked independently (`meaning.grade_boxes`), and the meaning score is the mean across boxes. Duplicate uses across boxes (such as typing `look` and `see` in separate boxes for 看) are detected via bipartite matching across comma- and semicolon-separated pieces (`meaning._own`), marking repeated boxes wrong with "same meaning again"; a valid answer outside the listed uses counts at most once. Typing multiple meanings separated by commas or semicolons inside one box deducts one credited use per wrong guess so guessing lists cannot pass.
+Individual curated uses may set `optional = true` (shown with an `also` marker on word cards): optional uses are displayed, accepted on tests, and tracked for multi-box deduplication, but do not raise the number of required meaning boxes. Words with multiple core (non-optional) uses ask for **2 uses** from their first test and **3 uses** once they have accumulated 6 right reading days (`Store.uses_required`). Each requested use gets its own meaning box (`meaning`, `another meaning`, `a third meaning`), accepted in any order. Each box is marked independently (`meaning.grade_boxes`), and the meaning score is the mean across boxes. Duplicate uses across boxes (such as typing `look` and `see` in separate boxes for 看) are detected via bipartite matching across comma- and semicolon-separated pieces (`meaning._own`), marking repeated boxes wrong with "same meaning again"; a valid answer outside the listed uses counts at most once. Typing multiple meanings separated by commas or semicolons inside one box deducts one credited use per wrong guess so guessing lists cannot pass.
 
 ## Sentence translations
 
@@ -136,4 +136,4 @@ Groups hold up to four characters; additional characters with the same reading f
 
 ## Characters in other words
 
-New-word pages and word-list detail pages list up to six other begun words sharing each character (`Store.families`) under **Its characters in your words**. Where two distinct course words share the same character and reading (such as the measure word 下 vs. 下 "below/next", or 面 "noodles" vs. 面 "face/side"), `content/built_on.toml` maps compounds to the matching base word so examples stay grouped accurately.
+New-word pages and word-list detail pages list up to six other begun words sharing each character (`Store.families`) under **Its characters in your words**. Polyphonic characters with multiple readings (such as `地` `de`/`dì` and `好` `hǎo`/`hào`) match compounds to their reading automatically (`Store.built_on`), with `content/built_on.toml` available for any future reading-independent override.

@@ -51,6 +51,7 @@ class Speech(QObject):
     """Plays clips; asks the speech process for missing ones and plays them when they arrive."""
 
     ready = Signal(str, str)  # kind, ref
+    finished = Signal()  # emitted when playback (or a queued sequence) finishes or cannot play
 
     def __init__(self, voice: str, parent=None):
         super().__init__(parent)
@@ -65,6 +66,7 @@ class Speech(QObject):
         self.waiting_to_play: tuple[str, str] | None = None
         self.sequence: list[tuple[str, str]] = []  # clips still to play after this one
         self.player.mediaStatusChanged.connect(self._status)
+        self.player.errorOccurred.connect(self._player_error)
         self.pause = QTimer(self, singleShot=True, interval=SEQUENCE_PAUSE_MS, timeout=self._play_next)
         self.failed: set[tuple[str, str]] = set()
         self._buf = b""
@@ -118,12 +120,26 @@ class Speech(QObject):
         self.play_all([("file", f) for f in files if os.path.exists(f)])
 
     def _status(self, status) -> None:
-        if status == QMediaPlayer.MediaStatus.EndOfMedia and self.sequence:
-            self.pause.start()
+        if status == QMediaPlayer.MediaStatus.EndOfMedia:
+            if self.sequence:
+                self.pause.start()
+            else:
+                self.finished.emit()
         elif status == QMediaPlayer.MediaStatus.InvalidMedia:
             log.warning("media player reported InvalidMedia")
             if self.sequence:
                 self._play_next()
+            else:
+                self.finished.emit()
+
+    def _player_error(self, error, error_string: str = "") -> None:
+        if error == QMediaPlayer.Error.NoError:
+            return
+        log.warning("media player error (%s): %s", error, error_string)
+        if self.sequence:
+            self._play_next()
+        else:
+            self.finished.emit()
 
     def _play_next(self) -> None:
         if self.sequence:
@@ -135,11 +151,16 @@ class Speech(QObject):
             self.waiting_to_play = None
             if self.sequence:
                 self._play_next()
+            else:
+                self.finished.emit()
             return False
         if self.has(kind, ref):
             self.waiting_to_play = None
+            url = QUrl.fromLocalFile(self.path(kind, ref))
             self.player.stop()
-            self.player.setSource(QUrl.fromLocalFile(self.path(kind, ref)))
+            if self.player.source() == url:
+                self.player.setSource(QUrl())
+            self.player.setSource(url)
             self.player.play()
             return True
         if kind == "file":
@@ -148,6 +169,8 @@ class Speech(QObject):
             log.warning("missing audio file: %s", ref)
             if self.sequence:
                 self._play_next()
+            else:
+                self.finished.emit()
             return False
         self.waiting_to_play = (kind, ref)
         self.request(kind, ref, urgent=True)
@@ -205,6 +228,8 @@ class Speech(QObject):
             log.warning("speech failed for %s/%s: %s", item[0], item[1], reason)
             if self.sequence:
                 self._play_next()
+            else:
+                self.finished.emit()
 
     def _proc_error(self, error) -> None:
         if error == QProcess.ProcessError.FailedToStart:
@@ -255,7 +280,10 @@ class Speech(QObject):
                 log.warning("speech failed for %s: %s", msg["error"], msg.get("message"))
                 if self.waiting_to_play == (kind, ref):
                     self.waiting_to_play = None
-                    self._play_next()
+                    if self.sequence:
+                        self._play_next()
+                    else:
+                        self.finished.emit()
 
     def shutdown(self) -> None:
         self.waiting_to_play = None

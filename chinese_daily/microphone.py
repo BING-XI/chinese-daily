@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 import wave
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
-from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices
+from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSource, QMediaDevices
 
 from . import listen, speaking
 from .paths import DATA, PROJECT, VENV_PYTHON
@@ -29,21 +31,26 @@ START_BLOCKS = 3  # loud blocks in a row that start an utterance
 HANG_S = 0.6  # quiet that ends one
 PRE_ROLL_S = 0.3
 TAIL_S = 0.25
-MIN_SPEECH_S = 0.12
+MIN_SPEECH_S = 0.08
 MAX_S = 4.0  # sound that goes on this long is no word
-SETTLE_S = 0.25  # how long a page only listens to the room before anything can be said
-RISE_S = 0.25  # how fast the room's level follows louder sound
-FALL_S = 2.0  # and quieter sound
-EARLY = 4.0  # the settling can make the room at most this many times louder than it was known to be
-LOUDER = 3.0  # speech is at least this many times louder than the room
-QUIETER = 2.0  # and has ended when the level is back under this many times the room's
-FLOOR = 0.002  # the least the room's level is taken to be (full scale is 1)
+SETTLE_S = 0.15  # initial room calibration on a fresh stream before anything can be said
+ROOM_WINDOW_S = 1.0  # rolling ambient history window for noise-floor estimation
+ROOM_PCT = 55  # ambient percentile: tracks steady video/noise, ignores brief bumps or soft retries
+LOUDER = 2.6  # speech is at least this many times louder than the room
+QUIETER = 1.6  # and has ended when the level is back under this many times the room's
+FLOOR = 0.0008  # the least the room's level is taken to be (full scale is 1)
+HP_ALPHA = 0.96  # ~104 Hz 1st-order high-pass for detection only (cuts DC & desk thumps)
 SPEECH_DIR = DATA / "speech"
 SPEECH_LOG = DATA / "speech.jsonl"
 KEEP_DAYS = 30
 HEAR_TIMEOUT = 45  # seconds to wait for a judgment once the speech model is loaded
 WARM_TIMEOUT = 120  # seconds to wait while the speech model is first loading
 MAX_FILES = 200  # maximum recent request->wav entries kept in memory
+
+
+def _meter_level(rms: float) -> float:
+    """Map block RMS to a 0..1 meter reading that stays responsive on quiet dynamic mics."""
+    return min(1.0, math.log1p(max(0.0, rms) * 120.0) / math.log1p(120.0 * 0.12))
 
 
 def input_name(device) -> str:
@@ -81,50 +88,78 @@ class Utterances:
 
     def __init__(self):
         self.room = 0.0  # how loud the room is; 0 until it has been listened to
+        self._room_hist: deque[float] = deque(maxlen=int(ROOM_WINDOW_S * RATE / BLOCK))
         self.reset()
 
     def reset(self) -> None:
-        """Start afresh, for another page. What is known of the room is kept as a limit on what
-        the first SETTLE_S of the new page can make of it."""
+        """Start afresh, for another page. When the room level is already known from earlier in the
+        session, keep listening immediately without a deaf settling window."""
         self.rest = np.zeros(0)  # samples not yet making a whole block
         self.blocks: list[np.ndarray] = []  # the current utterance, or the last PRE_ROLL_S while quiet
         self.before = self.room  # the room as it was known before this page
-        self.settling: list[float] = []  # the levels heard while the room is being learned
+        if self.before > 0:
+            self.room = max(FLOOR, self.before)
+            self.settling: list[float] | None = None
+            if not self._room_hist:
+                self._room_hist.extend([self.room] * 20)
+        else:
+            self._room_hist.clear()
+            self.settling = []
         self.speaking = False
         self.loud_run = 0
         self.loud = 0  # loud blocks in the current utterance
         self.quiet = 0  # quiet blocks since the last loud one
-        self.level = 0.0  # the last block's level
+        self.level = 0.0  # the last block's high-passed level
+        self.peak_level = 0.0  # loudest block level in the most recent feed() call
+        self._hp_x = 0.0
+        self._hp_y = 0.0
+
+    def _hp_level(self, block: np.ndarray) -> float:
+        """RMS of `block` after a 1st-order ~104 Hz high-pass (cuts DC and low desk thumps)."""
+        dx = np.empty_like(block)
+        dx[0] = block[0] - self._hp_x
+        dx[1:] = block[1:] - block[:-1]
+        self._hp_x = float(block[-1])
+        y = np.empty_like(block)
+        prev = self._hp_y
+        a = HP_ALPHA
+        for i in range(len(block)):
+            prev = a * (prev + dx[i])
+            y[i] = prev
+        self._hp_y = prev
+        return float(np.sqrt(np.mean(y * y)))
 
     def feed(self, samples: np.ndarray) -> list[np.ndarray]:
         """Take more samples; returns the utterances that have ended with them."""
         data = np.concatenate([self.rest, np.asarray(samples, dtype=np.float64)])
         whole = len(data) // BLOCK * BLOCK
         self.rest = data[whole:]
+        self.peak_level = 0.0
         out = []
         for i in range(0, whole, BLOCK):
             done = self._block(data[i: i + BLOCK])
+            if self.level > self.peak_level:
+                self.peak_level = self.level
             if done is not None:
                 out.append(done)
         return out
 
     def _follow(self, level: float) -> None:
-        """Move the room's level towards a block's: quickly up, slowly down."""
-        share = BLOCK / RATE / (RISE_S if level > self.room else FALL_S)
-        self.room = max(FLOOR, self.room + (level - self.room) * share)
+        """Update the room's ambient level from a rolling percentile of non-speaking blocks."""
+        self._room_hist.append(level)
+        self.room = max(FLOOR, float(np.percentile(self._room_hist, ROOM_PCT)))
 
     def _block(self, block: np.ndarray) -> np.ndarray | None:
-        level = float(np.sqrt(np.mean(block ** 2)))
+        level = self._hp_level(block)
         self.level = level
         self.blocks.append(block)
-        if self.settling is not None:  # learning the room: nothing said in this time is taken
+        if self.settling is not None:  # initial room calibration on a fresh stream
             self.settling.append(level)
             del self.blocks[:-int(PRE_ROLL_S * RATE / BLOCK)]
             if len(self.settling) * BLOCK >= SETTLE_S * RATE:
-                heard = float(np.percentile(self.settling, 90))
-                # a voice that starts within these moments must not pass for the room: it is taken
-                # for no more than EARLY times what the room was before
-                self.room = max(FLOOR, min(heard, EARLY * self.before) if self.before else heard)
+                self._room_hist.clear()
+                self._room_hist.extend(self.settling)
+                self.room = max(FLOOR, float(np.percentile(self._room_hist, 50)))
                 self.settling = None
             return None
         if not self.speaking:
@@ -146,6 +181,7 @@ class Utterances:
         if len(self.blocks) * BLOCK >= MAX_S * RATE:
             # too long for a word: the room has grown louder (music, a video), so learn it again
             self._end()
+            self._room_hist.clear()
             self.settling, self.before = [], 0.0
         return None
 
@@ -248,6 +284,7 @@ class Microphone(QObject):
         self._remainder = b""
         self._fmt = fmt
         self.source = QAudioSource(device, fmt, self)
+        self.source.stateChanged.connect(self._on_source_state)
         self.io = self.source.start()
         if self.io is None:
             self.source.deleteLater()
@@ -257,8 +294,23 @@ class Microphone(QObject):
         self.io.readyRead.connect(self._read)
         return True
 
+    def _on_source_state(self, state) -> None:
+        if self.source is not None and state == QAudio.State.StoppedState:
+            err = self.source.error()
+            if err != QAudio.Error.NoError:
+                log.warning("microphone stopped with audio error: %s", err)
+
     def stop(self) -> None:
         if self.source is not None:
+            if self.io is not None:
+                try:
+                    self.io.readyRead.disconnect(self._read)
+                except RuntimeError:
+                    pass
+            try:
+                self.source.stateChanged.disconnect(self._on_source_state)
+            except RuntimeError:
+                pass
             self.source.stop()
             self.source.deleteLater()
             self.source, self.io = None, None
@@ -281,7 +333,7 @@ class Microphone(QObject):
             return
         for done in self.cutter.feed(samples):
             self.utterance.emit(done)
-        self.level.emit(min(1.0, self.cutter.level * 8), self.cutter.speaking)
+        self.level.emit(_meter_level(self.cutter.peak_level), self.cutter.speaking)
 
 
 def save_wav(path: Path, samples: np.ndarray, rate: int = RATE) -> None:

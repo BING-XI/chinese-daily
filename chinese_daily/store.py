@@ -146,13 +146,25 @@ class Word:
     # the word's uses, from content/plain_meanings.toml: the answers each takes (its text and accept)
     uses: list[list[str]] = field(default_factory=list)
     added: list[str] = field(default_factory=list)  # meanings you added (Add my meaning), the oldest first
-    curated: bool = False  # True when meanings come from content/plain_meanings.toml (drops raw glosses)
+    optional: list[bool] = field(default_factory=list)  # parallel to meanings: True for secondary/optional uses
+    drop_glosses: bool = False  # True only when raw CC-CEDICT glosses are explicitly excluded
+    exclude: list[str] = field(default_factory=list)  # raw CC-CEDICT senses excluded from grading
+
+    @property
+    def required_uses(self) -> int:
+        """Number of core (non-optional) curated uses, or 0 when uncurated."""
+        if not self.uses:
+            return 0
+        if not self.optional:
+            return len(self.uses)
+        return max(1, sum(not opt for opt in self.optional[:len(self.uses)]))
 
     def answers(self) -> list[str]:
         """Everything the meaning test accepts."""
-        if self.curated:
-            return self.meanings + self.accept + self.added
-        return self.meanings + self.accept + self.glosses + self.added
+        raw = [] if self.drop_glosses else mn.grading_glosses(
+            self.glosses, self.exclude, keep_all_if_empty=not self.meanings
+        )
+        return self.meanings + self.accept + raw + self.added
 
 
 @dataclass
@@ -487,11 +499,31 @@ class Store:
 
     def _let_go_of_folded(self) -> None:
         """Drop memories for any begun word now folded into an earlier entry (source="twice" from
-        content/listed_twice.toml). If one was begun today as an extra new word alongside a
-        homograph (Session._bring_other_readings), decrement today's extra_new quota to match."""
+        content/listed_twice.toml). Migrates any user-added meanings to the canonical entry first.
+        If one was begun today as an extra new word alongside a homograph
+        (Session._bring_other_readings), decrement today's extra_new quota to match."""
         folded = "SELECT id FROM c.words WHERE source='twice'"
         today = self.study_day().isoformat()
         with self.transaction():
+            # Migrate any user-added meanings on a folded entry to its canonical (hanzi, pinyin) word.
+            for old_id, hanzi, pinyin in self.db.execute(
+                "SELECT id, hanzi, pinyin FROM c.words WHERE source='twice'"
+                " AND id IN (SELECT word_id FROM added_meanings)"
+            ).fetchall():
+                key = py.to_numbered(pinyin).lower().replace(" ", "")
+                canon = next(
+                    (wid for (wid, p) in self.db.execute(
+                        "SELECT id, pinyin FROM c.words WHERE hanzi=? AND source='hsk' ORDER BY ord", (hanzi,)
+                    ) if py.to_numbered(p).lower().replace(" ", "") == key),
+                    None,
+                )
+                if canon:
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO added_meanings(word_id, text, added_on)"
+                        " SELECT ?, text, added_on FROM added_meanings WHERE word_id=?",
+                        (canon, old_id),
+                    )
+                    self.db.execute("DELETE FROM added_meanings WHERE word_id=?", (old_id,))
             begun_today = self.db.execute(
                 f"SELECT count(*) FROM memory WHERE word_id IN ({folded}) AND introduced_on=?", (today,)).fetchone()[0]
             for table in ("memory", "writing", "speaking", "companions"):
@@ -588,18 +620,24 @@ class Store:
                 self._plain.setdefault(entry["id"], []).append(entry)
         curated = self._plain.get(r[0], [])
         accept = [a for e in curated for a in e.get("accept", [])]
-        shown = [e for e in curated if "text" in e]  # an entry without text only adds answers
+        drop_glosses = any(bool(e.get("drop_glosses")) for e in curated)
+        exclude = [x for e in curated for x in e.get("exclude", [])]
+        shown = [e for e in curated if "text" in e]  # an entry without text only adds answers/exclusions
+        # Keep core (non-optional) meanings ahead of optional ones so primary labels and pre-fills stay core.
+        shown = [e for e in shown if not e.get("optional")] + [e for e in shown if e.get("optional")]
         if shown:
             meanings = [e["text"] for e in shown]
             examples = [(e["example"], e.get("english", "")) if e.get("example") else None for e in shown]
+            optional = [bool(e.get("optional", False)) for e in shown]
         else:
-            meanings = mn.plain(glosses) or self._referenced_meanings(glosses) or glosses
+            meanings = (mn.plain(glosses) or self._referenced_meanings(glosses) or glosses)[:4]
             examples = [None] * len(meanings)
+            optional = []
         uses = [[e["text"], *e.get("accept", [])] for e in shown]
         added = [t for (t,) in self.db.execute("SELECT text FROM added_meanings WHERE word_id=? ORDER BY rowid",
                                                (r[0],))]
         w = Word(r[0], r[1], r[2], meanings, r[4], r[5], bool(r[6]), glosses, examples, accept, uses, added,
-                 curated=bool(shown))
+                 optional=optional, drop_glosses=drop_glosses, exclude=exclude)
         self._words[word_id] = w
         return w
 
@@ -719,12 +757,12 @@ class Store:
         self._words.pop(word_id, None)
 
     def uses_required(self, w: Word) -> int:
-        """How many of the word's uses its meaning test asks for: MIN_USES, then one more at each
-        threshold in USES_AT right days of reading it, capped at the uses defined in
-        content/plain_meanings.toml (or 1 when none are written out)."""
+        """How many of the word's core (non-optional) uses its meaning test asks for: MIN_USES,
+        then one more at each threshold in USES_AT right days of reading it, capped at the core
+        uses defined in content/plain_meanings.toml (or 1 when none are written out)."""
         mem = self.memory(w.id)
         days = mem.days if mem is not None and mem.learned else 0
-        return max(1, min(len(w.uses), MIN_USES + sum(days >= d for d in USES_AT)))
+        return max(1, min(w.required_uses, MIN_USES + sum(days >= d for d in USES_AT)))
 
     def _referenced_meanings(self, glosses: list[str]) -> list[str]:
         """The plain meanings of the word a gloss like "erhua variant of 一點|一点[yi1 dian3]" points to."""

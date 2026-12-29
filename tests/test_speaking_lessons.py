@@ -254,6 +254,11 @@ class SilentSpeech:
 
     def __init__(self):
         self.played = []
+        self.clips = []
+
+    def play(self, kind, ref):
+        self.clips.append((kind, str(ref)))
+        return True
 
     def play_files(self, files):
         self.played.append(files)
@@ -1013,3 +1018,238 @@ def test_a_word_shown_with_its_pinyin_is_said_on_its_own(env):
     page = s.group()
     assert page[0].direction == "speak" and page[0].prompt == "pinyin"  # the pinyin says which
     assert not any(st.same_written for st in page)
+
+
+def _listen_buttons(win):
+    from PySide6.QtWidgets import QPushButton
+
+    return [b for b in win.scroll.widget().findChildren(QPushButton)
+            if "Listen" in b.text() and not b.isHidden()]
+
+
+def test_speaking_test_shows_listen_until_high_speaking_rating(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    # New word (0% speaking consolidation): shows pinyin and Listen · R
+    store, win, mic, _ear = lesson(app, tmp_path / "new", monkeypatch, [WO])
+    btns = _listen_buttons(win)
+    assert len(btns) == 1 and "R" in btns[0].text()
+    win.replay()
+    assert ("word", WO) in win.speech.clips
+
+    # Known word below high rating (days=3 -> 86% consolidation, >= KNOWN 80%, < WELL_LEARNED 90%):
+    # pinyin is hidden, Listen · R is still offered
+    store2, win2, _mic2, _ear2 = lesson(app, tmp_path / "mid", monkeypatch, [WO], known=[WO])
+    assert win2.prompt == "hanzi" and "wǒ" not in page_text(win2)
+    btns2 = _listen_buttons(win2)
+    assert len(btns2) == 1 and "R" in btns2[0].text()
+    btns2[0].click()
+    assert ("word", WO) in win2.speech.clips
+
+    # High speaking rating achieved (days=4 -> 90% >= WELL_LEARNED): Listen button hidden and R ignored
+    store3 = Store(progress_path=tmp_path / "high" / "p.sqlite")
+    read_yesterday(store3, [WO])
+    store3.learn(WO, store3.study_day() - timedelta(days=20), half_life=1, days=4, direction="speak")
+    speech3 = SilentSpeech()
+    win3 = window_module.LessonWindow(store3, settings(), speech3, Mic(), Ear())
+    win3.resize(900, 860)
+    win3.open()
+    win3.start()
+    assert win3.direction == "speak" and win3.prompt == "hanzi"
+    assert _listen_buttons(win3) == []
+    win3.replay()
+    assert speech3.clips == []
+
+
+def test_speaking_listen_pauses_mic_and_resumes_after_playback(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+    from chinese_daily import ui_speaking
+    from chinese_daily import window as window_module
+
+    class TrackingSpeech(QObject):
+        finished = Signal()
+
+        def __init__(self):
+            super().__init__()
+            self.played = []
+            self.requested = []
+
+        def request(self, kind, ref, urgent=False):
+            self.requested.append((kind, str(ref)))
+
+        def prefetch(self, items):
+            pass
+
+        def play(self, kind, ref):
+            self.played.append((kind, str(ref)))
+            return True
+
+        def play_all(self, items):
+            self.played.append(list(items))
+
+        def play_files(self, files):
+            self.played.append(list(files))
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    monkeypatch.setattr(ui_speaking, "MIC_RESUME_TAIL_MS", 0)
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    read_yesterday(store, [WO])
+    speech, mic, ear = TrackingSpeech(), Mic(), Ear()
+    win = window_module.LessonWindow(store, settings(), speech, mic, ear)
+    win.resize(900, 860)
+    win.open()
+    win.start()
+    assert mic.listening and ("word", WO) in speech.requested
+
+    # Clicking Listen stops the mic while playing so speakers cannot echo into recognition
+    _listen_buttons(win)[0].click()
+    assert speech.played == [("word", WO)]
+    assert not mic.listening and win._resume_mic_after_audio
+    assert "Paused while playing" in html_text(win._speak_mic_label.text())
+
+    # Once playback finishes, mic resumes listening cleanly
+    speech.finished.emit()
+    settle(app)
+    assert mic.listening and not win._resume_mic_after_audio
+    assert "Listening" in html_text(win._speak_mic_label.text())
+
+    # If the user submits/leaves while paused, a late finished signal must NOT reopen the mic
+    _listen_buttons(win)[0].click()
+    assert not mic.listening
+    win._leave_page()
+    speech.finished.emit()
+    settle(app)
+    assert not mic.listening
+
+
+def test_group_speaking_page_shows_listen_only_for_words_below_high_rating(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+    from chinese_daily import session as session_module
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    monkeypatch.setattr(session_module.random, "randint", lambda a, b: b)
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    # Four learned words so max_group() = floor(sqrt(4)) = 2; only WO and NI are due for speaking
+    read_yesterday(store, [WO, NI, SHI, HAO])
+    for wid in (SHI, HAO):
+        store.learn(wid, store.study_day(), half_life=8, days=4, direction="speak")
+    # Both past KNOWN (hanzi prompt) so they share one page; WO is below high rating, NI is mastered
+    store.learn(WO, store.study_day() - timedelta(days=6), half_life=1, days=3, direction="speak")
+    store.learn(NI, store.study_day() - timedelta(days=20), half_life=1, days=4, direction="speak")
+    speech, mic, ear = SilentSpeech(), Mic(), Ear()
+    win = window_module.LessonWindow(store, settings(), speech, mic, ear)
+    win.resize(900, 860)
+    win.open()
+    win.start()
+    assert win.direction == "speak" and {w.id for w in win.tested} == {WO, NI}
+    btns = _listen_buttons(win)
+    assert len(btns) == 1 and btns[0].text() == "▶   Listen"
+    # Active word determines whether R plays
+    active = win._word_to_say()
+    win.replay()
+    if active.id == WO:
+        assert speech.clips == [("word", WO)]
+    else:
+        assert speech.clips == []
+    # Clicking the eligible word's Listen button always plays that word
+    speech.clips.clear()
+    btns[0].click()
+    assert speech.clips == [("word", WO)]
+
+
+def test_alien_sound_guide_matches_unfamiliar_mandarin_sounds_only():
+    from chinese_daily import sounds as snd
+
+    # Plain English-like syllables yield no alien tips
+    assert snd.alien_tips(["wǒ", "bàba", "māma", "dà", "lái", "mǎi", "yǒu", "wèi", "wèn"]) == []
+    # Retroflex ch + buzzed iii (吃)
+    chi = dict(snd.alien_tips(["chī"]))
+    assert "ch" in chi and "i (after zh, ch, sh, r)" in chi
+    # Palatal q + hidden ü written as u (去)
+    qu = dict(snd.alien_tips(["qù"]))
+    assert "q" in qu and any("ü" in k and "u / yu" in k for k in qu)
+    # Deceptively spelt ian (天), ui (对), iu (六), neutral e (的), full-tone e (这)
+    assert any("ian" in k for k, _ in snd.alien_tips(["tiān"]))
+    assert any(k == "ui" for k, _ in snd.alien_tips(["duì"]))
+    assert any(k == "iu" for k, _ in snd.alien_tips(["liù"]))
+    assert any(k == "e (neutral)" for k, _ in snd.alien_tips(["de"]))
+    zhe = dict(snd.alien_tips(["zhè"]))
+    assert "zh" in zhe and "e" in zhe
+    # Erhua (哪儿)
+    assert any("erhua" in k for k, _ in snd.alien_tips(["nǎr"]))
+
+
+def test_speaking_test_shows_sound_guide_until_high_rating_and_folds_on_hanzi(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+    from chinese_daily import window as window_module
+
+    CHI = "L1-0046"  # 吃 chī: ch + iii
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+
+    # New word (pinyin shown): Sound guide is visible open right away
+    store, win, _mic, _ear = lesson(app, tmp_path / "new", monkeypatch, [CHI])
+    assert win.prompt == "pinyin"
+    assert "SOUND GUIDE" in html_text(page_text(win)).upper()
+    assert "flat (not rounded)" in html_text(page_text(win))
+    assert win._speak_guide_fold is None
+
+    # Word without alien sounds (我 wǒ): no Sound guide shown
+    _s_wo, win_wo, _, _ = lesson(app, tmp_path / "wo", monkeypatch, [WO])
+    assert "SOUND GUIDE" not in html_text(page_text(win_wo)).upper()
+
+    # Known word below high rating (hanzi prompt, 86%): Sound guide starts folded so it doesn't spoil pinyin,
+    # and opens when Listen is clicked
+    _s_mid, win_mid, _, _ = lesson(app, tmp_path / "mid", monkeypatch, [CHI], known=[CHI])
+    assert win_mid.prompt == "hanzi" and win_mid._speak_guide_fold is not None
+    assert not win_mid._speak_guide_fold.body.isVisible()
+    _listen_buttons(win_mid)[0].click()
+    assert not win_mid._speak_guide_fold.body.isHidden()
+
+    # High speaking rating achieved (days=4 -> >= 90%): no Sound guide at all
+    store_hi = Store(progress_path=tmp_path / "hi" / "p.sqlite")
+    read_yesterday(store_hi, [CHI])
+    store_hi.learn(CHI, store_hi.study_day() - timedelta(days=20), half_life=1, days=4, direction="speak")
+    win_hi = window_module.LessonWindow(store_hi, settings(), SilentSpeech(), Mic(), Ear())
+    win_hi.resize(900, 860)
+    win_hi.open()
+    win_hi.start()
+    assert win_hi.direction == "speak"
+    assert "SOUND GUIDE" not in html_text(page_text(win_hi)).upper()
+    assert win_hi._speak_guide_fold is None
+
+
+def test_speaking_mic_bar_shows_hearing_checking_and_missed_feedback(app, tmp_path, monkeypatch):
+    from chinese_daily import microphone
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    _store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    assert "Listening" in html_text(win._speak_mic_label.text())
+
+    # Active speech triggers live "Hearing you…" status
+    mic.level.emit(0.5, True)
+    assert "Hearing you" in html_text(win._speak_mic_label.text())
+
+    # Cold speech model shows "Loading speech model…" while judging
+    ear.is_ready = False
+    mic.utterance.emit([0.1, 0.2])
+    assert "Loading speech model" in html_text(win._speak_mic_label.text())
+
+    # Model returns found=False -> clear "Didn't catch a word — try again" feedback
+    ear.is_ready = True
+    ear.heard.emit(win.asking, speaking.Heard.nothing("wǒ"))
+    assert "Didn't catch a word" in html_text(win._speak_mic_label.text())
+
+    # Speaking again clears the missed hint and returns to "Hearing you…"
+    mic.level.emit(0.4, True)
+    assert "Hearing you" in html_text(win._speak_mic_label.text())
+
+    # Warm speech model shows "Checking…" while judging
+    mic.utterance.emit([0.1, 0.2])
+    assert "Checking" in html_text(win._speak_mic_label.text())
+

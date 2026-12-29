@@ -1163,6 +1163,10 @@ class PronunciationMixin:
         lay.addWidget(label(html.escape("; ".join(w.meanings[:2])), 12, MUTED, align=Qt.AlignCenter))
         lay.addSpacing(6)
         self._centred(lay, self._audio_button(*self.audio_refs[0]))
+        guide = self._sound_guide_widget([w.pinyin], folded=False)
+        if guide is not None:
+            lay.addSpacing(10)
+            self._centred(lay, guide)
         lay.addSpacing(10)
         holder = QWidget()
         self.drill_lay = QVBoxLayout(holder)

@@ -23,13 +23,13 @@ This document lists the project's source files, user data files to back up, file
 
 | Path | Role |
 |---|---|
-| `content/built_on.toml` | Maps compound words containing same-reading homographs (下, 次, 面) to the correct base course word for word-family listings. |
+| `content/built_on.toml` | Optional overrides for mapping compound words to a specific base word in word-family listings (currently empty because polyphones resolve automatically by reading). |
 | `content/course.toml` | Pronunciation course explanations: five-tone overview and listening cues for each tone. |
 | `content/families.toml` | 40 semantic and grammatical word families up to HSK 3 for family tests. |
-| `content/listed_twice.toml` | Classifies repeated HSK entries with the same characters and reading into 47 merged `twice` entries and 37 distinct `own` entries. |
+| `content/listed_twice.toml` | Folds all 84 repeated HSK entries sharing the same characters and reading into their canonical earlier word. |
 | `content/lookalikes.toml` | 67 look-alike character groups and 4 usage notes for look-alike pages and tests. |
 | `content/parts.toml` | Notes for 129 course characters whose decomposition in Make Me a Hanzi leaves a component unnamed, marks single-picture characters, or supplies corrected origin notes. |
-| `content/plain_meanings.toml` | Curated plain English meanings, examples, and accepted synonyms for grammar words, high-frequency senses, measure words, multi-use words, and standalone homographs. |
+| `content/plain_meanings.toml` | Curated plain English meanings, examples, optional secondary/measure-word uses, accepted synonyms, and explicit gloss exclusions. |
 | `content/poems.toml` | Poems with pinyin, line-by-line translations, and notes. |
 | `content/similar.toml` | 51 groups of words with overlapping English meanings, usage notes, and gap-fill sentences. |
 | `content/slang.toml` | Slang and colloquial expressions keyed by word ID, loaded at startup. |

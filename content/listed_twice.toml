@@ -1,19 +1,13 @@
-# Entries the HSK list gives twice for one word, once for each part of speech: the same characters
-# and the same pinyin, where the later entry's meaning is one the earlier entry's page already shows
-# and its test already takes (好 the adverb, so; very, is the third use of 好 good). Such an entry
-# is no word of its own: tools/build_content.py gives it the source "twice", so that it never comes
-# as a new word, and adds its part of speech to the earlier entry's; a word begun before is let go
-# (Store._migrate). Their request of 2026-12-06, after the HSK 2 好 came as a new word, read on one
-# page with the HSK 1 好 that already taught its meaning.
+# Entries the HSK list gives twice for one word (same characters and same pinyin, split by part of
+# speech or level). Every later entry is folded into its canonical earlier entry: tools/build_content.py
+# gives the later entry source = "twice" (so it never appears as a separate new word) and merges its
+# part of speech onto the canonical entry. Any already-begun folded word is cleaned up cleanly when
+# the store opens (Store._let_go_of_folded), migrating any user-added meanings to the canonical entry.
 #
-# Every later entry written and read like an earlier one was checked on 2026-12-06. Under `twice`
-# are those folded into the earlier entry, with the meaning it shows for them. Under `own` are those
-# that stay words of their own, because the earlier entry shows nothing of what they mean, with what
-# the HSK list means by them. Until 2026-12-06 the pages of 25 of these showed the earlier entry's
-# dictionary glosses (花 to spend showed flower); since then each has its own meanings in
-# content/plain_meanings.toml. tests/test_listed_twice.py checks that every later entry is in one
-# list or the other, that the earlier entry of each `twice` takes its `meaning`, and that each
-# `own` entry's page shows its `means` and none of the earlier entry's meanings.
+# As a result, every active course word (source = "hsk") has a unique (hanzi, pinyin) pair, and
+# `same_hanzi` strictly marks true polyphonic characters whose pronunciations differ (such as 地 de/dì,
+# 还 hái/huán, and 好 hǎo/hào). tests/test_listed_twice.py verifies that every later duplicate is listed
+# here and that the canonical entry displays and accepts its meaning.
 
 [[twice]]
 id = "L2-0214"  # 好, the adverb
@@ -118,7 +112,7 @@ meaning = "to leave; to part (from)"
 [[twice]]
 id = "L4-0327"  # 花, the adjective
 into = "L1-0150"  # 花, a flower
-meaning = "fancy pattern"
+meaning = "patterned; colourful"
 
 [[twice]]
 id = "L4-0288"  # 关, the noun
@@ -250,150 +244,187 @@ id = "L7-0449"  # 成年, the adverb
 into = "L7-0448"  # 成年, the verb
 meaning = "the whole year"
 
-[[own]]
-id = "L2-0589"  # 下, the measure word (below; next is L1-0389)
-means = "time; stroke"
+[[twice]]
+id = "L2-0589"  # 下, the measure word
+into = "L1-0389"  # 下, below; next
+meaning = "stroke; time"
 
-[[own]]
-id = "L2-0356"  # 两, the weight (two is L1-0215)
-means = "liang (50 grams)"
+[[twice]]
+id = "L2-0356"  # 两, the weight
+into = "L1-0215"  # 两, two
+meaning = "liang"
 
-[[own]]
-id = "L2-0257"  # 家, the suffix (home is L1-0169)
-means = "-ist; -er (an expert)"
+[[twice]]
+id = "L2-0257"  # 家, the suffix
+into = "L1-0169"  # 家, home; family
+meaning = "-ist"
 
-[[own]]
-id = "L2-0243"  # 回, the measure word (to go back is L1-0154)
-means = "time (occurrence)"
+[[twice]]
+id = "L2-0243"  # 回, the measure word
+into = "L1-0154"  # 回, to go back
+meaning = "time (occurrence)"
 
-[[own]]
-id = "L2-0339"  # 老, the adverb (old is L1-0207)
-means = "always; keep (doing)"
+[[twice]]
+id = "L2-0339"  # 老, the adverb
+into = "L1-0207"  # 老, old
+meaning = "always"
 
-[[own]]
-id = "L2-0164"  # 分, the verb (a minute is L1-0109)
-means = "to divide; to share out"
+[[twice]]
+id = "L2-0164"  # 分, the verb
+into = "L1-0109"  # 分, minute; point; cent
+meaning = "to divide; to separate"
 
-[[own]]
-id = "L2-0232"  # 花, the verb (a flower is L1-0150)
-means = "to spend (money, time)"
+[[twice]]
+id = "L2-0232"  # 花, the verb
+into = "L1-0150"  # 花, a flower
+meaning = "to spend"
 
-[[own]]
-id = "L2-0378"  # 面, flour; noodles (the face is L2-0377)
-means = "flour; noodles"
+[[twice]]
+id = "L2-0378"  # 面, flour; noodles
+into = "L2-0377"  # 面, face; side
+meaning = "flour; noodles"
 
-[[own]]
-id = "L3-0355"  # 叫, the preposition (to call is L1-0176)
-means = "by"
+[[twice]]
+id = "L3-0355"  # 叫, the preposition
+into = "L1-0176"  # 叫, to call
+meaning = "by"
 
-[[own]]
-id = "L3-0475"  # 毛, hair (ten cents is L1-0231)
-means = "hair; feather; wool"
+[[twice]]
+id = "L3-0475"  # 毛, hair
+into = "L1-0231"  # 毛, ten cents
+meaning = "hair"
 
-[[own]]
-id = "L3-0628"  # 生, the adjective (to be born is L2-0477)
-means = "raw; unfamiliar"
+[[twice]]
+id = "L3-0628"  # 生, the adjective
+into = "L2-0477"  # 生, to be born
+meaning = "raw; uncooked"
 
-[[own]]
-id = "L3-0724"  # 头, the adjective (the head is L2-0549)
-means = "first"
+[[twice]]
+id = "L3-0724"  # 头, the adjective
+into = "L2-0549"  # 头, head
+meaning = "first"
 
-[[own]]
-id = "L3-0521"  # 怕, the adverb (to fear is L2-0406)
-means = "perhaps; probably"
+[[twice]]
+id = "L3-0521"  # 怕, the adverb
+into = "L2-0406"  # 怕, to fear
+meaning = "perhaps; probably"
 
-[[own]]
-id = "L3-0007"  # 把, the measure word (take … and is L3-0006)
-means = "for counting things with handles"
+[[twice]]
+id = "L3-0007"  # 把, the measure word
+into = "L3-0006"  # 把, take … and
+meaning = "for counting things with handles"
 
-[[own]]
-id = "L3-0599"  # 任, the conjunction (to appoint is L3-0598)
-means = "no matter (how, what)"
+[[twice]]
+id = "L3-0599"  # 任, the conjunction
+into = "L3-0598"  # 任, to appoint
+meaning = "no matter"
 
-[[own]]
-id = "L3-0752"  # 为, the preposition (to act as is L3-0751)
-means = "by"
+[[twice]]
+id = "L3-0752"  # 为 wéi, the preposition
+into = "L3-0751"  # 为 wéi, to act as
+meaning = "by"
 
-[[own]]
-id = "L4-0860"  # 要, the conjunction (to want is L1-0423)
-means = "if"
+[[twice]]
+id = "L4-0860"  # 要, the conjunction
+into = "L1-0423"  # 要, to want
+meaning = "if"
 
-[[own]]
-id = "L4-0124"  # 次, the adjective (a time is L1-0053)
-means = "second; next in order; inferior"
+[[twice]]
+id = "L4-0124"  # 次, the adjective
+into = "L1-0053"  # 次, time; occasion
+meaning = "second"
 
-[[own]]
-id = "L4-0051"  # 并, the verb (and is L3-0052)
-means = "to combine; to join"
+[[twice]]
+id = "L4-0051"  # 并, the verb
+into = "L3-0052"  # 并, and; (not) at all
+meaning = "to combine; to join"
 
-[[own]]
-id = "L4-0952"  # 支, the verb (for counting pens is L3-0902)
-means = "to support; to prop up"
+[[twice]]
+id = "L4-0952"  # 支, the verb
+into = "L3-0902"  # 支, for counting pens
+meaning = "to support; to prop up"
 
-[[own]]
-id = "L4-0340"  # 火, the adjective (fire is L3-0311)
-means = "popular; hot"
+[[twice]]
+id = "L4-0340"  # 火, the adjective
+into = "L3-0311"  # 火, fire
+meaning = "popular"
 
-[[own]]
-id = "L4-0556"  # 批, the measure word (to criticise is L4-0555)
-means = "batch; group"
+[[twice]]
+id = "L4-0556"  # 批, the measure word
+into = "L4-0555"  # 批, to criticise
+meaning = "batch; group"
 
-[[own]]
-id = "L5-0153"  # 打, the preposition (to hit is L1-0056)
-means = "from; since"
+[[twice]]
+id = "L5-0153"  # 打, the preposition
+into = "L1-0056"  # 打, to hit
+meaning = "from; since"
 
-[[own]]
-id = "L5-0893"  # 一下儿, the adverb (a bit, once is L1-0434)
-means = "all at once; suddenly"
+[[twice]]
+id = "L5-0893"  # 一下儿, the adverb
+into = "L1-0434"  # 一下儿, a bit; for a moment
+meaning = "all at once; suddenly"
 
-[[own]]
-id = "L5-0246"  # 封, the verb (for counting letters is L2-0169)
-means = "to seal; to close"
+[[twice]]
+id = "L5-0246"  # 封, the verb
+into = "L2-0169"  # 封, for counting letters
+meaning = "to seal; to close"
 
-[[own]]
-id = "L5-0530"  # 牛, the adjective (an ox is L3-0515)
-means = "awesome (slang)"
+[[twice]]
+id = "L5-0530"  # 牛, the adjective
+into = "L3-0515"  # 牛, ox; cow
+meaning = "awesome (slang)"
 
-[[own]]
-id = "L6-0030"  # 本, the pronoun and adverb (for counting books is L1-0022)
-means = "this; one's own; originally"
+[[twice]]
+id = "L6-0030"  # 本, the pronoun and adverb
+into = "L1-0022"  # 本, for counting books
+meaning = "origin"
 
-[[own]]
-id = "L6-0123"  # 成, the measure word (to become is L2-0063)
-means = "a tenth (10%)"
+[[twice]]
+id = "L6-0123"  # 成, the measure word
+into = "L2-0063"  # 成, to become
+meaning = "a tenth (10%)"
 
-[[own]]
-id = "L6-0443"  # 节, the verb (a festival is L2-0288)
-means = "to save; to economise"
+[[twice]]
+id = "L6-0443"  # 节, the verb
+into = "L2-0288"  # 节, festival; holiday
+meaning = "to save; to economise"
 
-[[own]]
-id = "L6-0778"  # 所, the particle (a place is L3-0691)
-means = "that which"
+[[twice]]
+id = "L6-0778"  # 所, the particle
+into = "L3-0691"  # 所, place
+meaning = "what; that which"
 
-[[own]]
-id = "L6-0291"  # 副, the measure word (deputy is L6-0290)
-means = "pair; set"
+[[twice]]
+id = "L6-0291"  # 副, the measure word
+into = "L6-0290"  # 副, deputy
+meaning = "pair; set"
 
-[[own]]
-id = "L7-1233"  # 该, the pronoun (should is L2-0172)
-means = "this; the above-mentioned"
+[[twice]]
+id = "L7-1233"  # 该, the pronoun
+into = "L2-0172"  # 该, should
+meaning = "this; the above-mentioned"
 
-[[own]]
-id = "L7-4547"  # 像, the noun (to resemble is L2-0601)
-means = "image; portrait"
+[[twice]]
+id = "L7-4547"  # 像, the noun
+into = "L2-0601"  # 像, to resemble
+meaning = "image; portrait"
 
-[[own]]
-id = "L7-5340"  # 之, the particle (him, her, it is L7-5339)
-means = "'s; of (literary)"
+[[twice]]
+id = "L7-5340"  # 之, the particle
+into = "L7-5339"  # 之, him; her; it
+meaning = "'s; of (literary)"
 
-[[own]]
-id = "L7-5217"  # 则, the measure word (but; then is L7-5216)
-means = "for counting news items and notices"
+[[twice]]
+id = "L7-5217"  # 则, the measure word
+into = "L7-5216"  # 则, but; then
+meaning = "for counting news items and notices"
 
-[[own]]
-id = "L7-2774"  # 码, the measure word (to stack is L7-2773)
-means = "for counting matters; yard (unit of length)"
+[[twice]]
+id = "L7-2774"  # 码, the measure word
+into = "L7-2773"  # 码, to stack
+meaning = "for counting matters"
 
-[[own]]
-id = "L7-2762"  # 麻, the adjective (hemp is L7-2761)
-means = "numb; tingling"
+[[twice]]
+id = "L7-2762"  # 麻, the adjective
+into = "L7-2761"  # 麻, hemp
+meaning = "numb; tingling"

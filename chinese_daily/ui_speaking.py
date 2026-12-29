@@ -5,26 +5,100 @@ from __future__ import annotations
 import html
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import microphone
+from . import sounds as snd
 from . import speaking
 from . import theme as t
 from .markup import NARROW, WIDE, Answer, hanzi_html, pinyin_html, pos_text
+from .session import WELL_LEARNED
 from .store import Word
 from .theme import ACCENT, INK, MUTED, label
 from .widgets import pill_button
+
+# Speaking consolidation below which speaking tests offer a Listen button (90%, four right days).
+SPEAK_LISTEN_UNTIL = WELL_LEARNED
+MIC_RESUME_TAIL_MS = 150  # brief post-playback pause so speaker echo settles before reopening the mic
 
 
 class SpeakingMixin:
     """Speaking tests, utterance dispatch, speech drills, and recording playback."""
 
+    def _cancel_mic_resume(self) -> None:
+        self._resume_mic_after_audio = False
+        for name in ("_mic_resume_timer", "_mic_fallback_timer"):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
+
     def _stop_listening(self) -> None:
+        self._cancel_mic_resume()
         if self.mic is not None and self.mic.listening:
             self.mic.stop()
         self.utterances, self.asking, self.drill_on = [], None, False
         self.matching, self.matched = {}, {}
+        self._speak_heard_speaking = False
+        self._speak_missed_hint = False
+
+    def _speaking_has_listen(self, w: Word) -> bool:
+        """Whether a speaking test of `w` offers a Listen button until a high speaking rating is achieved."""
+        return self.store.memory(w.id, "speak").consolidation < SPEAK_LISTEN_UNTIL
+
+    def _sound_guide_widget(self, pinyins: list[str], *, folded: bool = False) -> QWidget | None:
+        """Compact articulation card for unfamiliar Mandarin consonants/finals in `pinyins`."""
+        tips = snd.alien_tips(pinyins)
+        if not tips:
+            return None
+        box, bl = t.frame("tint", margins=(18, 10, 18, 12), spacing=4)
+        box.setMinimumWidth(440)
+        box.setMaximumWidth(640)
+        if not folded:
+            bl.addWidget(t.section("Sound guide"))
+        for name, tip in tips:
+            bl.addWidget(label(
+                f"<b>{html.escape(name)}</b>&nbsp;&nbsp;<span style='color:{INK}'>{html.escape(tip)}</span>",
+                10,
+            ))
+        if folded:
+            fold = t.Fold("Sound guide", box, folded=True, auto=False)
+            fold.setMaximumWidth(640)
+            return fold
+        return box
+
+    def _listen_in_speaking(self, word_id: str) -> None:
+        """Play a word's reference audio during a speaking test, pausing the mic to prevent speaker echo."""
+        if not self._listening():
+            return
+        guide_fold = getattr(self, "_speak_guide_fold", None)
+        if guide_fold is not None:
+            try:
+                guide_fold.set_folded(False)
+            except RuntimeError:
+                self._speak_guide_fold = None
+        was_active = self.mic is not None and (self.mic.listening or self._resume_mic_after_audio)
+        if was_active:
+            self.mic.stop()
+            self._resume_mic_after_audio = True
+            self._mic_resume_timer.stop()
+            self._mic_fallback_timer.start()
+            self._refresh_speaking_mic_bar(listening=False, paused=True)
+        self.speech.play("word", word_id)
+        if was_active and not getattr(self, "_speech_has_finished", False):
+            self._resume_mic_from_audio()
+
+    def _on_speech_finished(self) -> None:
+        if self._resume_mic_after_audio and self._listening():
+            self._mic_fallback_timer.stop()
+            self._mic_resume_timer.start(MIC_RESUME_TAIL_MS)
+
+    def _resume_mic_from_audio(self) -> None:
+        self._cancel_mic_resume()
+        if not self._listening():
+            return
+        started = self._start_mic()
+        self._refresh_speaking_mic_bar(listening=started)
 
     def _can_speak(self, words: list[Word]) -> bool:
         if not self.speaking_possible():
@@ -39,15 +113,21 @@ class SpeakingMixin:
         self._card_top(f"{what}  ·  speaking")
         single = len(words) == 1
         alone = single and not shown
-        lay = self._page(margins=(44, 36, 44, 36), max_width=NARROW if alone else WIDE)
-        lay.addStretch(2)
+        lay = self._page(margins=(44, 28, 44, 28), max_width=NARROW if alone else WIDE)
+        lay.addStretch(1)
         self.spoken = [None] * len(words)
         self.utterances, self.asking, self.say_views = [], None, []
         self.matching, self.matched = {}, {}
         self._speak_mic_label: QLabel | None = None
+        self._speak_mic_state: tuple | None = None
+        self._speak_heard_speaking = False
+        self._speak_missed_hint = False
+        self._speak_guide_fold: t.Fold | None = None
         row = QHBoxLayout()
         row.setSpacing(40)
         row.addStretch(1)
+        any_listen = any(self._speaking_has_listen(w) for w in words)
+        listen_btns: list[tuple[QPushButton, bool]] = []
         for w in words:
             cell = QVBoxLayout()
             cell.setSpacing(4)
@@ -58,6 +138,19 @@ class SpeakingMixin:
                 cell.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
             if self.prompt == "pinyin":
                 cell.addWidget(label(pinyin_html(w.pinyin), 28 if alone else 20, align=Qt.AlignCenter, wrap=False))
+            if any_listen:
+                can_listen = self._speaking_has_listen(w)
+                if can_listen:
+                    self.speech.request("word", w.id)
+                btn = pill_button(
+                    "▶   Listen  ·  R" if single else "▶   Listen",
+                    lambda wid=w.id: self._listen_in_speaking(wid),
+                )
+                policy = btn.sizePolicy()
+                policy.setRetainSizeWhenHidden(True)
+                btn.setSizePolicy(policy)
+                self._centred(cell, btn)
+                listen_btns.append((btn, can_listen))
             mark = self._link("✓   Again", lambda _=False, i=len(self.say_views): self._forget_word(i))
             mark.setFixedHeight(24)
             policy = mark.sizePolicy()
@@ -84,6 +177,8 @@ class SpeakingMixin:
             row.addLayout(cell)
         row.addStretch(1)
         lay.addLayout(row)
+        for btn, can_listen in listen_btns:
+            btn.setVisible(can_listen)
         lay.addSpacing(18)
         mic_bar = QFrame()
         mic_bar.setObjectName("micbar")
@@ -97,7 +192,16 @@ class SpeakingMixin:
         mic_notice = label("", 10.5, ACCENT, align=Qt.AlignCenter)
         mic_notice.hide()
         lay.addWidget(mic_notice)
-        lay.addStretch(3)
+        eligible_pinyins = [w.pinyin for w in words if self._speaking_has_listen(w)]
+        guide = self._sound_guide_widget(eligible_pinyins, folded=(self.prompt != "pinyin")) if eligible_pinyins else None
+        if guide is not None:
+            lay.addSpacing(10)
+            if isinstance(guide, t.Fold):
+                self._centred(lay, guide)
+                self._speak_guide_fold = guide
+            else:
+                self._centred(lay, guide)
+        lay.addStretch(2)
         self.primary = self._enter_on_speaking
         again = [self._button("Again  ·  ⌫", self._say_again)] if not single else []
         self._set_footer(again + [self._check_button()])
@@ -111,18 +215,42 @@ class SpeakingMixin:
             mic_notice.show()
         self._refresh_speaking_mic_bar(listening=started_ok and not self.quiet)
 
-    def _refresh_speaking_mic_bar(self, listening: bool | None = None) -> None:
+    def _refresh_speaking_mic_bar(self, listening: bool | None = None, paused: bool = False,
+                                  *, force: bool = True) -> None:
         lab = getattr(self, "_speak_mic_label", None)
         if lab is None:
             return
         try:
-            desc, ok = microphone.active_description(self.settings.microphone)
             active = (self.mic is not None and self.mic.listening) if listening is None else listening
-            status = "Listening" if active else ("Ready" if ok else "Unavailable")
-            colour = "#2c9a4a" if active else (MUTED if ok else ACCENT)
+            speaking_now = bool(active and getattr(self, "_speak_heard_speaking", False))
+            checking = self.asking is not None
+            warming = checking and not getattr(self.hearing, "is_ready", True)
+            missed = bool(active and not speaking_now and not checking and getattr(self, "_speak_missed_hint", False))
+            key = (self.settings.microphone, active, paused, speaking_now, checking, warming, missed)
+            if not force and getattr(self, "_speak_mic_state", None) == key:
+                return
+            self._speak_mic_state = key
+            desc, ok = microphone.active_description(self.settings.microphone)
+            if paused:
+                status, colour = "Paused while playing", MUTED
+            elif warming:
+                status, colour = "Loading speech model…", "#b07d2b"
+            elif checking:
+                status, colour = "Checking…", "#b07d2b"
+            elif speaking_now:
+                status, colour = "Hearing you…", "#2c9a4a"
+            elif missed:
+                status, colour = "Didn't catch a word — try again", ACCENT
+            elif active:
+                status, colour = "Listening", "#2c9a4a"
+            elif ok:
+                status, colour = "Ready", MUTED
+            else:
+                status, colour = "Unavailable", ACCENT
+            status_colour = colour if (speaking_now or missed or checking) else MUTED
             lab.setText(
                 f"<span style='color:{colour}'>●</span>&nbsp;<b>Mic:</b>&nbsp;{html.escape(desc)}"
-                f"&nbsp;<span style='color:{MUTED}'>({status})</span>"
+                f"&nbsp;<span style='color:{status_colour}'>({status})</span>"
             )
         except RuntimeError:
             self._speak_mic_label = None
@@ -156,7 +284,7 @@ class SpeakingMixin:
         except RuntimeError:
             self.say_views = []
 
-    def _on_level(self, level: float, _speaking: bool) -> None:
+    def _on_level(self, level: float, speaking: bool) -> None:
         if self.ahead:
             return
         if getattr(self, "sidebar", None) is not None:
@@ -166,6 +294,11 @@ class SpeakingMixin:
                 self.drill_meter.setValue(int(level * 100))
             elif self._listening() and self._saying() is not None:
                 self.say_views[self._saying()][2].setValue(int(level * 100))
+                if speaking:
+                    self._speak_missed_hint = False
+                if speaking != getattr(self, "_speak_heard_speaking", False):
+                    self._speak_heard_speaking = speaking
+                    self._refresh_speaking_mic_bar(force=False)
         except RuntimeError:
             self.say_views, self.drill_meter = [], None
 
@@ -173,6 +306,8 @@ class SpeakingMixin:
         if self.ahead:
             return
         if self._listening() or self.drill_on:
+            self._speak_heard_speaking = False
+            self._speak_missed_hint = False
             self.utterances.append(samples)
             self._unwarn()
             self._unlock_check()
@@ -191,6 +326,8 @@ class SpeakingMixin:
             alike = self._alike_unsaid() if not self.drill_on else []
             if len(alike) < 2:
                 self.asking = self.hearing.ask(samples, w.pinyin, w.id, hanzi=w.hanzi)
+                if self._listening():
+                    self._refresh_speaking_mic_bar(force=False)
                 return
             self.matching, self.matched = {}, {}
             for i in alike:
@@ -200,6 +337,8 @@ class SpeakingMixin:
                     same_as=first, log=False, hanzi=self.tested[i].hanzi,
                 )] = i
             self.asking = next(iter(self.matching))
+            if self._listening():
+                self._refresh_speaking_mic_bar(force=False)
 
     def _alike_unsaid(self) -> list[int]:
         now = self._saying()
@@ -255,12 +394,24 @@ class SpeakingMixin:
         if now is None:
             return
         if heard.found:
+            self._speak_missed_hint = False
             self.spoken[now if place is None else place] = (heard, self.hearing.files.get(n, ""))
             self._show_said()
+        else:
+            self._speak_missed_hint = True
+            QTimer.singleShot(3000, self._clear_missed_hint)
         if self._saying() is None:
             self._check()
         else:
             self._judge_next()
+            if self._listening():
+                self._refresh_speaking_mic_bar(force=False)
+
+    def _clear_missed_hint(self) -> None:
+        if getattr(self, "_speak_missed_hint", False):
+            self._speak_missed_hint = False
+            if self._listening():
+                self._refresh_speaking_mic_bar(force=False)
 
     def _on_failed(self, n: int, _message: str) -> None:
         """Handle speech-recognition failure without permanently bricking speech or hijacking course pages."""
@@ -300,6 +451,10 @@ class SpeakingMixin:
         )
 
     def _enter_on_speaking(self) -> None:
+        if self._resume_mic_after_audio:
+            self.speech.stop()
+            self._resume_mic_from_audio()
+            return
         if self.mic is not None and self.mic.cutter.speaking:
             self.mic.flush()
         elif self.asking is None and not self.utterances:

@@ -6,8 +6,8 @@ import html
 import logging
 from datetime import date, timedelta
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -122,6 +122,34 @@ PAGES = (
 )
 
 
+class _Seal(QWidget):
+    """HiDPI-safe Hare seal painted directly at the widget's live device pixel ratio."""
+
+    def __init__(self, size: int, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._size = size
+        self.setMinimumSize(size, size)
+        self.setFixedHeight(size)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+
+    def sizeHint(self) -> QSize:
+        return QSize(self._size, self._size)
+
+    def pixmap(self):
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        pm = icons.draw(max(1, round(self._size * dpr)), dot=False)
+        pm.setDevicePixelRatio(dpr)
+        return pm
+
+    def paintEvent(self, _event) -> None:
+        pm = self.pixmap()
+        x = (self.width() - self._size) // 2
+        y = (self.height() - self._size) // 2
+        p = QPainter(self)
+        p.drawPixmap(x, y, pm)
+        p.end()
+
+
 class LessonWindow(
     HistoryMixin,
     WordsMixin,
@@ -227,6 +255,13 @@ class LessonWindow(
             mic.level.connect(self._on_level)
             hearing.heard.connect(self._on_heard)
             hearing.failed.connect(self._on_failed)
+        self._resume_mic_after_audio = False
+        self._mic_resume_timer = QTimer(self, singleShot=True, timeout=self._resume_mic_from_audio)
+        self._mic_fallback_timer = QTimer(self, singleShot=True, interval=5000, timeout=self._resume_mic_from_audio)
+        finished = getattr(speech, "finished", None)
+        self._speech_has_finished = hasattr(finished, "connect")
+        if self._speech_has_finished:
+            finished.connect(self._on_speech_finished)
         if marker is not None:
             marker.graded.connect(self._sentence_graded)
         self.session: Session | None = None
@@ -1313,9 +1348,24 @@ class LessonWindow(
             return
         self._enter()
 
+    def _play_audio(self, kind: str, ref) -> None:
+        """Play a reference clip, pausing any live drill microphone first so speakers never echo."""
+        if self.drill_on:
+            self._stop_listening()
+            self._show_drill()
+        self.speech.play(kind, ref)
+
     def replay(self) -> None:
         if QApplication.activePopupWidget() is not None:
             return
+        if self._listening():
+            w = self._word_to_say()
+            if w is not None and self._speaking_has_listen(w):
+                self._listen_in_speaking(w.id)
+            return
+        if self.drill_on:
+            self._stop_listening()
+            self._show_drill()
         if len(self.audio_refs) == 1:
             self.speech.play(*self.audio_refs[0])
         elif self.audio_refs:
@@ -1326,7 +1376,7 @@ class LessonWindow(
             self.audio_refs = [(kind, str(ref))]
         return pill_button(
             "▶   Listen  ·  R" if shortcut else "▶   Listen",
-            self.replay if shortcut else (lambda kind=kind, ref=ref: self.speech.play(kind, ref)),
+            self.replay if shortcut else (lambda kind=kind, ref=ref: self._play_audio(kind, ref)),
         )
 
     def _listen_all(self, refs: list[tuple[str, str]]) -> QPushButton:
@@ -1353,25 +1403,17 @@ class LessonWindow(
             grid.setColumnStretch(col, 1)
         return grid
 
-    def _seal(self, size: int = 76) -> QLabel:
-        dpr = self.devicePixelRatio()
-        pm = icons.draw(int(size * dpr), dot=False)
-        pm.setDevicePixelRatio(dpr)
-        lab = QLabel()
-        lab.setPixmap(pm)
-        lab.setAlignment(Qt.AlignCenter)
-        self.seal, self.seal_size = lab, size
-        return lab
+    def _seal(self, size: int = 76) -> QWidget:
+        seal = _Seal(size, self)
+        self.seal, self.seal_size = seal, size
+        return seal
 
     def refresh_seal(self) -> None:
-        lab = getattr(self, "seal", None)
-        if lab is None:
+        seal = getattr(self, "seal", None)
+        if seal is None:
             return
         try:
-            dpr = self.devicePixelRatio()
-            pm = icons.draw(int(self.seal_size * dpr), dot=False)
-            pm.setDevicePixelRatio(dpr)
-            lab.setPixmap(pm)
+            seal.update()
         except RuntimeError:
             self.seal = None
 

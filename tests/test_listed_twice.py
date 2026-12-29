@@ -32,10 +32,9 @@ def test_each_entry_folded_is_an_earlier_entry_listed_again_whose_page_shows_and
         assert mn.grade_box(into.answers(), entry["meaning"], into.uses) >= 1, entry  # and taken by its test
 
 
-def test_every_later_entry_written_and_read_like_an_earlier_one_is_folded_or_a_word_of_its_own(store):
+def test_every_later_entry_written_and_read_like_an_earlier_one_is_folded(store):
     folded = {e["id"] for e in TWICE["twice"]}
-    own = {e["id"] for e in TWICE["own"]}
-    assert not folded & own
+    assert not TWICE.get("own")
     first, later = {}, set()
     for wid, hanzi, pinyin in store.db.execute(
             "SELECT id, hanzi, pinyin FROM c.words WHERE source IN ('hsk', 'twice') ORDER BY ord"):
@@ -43,27 +42,22 @@ def test_every_later_entry_written_and_read_like_an_earlier_one_is_folded_or_a_w
         if key in first:
             later.add(wid)
         first.setdefault(key, wid)
-    assert later == folded | own
+    assert later == folded
+    # Zero active HSK entries share (hanzi, pinyin)
+    active = {}
+    for wid, hanzi, pinyin in store.db.execute("SELECT id, hanzi, pinyin FROM c.words WHERE source='hsk' ORDER BY ord"):
+        key = (hanzi, py.to_numbered(pinyin).lower().replace(" ", ""))
+        assert key not in active, (active[key], wid, hanzi, pinyin)
+        active[key] = wid
 
 
-def pieces(meanings: list[str]) -> list[str]:
-    """Each meaning's parts between semicolons, as a learner would type them: without bracketed notes."""
-    bare = [re.sub(r"\s*\([^)]*\)", "", m) for m in meanings]
-    return [p.strip() for m in bare for p in m.split(";") if p.strip()]
-
-
-def test_each_word_of_its_own_shows_its_meaning_and_none_of_the_earlier_entrys(store):
-    # until 2026-12-06 the pages of 25 of them showed the earlier entry's glosses (花 to spend: flower)
-    for entry in TWICE["own"]:
-        w = store.word(entry["id"])
-        key = py.to_numbered(w.pinyin).lower().replace(" ", "")
-        earlier = next(store.word(wid) for wid, pinyin in store.db.execute(
-            "SELECT id, pinyin FROM c.words WHERE hanzi=? AND source='hsk' ORDER BY ord", (w.hanzi,))
-            if py.to_numbered(pinyin).lower().replace(" ", "") == key)
-        assert earlier.id != w.id, entry
-        assert any(mn.check(w.meanings, p) for p in pieces([entry["means"]])), (entry, w.meanings)
-        assert not [p for p in pieces(w.meanings) if mn.check(earlier.meanings, p)], (entry, w.meanings)
-        assert not [p for p in pieces(earlier.meanings) if mn.check(w.meanings, p)], (entry, earlier.meanings)
+def test_every_same_hanzi_active_word_is_a_true_polyphone(store):
+    by_hanzi: dict[str, set[str]] = {}
+    for hanzi, pinyin in store.db.execute("SELECT hanzi, pinyin FROM c.words WHERE source='hsk' AND same_hanzi=1"):
+        by_hanzi.setdefault(hanzi, set()).add(py.to_numbered(pinyin).lower().replace(" ", ""))
+    assert by_hanzi
+    for hanzi, readings in by_hanzi.items():
+        assert len(readings) >= 2, (hanzi, readings)
 
 
 def test_bie_zheng_ting_and_bao_show_the_use_taught_at_their_level_first(store):
@@ -110,15 +104,30 @@ def test_a_folded_word_begun_before_is_let_go_with_the_extra_new_word_that_broug
     assert store.new_ids(day, 0, 0) == []  # no other new word comes in its place
 
 
-def test_curated_words_drop_raw_glosses_and_yao_homographs_pair(store):
-    gan = store.word("L1-0113")  # 干 gàn: curated ("to do; to work"), not raw gloss "tree trunk"
-    assert gan.curated and not mn.check(gan.answers(), "tree trunk")
-    yao_want, yao_if = store.word("L1-0423"), store.word("L4-0860")
-    assert yao_if.curated and not mn.check(yao_if.answers(), "to want")
-    store.learn(yao_want.id, store.study_day() - timedelta(days=3))
-    store.learn(yao_if.id, store.study_day() - timedelta(days=3))
-    assert store.same_written(yao_want.id) == [yao_if.id]
-    assert store.same_written(yao_if.id) == [yao_want.id]
+def test_exclusions_optional_uses_and_added_meaning_migration(tmp_path):
+    path = tmp_path / "p.sqlite"
+    store = Store(progress_path=path)
+    # 干 gàn excludes "tree trunk" explicitly while keeping modern CC-CEDICT senses like "to manage"
+    gan = store.word("L1-0113")
+    assert not mn.check(gan.answers(), "tree trunk")
+    assert mn.check(gan.answers(), "to do") and mn.check(gan.answers(), "to manage")
+    # 间 shows core "between; among; ...; room" and optional "for counting rooms", asking for 1 box
+    jian = store.word("L1-0172")
+    assert jian.optional == [False, True] and store.uses_required(jian) == 1
+    for ans in ("between", "among", "room", "space", "for counting rooms"):
+        assert mn.grade_box(jian.answers(), ans, jian.uses) == 1, ans
+    # 要 folds "if" (L4-0860) as optional; 两 folds "liang" as optional without adding a 3rd box
+    yao = store.word("L1-0423")
+    assert mn.check(yao.answers(), "if") and yao.optional[-1] is True
+    liang = store.word("L1-0215")
+    assert liang.required_uses == 2 and store.uses_required(liang) == 2 and mn.check(liang.answers(), "liang")
+    # User-added meanings on a folded entry migrate cleanly to the canonical word on store open
+    store.db.execute("INSERT INTO added_meanings VALUES ('L2-0589', 'a whack', '2026-12-05')")
+    store.db.commit()
+    store.db.close()
+    store = Store(progress_path=path)
+    assert "a whack" in store.word("L1-0389").added
+    assert store.db.execute("SELECT count(*) FROM added_meanings WHERE word_id='L2-0589'").fetchone() == (0,)
 
 
 def test_folded_words_are_also_removed_from_companions(tmp_path):

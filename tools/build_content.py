@@ -254,6 +254,11 @@ def clean_defs(defs: list[str]) -> list[str]:
             continue
         if re.match(r"(see|used in|see also) ", d) and len(defs) > 1:
             continue
+        if re.search(r"\bKangxi radical \d+\b|\bradical in Chinese characters\b", d, re.I) and len(defs) > 1:
+            continue
+        if re.match(r"\(Note:", d, re.I) and len(defs) > 1:
+            continue
+        d = re.sub(r"\s*\(CL:[^)]*\)", "", d)
         d = re.sub(
             r"(\S+?)\|(\S+?)\[([A-Za-z:1-5 ]+)\]",
             lambda m: f"{m.group(2)} ({py.numbered_to_marked(m.group(3))})",
@@ -274,7 +279,7 @@ def clean_defs(defs: list[str]) -> list[str]:
             and not re.match(r"surname [A-Z]", d)
             and not re.match(r"(Taiwan pr\.|also pr\.|pr\.)\s*\[", d)
         ][:1]
-    return out[:4]
+    return out
 
 
 def char_readings(cedict: Cedict, ch: str) -> list[tuple[str, list[str]]]:
@@ -414,11 +419,13 @@ def fold_listed_twice(words: list[dict]) -> int:
     by_id = {w["id"]: w for w in words}
     for entry in data.get("twice", []):
         w, into = by_id[entry["id"]], by_id[entry["into"]]
-        if w["hanzi"] != into["hanzi"] or py.to_numbered(w["pinyin"]) != py.to_numbered(into["pinyin"]):
+        if (w["hanzi"] != into["hanzi"]
+                or py.to_numbered(w["pinyin"]).lower().replace(" ", "")
+                != py.to_numbered(into["pinyin"]).lower().replace(" ", "")):
             raise ValueError(f"{w['id']} {w['hanzi']} {w['pinyin']} is not {into['id']} {into['hanzi']} listed again")
         w["source"] = "twice"
-        if into["pos"] and w["pos"]:
-            parts = into["pos"].split("/")
+        if w["pos"]:
+            parts = into["pos"].split("/") if into["pos"] else []
             into["pos"] = "/".join(parts + [p for p in w["pos"].split("/") if p not in parts])
     count: dict[str, int] = defaultdict(int)
     for w in words:
