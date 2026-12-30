@@ -61,4 +61,4 @@ UV_PROJECT_ENVIRONMENT=venv uv sync --all-extras       # recreate venv/ with all
 
 On Windows, substitute `venv\Scripts\python` for `venv/bin/python` (for example, `venv\Scripts\python -I tools\install_desktop.py`).
 
-GitHub Actions runs the test suite on both Linux (`.github/workflows/linux.yml`, with Noto CJK fonts installed and `tools/audit_meanings.py` included) and Windows (`.github/workflows/windows.yml`) on every push and pull request using `uv sync --locked --extra build --extra dev` without the optional `audio` or `whisper` extras.
+GitHub Actions defines manual-only (`workflow_dispatch`) test workflows for Linux (`.github/workflows/linux.yml`, with Noto CJK fonts installed and `tools/audit_meanings.py` included) and Windows (`.github/workflows/windows.yml`), running `uv sync --locked --extra build --extra dev` without the optional `audio` or `whisper` extras.
