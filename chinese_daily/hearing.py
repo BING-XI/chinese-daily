@@ -98,6 +98,28 @@ PREFERRED_ACCENT_ORDER = (
     "cloned-ne-F2", "cloned-ne-M2",
     "cloned-ne-F3", "cloned-ne-M3",
 )
+# Alternate studio female and male real human voices, full-word recordings ahead of single syllables.
+PREFERRED_HUMAN_ORDER = (
+    "recorded-Yue_Tan",
+    "recorded-Wei_Gao",
+    "recorded-Congcong",
+    "recorded-CanonNi",
+    "recorded-Jouketou",
+    "recorded-Levi_Highway_列维劳德",
+    "recorded-Shangkuanlc",
+    "recorded-Vickylin77amis",
+    "recorded-雲角",
+    "recorded-Assassas77",
+    "recorded-Chen_Wang",
+    "recorded-Davin_Fifield",
+    "recorded-Chinese_Lessons",
+)
+TONE_EXAMPLE_PINYIN = {"1": "mā", "2": "má", "3": "mǎ", "4": "mà"}
+
+
+def is_human(voice: str) -> bool:
+    """Whether `voice` is a real human recording (not synthetic or cloned TTS)."""
+    return voice.startswith("recorded-")
 
 
 def speaker_of(voice: str) -> str:
@@ -158,15 +180,29 @@ def _dedup_speakers(items: list[Clip]) -> list[Clip]:
     return out
 
 
-def word_clips(word_id: str, accent: str = "northeastern") -> list[Clip]:
-    """Verified clips available on disk for `word_id`, ordered for word playback. When `accent` is
-    set and clips with that accent tag exist, returns those (alternating female/male voices);
-    otherwise falls back to real human recordings first, then verified cloned voices."""
+def _human_sort_key(clip: Clip) -> tuple[int, int, str]:
+    rank = {v: i for i, v in enumerate(PREFERRED_HUMAN_ORDER)}
+    return (0 if falls(clip) else 1, rank.get(clip.voice, 99), clip.voice)
+
+
+def word_clips(word_id: str, accent: str = "human", *, human_only: bool = False) -> list[Clip]:
+    """Verified clips available on disk for `word_id`, ordered for word playback.
+
+    When `human_only` is True, returns real human recordings (`recorded-*`) only — never synthetic
+    or cloned TTS. Otherwise, when `accent` names a tagged accent set (such as `"northeastern"`)
+    and matching clips exist, returns those; otherwise puts real human recordings first (ordered to
+    alternate studio speakers) ahead of verified cloned voices."""
     _, by_word, voice_meta = _load_index()
     found = [c for c in by_word.get(word_id, ()) if c.path.exists()]
     if not found:
         return []
-    if accent:
+    if human_only:
+        humans = [c for c in found if is_human(c.voice)]
+        if not humans:
+            return []
+        humans.sort(key=_human_sort_key)
+        return _dedup_speakers(humans)
+    if accent and accent != "human":
         matched = [
             c for c in found
             if isinstance(voice_meta.get(c.voice), dict) and voice_meta[c.voice].get("accent") == accent
@@ -176,8 +212,29 @@ def word_clips(word_id: str, accent: str = "northeastern") -> list[Clip]:
             matched.sort(key=lambda c: (0 if falls(c) else 1, rank.get(c.voice, 99), c.voice))
             return _dedup_speakers(matched)
     preferred = [c for c in found if c.voice not in DEPRIORITISED_VOICES] or found
-    preferred.sort(key=lambda c: (0 if c.voice.startswith("recorded-") else 1, 0 if falls(c) else 1, c.voice))
+    rank = {v: i for i, v in enumerate(PREFERRED_HUMAN_ORDER)}
+    preferred.sort(key=lambda c: (
+        0 if is_human(c.voice) else 1,
+        0 if falls(c) else 1,
+        rank.get(c.voice, 99) if is_human(c.voice) else 99,
+        c.voice,
+    ))
     return _dedup_speakers(preferred)
+
+
+def tone_example_clips(tone: str, *, human_only: bool = True) -> list[Clip]:
+    """Real human recordings of the tone example syllable (mā / má / mǎ / mà) on disk."""
+    target = TONE_EXAMPLE_PINYIN.get(str(tone))
+    if not target:
+        return []
+    found = [
+        c for c in clips()
+        if c.pinyin == target and len(c.hanzi) == 1
+        and (not human_only or is_human(c.voice))
+        and c.path.exists()
+    ]
+    found.sort(key=_human_sort_key)
+    return _dedup_speakers(found)
 
 
 def unbegun(store) -> list[Clip]:
@@ -200,15 +257,17 @@ def find(file: str) -> Clip | None:
 
 def voices_of(clip: Clip, ok=None) -> list[Clip]:
     """The word's clips in its other voices, keeping only those that satisfy `ok` (if given) and
-    whose fourth tones fall (`falls`) when `clip`'s do."""
+    whose fourth tones fall (`falls`) when `clip`'s do. Prefers real human recordings when present."""
     check_fall = falls(clip)
-    return [
+    found = [
         c for c in clips()
         if c.word_id == clip.word_id
         and c.voice != clip.voice
         and (not check_fall or falls(c))
         and (ok is None or ok(c))
     ]
+    humans = [c for c in found if is_human(c.voice)]
+    return humans or found
 
 
 def tallies(store, day: date) -> tuple[dict[tuple[int, int], Tally], dict[int, Tally]]:
@@ -302,7 +361,9 @@ def pick(store, day: date, avoid: set[str] = frozenset(), pair: tuple[int, int] 
     words = by_pair[chosen]
     least = min(asked.get(wid, 0) for wid in words)
     wid = rng.choice(sorted(wid for wid in words if asked.get(wid, 0) == least))
-    pool = [c for c in words[wid] if c.voice not in DEPRIORITISED_VOICES] or words[wid]
+    humans = [c for c in words[wid] if is_human(c.voice)]
+    base = humans or words[wid]
+    pool = [c for c in base if c.voice not in DEPRIORITISED_VOICES] or base
     return rng.choice(pool)
 
 
@@ -379,6 +440,8 @@ def question(store, day: date, avoid: set[str] = frozenset(),
 
 
 def example(pair: tuple[int, int], store, rng: random.Random | None = None) -> Clip | None:
-    """A clip of a word of this tone pair, to hear it (Tones page)."""
+    """A clip of a word of this tone pair, to hear it (Tones page), preferring human recordings."""
     found = [c for c in usable(store) if c.pair == pair]
-    return (rng or random).choice(found) if found else None
+    humans = [c for c in found if is_human(c.voice)]
+    pool = humans or found
+    return (rng or random).choice(pool) if pool else None

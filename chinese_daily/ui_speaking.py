@@ -43,8 +43,11 @@ class SpeakingMixin:
         self._speak_missed_hint = False
 
     def _speaking_has_listen(self, w: Word) -> bool:
-        """Whether a speaking test of `w` offers a Listen button until a high speaking rating is achieved."""
-        return self.store.memory(w.id, "speak").consolidation < SPEAK_LISTEN_UNTIL
+        """Whether a speaking test of `w` offers a Listen button (human recording required; never TTS)."""
+        return (
+            self.store.memory(w.id, "speak").consolidation < SPEAK_LISTEN_UNTIL
+            and self._has_human_audio("word", w.id)
+        )
 
     def _sound_guide_widget(self, pinyins: list[str], *, folded: bool = False) -> QWidget | None:
         """Compact articulation card for unfamiliar Mandarin consonants/finals in `pinyins`."""
@@ -90,7 +93,7 @@ class SpeakingMixin:
             except RuntimeError:
                 self._speak_guide_fold = None
         was_active = self._pause_mic_for_audio()
-        self.speech.play("word", word_id)
+        self._speech_play("word", word_id, human_only=True)
         if was_active and not getattr(self, "_speech_has_finished", False):
             self._resume_mic_from_audio()
 
@@ -165,7 +168,7 @@ class SpeakingMixin:
             if any_listen and self.prompt != "meaning":
                 can_listen = self._speaking_has_listen(w)
                 if can_listen:
-                    self.speech.request("word", w.id)
+                    self._speech_request("word", w.id, human_only=True)
                 btn = pill_button(
                     "▶   Listen  ·  R" if single else "▶   Listen",
                     lambda wid=w.id: self._listen_in_speaking(wid),

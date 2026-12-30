@@ -86,32 +86,33 @@ def _when(gloss: str) -> str:
 RULES = {
     "neutral": (
         "The neutral tone",
-        "The neutral tone is short, light and written without a mark.\n"
-        "Its pitch depends on the previous syllable: low after a fourth tone, mid-low after a first, "
+        "The neutral tone is short, light, and written without a tone mark.\n"
+        "Its pitch depends on the syllable before it: low after a fourth tone, mid-low after a first, "
         "mid after a second, and high after a third.\n"
-        "It's used for:\n"
-        "- particles and suffixes such as 们, 么 and 的\n"
+        "It is used for:\n"
+        "- particles and suffixes such as 们, 么, and 的\n"
         "- the second syllable of many common two-syllable words, such as 时候 and 东西\n"
-        "- the second instance of a doubled syllable\n"
+        "- the second syllable of a doubled word\n"
         "- 不 in a yes-or-no question (是不是)"),
     "bu": (
         "不 before a fourth tone",
-        "不 is bù, in the fourth tone. Before another fourth tone it is said bú, in the second tone, lest "
-        "two falling tones collide. It is usually written bù, and the tests accept either."),
+        "不 is normally bù, in the fourth tone. Before another fourth tone, you say it as bú in the "
+        "second tone so two falling tones do not run together. Pinyin still writes bù, and the tests "
+        "accept either."),
     "yi": (
         "The tones of 一",
-        "一 is yī, in the first tone, when it stands alone, when counting, in numbers such as 十一 and in "
-        "dates. Before a fourth tone it is said yí, and before the other tones yì. It is usually written "
-        "yī, and the tests accept either."),
+        "一 is yī, in the first tone, when it stands alone, when counting, in numbers such as 十一, and "
+        "in dates. Before a fourth tone you say yí, and before any other tone you say yì. Pinyin still "
+        "writes yī, and the tests accept either."),
     "third": (
         "Two third tones",
-        "Two third tones in succession make the first a second: 你好 nǐ hǎo is said ní hǎo. It is still "
-        "written with the third tone, and the tests accept either."),
+        "When two third tones come in a row, you say the first one as a second tone, so 你好 nǐ hǎo "
+        "sounds like ní hǎo. Pinyin still writes the third tone, and the tests accept either."),
     "reading": (
         "Characters with more than one reading",
-        "Just as multiple characters can have the same pinyin, one character can have multiple readings, "
-        "usually with a different meaning for each. For example, 长 is cháng in 很长 (‘very long’), but "
-        "zhǎng in 长大 (‘to grow up’)."),
+        "Just as several characters can share the same pinyin, one character can have more than one "
+        "reading, usually with a different meaning for each. For example, 长 is cháng in 很长 (‘very "
+        "long’), and zhǎng in 长大 (‘to grow up’)."),
 }
 
 

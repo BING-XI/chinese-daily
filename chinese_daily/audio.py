@@ -54,7 +54,7 @@ class Speech(QObject):
     ready = Signal(str, str)  # kind, ref
     finished = Signal()  # emitted when playback (or a queued sequence) finishes or cannot play
 
-    def __init__(self, voice: str, parent=None, accent: str = "northeastern"):
+    def __init__(self, voice: str, parent=None, accent: str = "human"):
         super().__init__(parent)
         self.voice = voice
         self.accent = accent
@@ -68,7 +68,9 @@ class Speech(QObject):
         self.waiting_to_play: tuple[str, str] | None = None
         self._waiting_prefer_verified: bool = True
         self.sequence: list[tuple[str, str]] = []  # clips still to play after this one
+        self._sequence_human_only: bool = False
         self._word_cycle: dict[str, int] = {}  # next verified recording index per word_id
+        self._tone_cycle: dict[str, int] = {}  # next verified recording index per tone example
         self.player.mediaStatusChanged.connect(self._status)
         self.player.errorOccurred.connect(self._player_error)
         self.pause = QTimer(self, singleShot=True, interval=SEQUENCE_PAUSE_MS, timeout=self._play_next)
@@ -103,9 +105,23 @@ class Speech(QObject):
             self.accent = accent
             self._word_cycle.clear()
 
-    def word_paths(self, ref: str) -> list[str]:
-        """Verified human and cloned-voice clip paths for a word, in playback order."""
-        return [str(c.path) for c in hearing.word_clips(str(ref), self.accent)]
+    def word_paths(self, ref: str, *, human_only: bool = False) -> list[str]:
+        """Verified clip paths for a word in playback order (real human recordings only when `human_only`)."""
+        return [str(c.path) for c in hearing.word_clips(str(ref), self.accent, human_only=human_only)]
+
+    def human_tone_paths(self, ref: str) -> list[str]:
+        """Real human clip paths for a tone example (`1`–`4`, mā/má/mǎ/mà)."""
+        return [str(c.path) for c in hearing.tone_example_clips(str(ref), human_only=True)]
+
+    def has_human(self, kind: str, ref) -> bool:
+        """Whether at least one real human recording exists on disk for `(kind, ref)`."""
+        if kind == "file":
+            return os.path.exists(str(ref))
+        if kind == "word":
+            return bool(self.word_paths(str(ref), human_only=True))
+        if kind == "tone":
+            return bool(self.human_tone_paths(str(ref)))
+        return False
 
     def path(self, kind: str, ref) -> str:
         """The clip's file; for the kind "file", `ref` is the file itself (a recording)."""
@@ -115,25 +131,32 @@ class Speech(QObject):
             verified = self.word_paths(str(ref))
             if verified:
                 return verified[0]
+        if kind == "tone":
+            tones = self.human_tone_paths(str(ref))
+            if tones:
+                return tones[0]
         return str(audio_path(kind, ref, self.voice))
 
     def has(self, kind: str, ref) -> bool:
         return os.path.exists(self.path(kind, ref))
 
-    def play(self, kind: str, ref, *, prefer_verified: bool = True) -> bool:
+    def play(self, kind: str, ref, *, prefer_verified: bool = True, human_only: bool = False) -> bool:
         self.sequence = []
+        self._sequence_human_only = False
         self.pause.stop()
-        return self._play(kind, ref, prefer_verified=prefer_verified)
+        return self._play(kind, ref, prefer_verified=prefer_verified, human_only=human_only)
 
-    def play_all(self, items: list[tuple[str, str]]) -> None:
+    def play_all(self, items: list[tuple[str, str]], *, human_only: bool = False) -> None:
         """Play clips one after another."""
         if not items:
             return
         first, *self.sequence = [(kind, str(ref)) for kind, ref in items]
+        self._sequence_human_only = human_only
         self.pause.stop()
-        for kind, ref in self.sequence:
-            self.request(kind, ref, urgent=True)
-        self._play(*first)
+        if not human_only:
+            for kind, ref in self.sequence:
+                self.request(kind, ref, urgent=True)
+        self._play(*first, human_only=human_only)
 
     def play_files(self, files: list[str]) -> None:
         """Play sound files one after another (the recordings of a speaking test)."""
@@ -163,7 +186,11 @@ class Speech(QObject):
 
     def _play_next(self) -> None:
         if self.sequence:
-            self._play(*self.sequence.pop(0))
+            item = self.sequence.pop(0)
+            if self._sequence_human_only:
+                self._play(*item, human_only=True)
+            else:
+                self._play(*item)
 
     def _start_file(self, file_path: str) -> None:
         url = QUrl.fromLocalFile(file_path)
@@ -173,7 +200,7 @@ class Speech(QObject):
         self.player.setSource(url)
         self.player.play()
 
-    def _play(self, kind: str, ref, *, prefer_verified: bool = True) -> bool:
+    def _play(self, kind: str, ref, *, prefer_verified: bool = True, human_only: bool = False) -> bool:
         ref = str(ref)
         if (kind, ref) in self.failed:
             self.waiting_to_play = None
@@ -182,14 +209,43 @@ class Speech(QObject):
             else:
                 self.finished.emit()
             return False
-        if kind == "word" and prefer_verified:
-            verified = self.word_paths(ref)
+        if kind == "word" and (prefer_verified or human_only):
+            verified = self.word_paths(ref, human_only=human_only)
             if verified:
                 idx = self._word_cycle.get(ref, 0) % len(verified)
                 self._word_cycle[ref] = idx + 1
                 self.waiting_to_play = None
                 self._start_file(verified[idx])
                 return True
+            if human_only:
+                self.waiting_to_play = None
+                if self.sequence:
+                    self._play_next()
+                else:
+                    self.finished.emit()
+                return False
+        if kind == "tone" and (prefer_verified or human_only):
+            tones = self.human_tone_paths(ref)
+            if tones:
+                idx = self._tone_cycle.get(ref, 0) % len(tones)
+                self._tone_cycle[ref] = idx + 1
+                self.waiting_to_play = None
+                self._start_file(tones[idx])
+                return True
+            if human_only:
+                self.waiting_to_play = None
+                if self.sequence:
+                    self._play_next()
+                else:
+                    self.finished.emit()
+                return False
+        if human_only and kind != "file":
+            self.waiting_to_play = None
+            if self.sequence:
+                self._play_next()
+            else:
+                self.finished.emit()
+            return False
         tts_path = str(ref) if kind == "file" else str(audio_path(kind, ref, self.voice))
         if os.path.exists(tts_path):
             self.waiting_to_play = None
@@ -282,9 +338,10 @@ class Speech(QObject):
             self._stderr_tail = (getattr(self, "_stderr_tail", "") + text)[-2048:]
             log.debug(text)
 
-    def request(self, kind: str, ref, urgent: bool = False, *, allow_verified: bool = True) -> None:
+    def request(self, kind: str, ref, urgent: bool = False, *, allow_verified: bool = True,
+                human_only: bool = False) -> None:
         ref = str(ref)
-        if kind == "file" or (kind, ref) in self.failed:
+        if human_only or kind == "file" or (kind, ref) in self.failed:
             return
         if allow_verified and self.has(kind, ref):
             return

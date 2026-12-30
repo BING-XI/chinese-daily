@@ -318,7 +318,8 @@ def question(store, unit: Unit, record: dict, avoid: set[str] = frozenset(),
     fresh_subgroups = [g for g in subgroups if any(c.word_id not in avoid for c in pool[key][g])] or subgroups
     group = pool[key][rng.choice(fresh_subgroups)]
     fresh = [c for c in group if c.word_id not in avoid] or group
-    return Question(unit, rng.choice(fresh), choices, key)
+    humans = [c for c in fresh if hr.is_human(c.voice)]
+    return Question(unit, rng.choice(humans or fresh), choices, key)
 
 
 def _is(clip: hr.Clip, unit: Unit, key: str) -> bool:
@@ -349,10 +350,10 @@ def voices_of(clip: hr.Clip, unit: Unit) -> list[hr.Clip]:
 
 def examples(unit: Unit, key: str | None = None, most: int = 4) -> list[hr.Clip]:
     """Clips of the unit's tone or sound (or of the answer `key`), each in another voice and of
-    another word, the cloned voices first, the same ones each time."""
+    another word, real human recordings first, the same ones each time."""
     key = key or (str(unit.tone) if unit.kind == "tone" else unit.label)
     found = sorted((c for c in hr.clips() if _is(c, unit, key)),
-                   key=lambda c: (not c.voice.startswith("cloned"), c.word_id))
+                   key=lambda c: (not hr.is_human(c.voice), c.word_id, c.voice))
     out: list[hr.Clip] = []
     for clip in found:
         if all(c.voice != clip.voice and c.word_id != clip.word_id for c in out):
@@ -366,7 +367,9 @@ def example(unit: Unit, key: str, voice: str, rng: random.Random | None = None) 
     """A clip of the answer `key`, in `voice` if there is one, to hear what a wrong answer sounds
     like."""
     found = [c for c in hr.clips() if _is(c, unit, key)]
-    same = [c for c in found if c.voice == voice] or found
+    humans = [c for c in found if hr.is_human(c.voice)]
+    pool = humans or found
+    same = [c for c in pool if c.voice == voice] or pool
     return (rng or random).choice(same) if same else None
 
 
@@ -401,7 +404,9 @@ def say_next(store, unit: Unit, avoid: set[str] = frozenset(), rng: random.Rando
     fresh = [w for w in words if w not in avoid] or list(words)
     least = min(asked.get(w, 0) for w in fresh)
     first = sorted((w for w in fresh if asked.get(w, 0) == least), key=lambda w: (w not in begun, w))
-    return rng.choice(words[rng.choice(first[:FIRST_WORDS])])
+    pool = words[rng.choice(first[:FIRST_WORDS])]
+    humans = [c for c in pool if hr.is_human(c.voice)]
+    return rng.choice(humans or pool)
 
 
 def say_right(unit: Unit, heard) -> bool:
@@ -474,4 +479,6 @@ def check_next(store, record: dict, avoid: set[str] = frozenset(),
     most = min(CHECK_SOUNDS, max(len(v[0][1]) for v in found.values()))
     begun = {m.word_id for m in store.all_memory()}
     first = sorted((w for w, v in found.items() if len(v[0][1]) >= most), key=lambda w: (w not in begun, w))
-    return rng.choice(found[rng.choice(first[:FIRST_WORDS])])
+    pool = found[rng.choice(first[:FIRST_WORDS])]
+    humans = [pair for pair in pool if hr.is_human(pair[0].voice)]
+    return rng.choice(humans or pool)

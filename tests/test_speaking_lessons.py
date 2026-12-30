@@ -481,7 +481,12 @@ def test_a_sound_heard_as_another_is_shown_and_explained_on_a_page_of_its_own(ap
     assert win.session.current().kind == "sound"
     text = page_text(win)
     assert "THE WORD'S SOUND" in text and "THE SOUND HEARD" in text
-    assert "curls up and back" in text and "stays down behind the lower teeth" in text  # sh, x and how they differ
+    from chinese_daily import sounds as snd
+
+    notes = snd.notes()
+    assert notes.sound("initial", "sh").made in text
+    assert notes.sound("initial", "x").made in text
+    assert notes.differ("sh", "x") in text  # sh, x and how they differ
     assert "i after zh, ch, sh and r" in text and "ün" in text
     assert "IN YOUR WORDS" in text and "是" in text
     win._enter()  # Got it
@@ -827,8 +832,11 @@ def test_a_sound_has_a_page_of_its_own_to_read_hear_and_say(app, tmp_path, monke
     win.render_sound("initial", "sh")
     text = page_text(win)
     assert win.page == "sound" and win.drill.id == SHI and not mic.listening
-    assert "curls up and back" in text and "1 of 3" in text and "WORDS WITH IT" in text and "OFTEN TAKEN FOR" in text
-    assert "是" in text and "s keeps it close behind the upper teeth" in text
+    from chinese_daily import sounds as snd
+
+    notes = snd.notes()
+    assert notes.sound("initial", "sh").made in text and "1 of 3" in text and "WORDS WITH IT" in text and "OFTEN TAKEN FOR" in text
+    assert "是" in text and notes.differ("sh", "s") in text
     words = win._sound_examples("initial", "sh")
     assert words[0].id == SHI and len(words) == 6 and all(ph.word_sounds(w.pinyin) for w in words)  # filled from the course
     said = [b for b in buttons(win, win.scroll.widget()) if b.text() == "Say it"]
@@ -1215,7 +1223,7 @@ def test_speaking_test_shows_sound_guide_until_high_rating_and_folds_on_hanzi(ap
     store, win, _mic, _ear = lesson(app, tmp_path / "new", monkeypatch, [CHI])
     assert win.prompt == "pinyin"
     assert "SOUND GUIDE" in html_text(page_text(win)).upper()
-    assert "flat (not rounded)" in html_text(page_text(win))
+    assert "lips flat rather than rounded" in html_text(page_text(win))
     assert win._speak_guide_fold is None
 
     # Word without alien sounds (我 wǒ): no Sound guide shown
@@ -1241,6 +1249,61 @@ def test_speaking_test_shows_sound_guide_until_high_rating_and_folds_on_hanzi(ap
     assert win_hi.direction == "speak"
     assert "SOUND GUIDE" not in html_text(page_text(win_hi)).upper()
     assert win_hi._speak_guide_fold is None
+
+
+def test_speaking_tests_never_use_tts_and_only_offer_listen_with_human_audio(app, tmp_path, monkeypatch):
+    import json
+    from chinese_daily import audio, hearing, microphone, tts
+    from chinese_daily import window as window_module
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    monkeypatch.setattr(tts, "AUDIO_DIR", tmp_path / "tts_audio")
+    # Put a Kokoro TTS file and a cloned-TTS clip for WO, and a real human recording for NI only
+    hearing.FOLDER.mkdir(parents=True, exist_ok=True)
+    cloned_p = hearing.FOLDER / "cloned-ne-F1" / f"{WO}.ogg"
+    cloned_p.parent.mkdir(parents=True, exist_ok=True)
+    cloned_p.write_bytes(b"OggS")
+    human_p = hearing.FOLDER / "recorded-Yue_Tan" / f"{NI}.ogg"
+    human_p.parent.mkdir(parents=True, exist_ok=True)
+    human_p.write_bytes(b"OggS")
+    hearing.INDEX.write_text(json.dumps({
+        "voices": {"cloned-ne-F1": {"accent": "northeastern"}, "recorded-Yue_Tan": {}},
+        "clips": [
+            {"word_id": WO, "hanzi": "我", "pinyin": "wǒ", "voice": "cloned-ne-F1", "file": f"cloned-ne-F1/{WO}.ogg"},
+            {"word_id": NI, "hanzi": "你", "pinyin": "nǐ", "voice": "recorded-Yue_Tan", "file": f"recorded-Yue_Tan/{NI}.ogg"},
+        ],
+    }), encoding="utf-8")
+
+    speech = audio.Speech("zf_001")
+    spawned = []
+    played = []
+    monkeypatch.setattr(speech, "_ensure_proc", lambda: spawned.append(True) or None)
+    monkeypatch.setattr(speech.player, "play", lambda: played.append(speech.player.source().toLocalFile()))
+
+    # Word with only cloned/Kokoro TTS: Listen button hidden, replay does nothing, Kokoro never spawned
+    store_wo = Store(progress_path=tmp_path / "wo.sqlite")
+    read_yesterday(store_wo, [WO])
+    win_wo = window_module.LessonWindow(store_wo, settings(), speech, Mic(), Ear())
+    win_wo.resize(900, 860)
+    win_wo.open()
+    win_wo.start()
+    assert win_wo.direction == "speak"
+    assert _listen_buttons(win_wo) == []
+    win_wo.replay()
+    assert played == [] and spawned == []
+
+    # Word with a real human recording: Listen button shown and plays ONLY the human recording
+    store_ni = Store(progress_path=tmp_path / "ni.sqlite")
+    read_yesterday(store_ni, [NI])
+    win_ni = window_module.LessonWindow(store_ni, settings(), speech, Mic(), Ear())
+    win_ni.resize(900, 860)
+    win_ni.open()
+    win_ni.start()
+    assert win_ni.direction == "speak"
+    btns = _listen_buttons(win_ni)
+    assert len(btns) == 1
+    btns[0].click()
+    assert played == [str(human_p)] and spawned == []
 
 
 def test_speaking_mic_bar_shows_hearing_checking_and_missed_feedback(app, tmp_path, monkeypatch):

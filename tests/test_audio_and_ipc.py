@@ -821,3 +821,21 @@ def test_speech_prefers_verified_word_clips_cycles_voices_and_skips_tts(app, tmp
     queued = tts.prefetch_list(Settings(new_per_day=0), upcoming=0, store=store)
     assert ("word", "L1-0024") not in queued
 
+    # human_only=True plays only recorded-* clips and never falls back to cloned or Kokoro TTS
+    played.clear()
+    finished = []
+    speech.finished.connect(lambda: finished.append(True))
+    assert speech.has_human("word", "L1-0024") is True
+    assert speech.play("word", "L1-0024", human_only=True) is True
+    assert played == [created["recorded-CanonNi"]]
+    # Word with only a Kokoro TTS file (and no recorded-* clip) is refused under human_only=True
+    tts_only = tts.audio_path("word", "L2-0115", "zf_001")
+    tts_only.parent.mkdir(parents=True, exist_ok=True)
+    _write_wav(tts_only, np.zeros(160))
+    played.clear()
+    assert speech.has_human("word", "L2-0115") is False
+    speech.request("word", "L2-0115", human_only=True)
+    assert spawned == []
+    assert speech.play("word", "L2-0115", human_only=True) is False
+    assert played == [] and spawned == [] and finished == [True]
+

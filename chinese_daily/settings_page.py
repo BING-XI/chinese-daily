@@ -31,6 +31,7 @@ VOICES = [
     ("zm_011", "Male voice 3"),
 ]
 WORD_ACCENTS = [
+    ("human", "Real human recordings"),
     ("northeastern", "Northeastern / Harbin Putonghua"),
     ("", "Mixed Standard Mandarin"),
 ]

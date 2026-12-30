@@ -302,6 +302,7 @@ class LessonWindow(
         self.tones_back = "home"
         self.list_scroll = 0
         self.audio_refs: list[tuple[str, str]] = []
+        self._audio_human_only: bool = False
         self.started = False
         self.opened = False
         self.quiet = False
@@ -447,6 +448,7 @@ class LessonWindow(
         if not keep_audio:
             self.speech.stop()
             self.audio_refs = []
+            self._audio_human_only = False
         if not keep_listening:
             self._stop_listening()
         if not keep_pad:
@@ -594,13 +596,38 @@ class LessonWindow(
             return set()
         return self._strokes_to_give(char)
 
-    def _autoplay(self, setting: str, kind: str, ref) -> None:
-        if not self.quiet and getattr(self.settings, setting):
-            self.speech.play(kind, ref)
+    def _enforces_human_audio(self) -> bool:
+        return isinstance(self.speech, Speech) or callable(getattr(type(self.speech), "has_human", None))
 
-    def _autoplay_tested(self, setting: str) -> None:
+    def _has_human_audio(self, kind: str, ref) -> bool:
+        if self._enforces_human_audio():
+            return bool(self.speech.has_human(kind, ref))
+        return True
+
+    def _speech_play(self, kind: str, ref, *, human_only: bool = False) -> bool:
+        if human_only and self._enforces_human_audio():
+            return bool(self.speech.play(kind, ref, human_only=True))
+        return bool(self.speech.play(kind, ref))
+
+    def _speech_play_all(self, items: list[tuple[str, str]], *, human_only: bool = False) -> None:
+        if human_only and self._enforces_human_audio():
+            self.speech.play_all(items, human_only=True)
+            return
+        self.speech.play_all(items)
+
+    def _speech_request(self, kind: str, ref, *, human_only: bool = False) -> None:
+        if human_only and self._enforces_human_audio():
+            self.speech.request(kind, ref, human_only=True)
+            return
+        self.speech.request(kind, ref)
+
+    def _autoplay(self, setting: str, kind: str, ref, *, human_only: bool = False) -> None:
         if not self.quiet and getattr(self.settings, setting):
-            self.speech.play_all([("word", w.id) for w in self.tested])
+            self._speech_play(kind, ref, human_only=human_only)
+
+    def _autoplay_tested(self, setting: str, *, human_only: bool = False) -> None:
+        if not self.quiet and getattr(self.settings, setting):
+            self._speech_play_all([("word", w.id) for w in self.tested], human_only=human_only)
 
     def _hide_pad(self) -> None:
         if getattr(self, "pad", None) is not None and self.pad.isVisible():
@@ -1417,18 +1444,18 @@ class LessonWindow(
             return
         self._enter()
 
-    def _play_audio(self, kind: str, ref) -> None:
+    def _play_audio(self, kind: str, ref, *, human_only: bool = False) -> None:
         """Play a reference clip, pausing any live drill microphone first so speakers never echo."""
         if self.drill_on:
             if self.page == "course-say":
                 was_active = self._pause_mic_for_audio()
-                self.speech.play(kind, ref)
+                self._speech_play(kind, ref, human_only=human_only)
                 if was_active and not getattr(self, "_speech_has_finished", False):
                     self._resume_mic_from_audio()
                 return
             self._stop_listening()
             self._show_drill()
-        self.speech.play(kind, ref)
+        self._speech_play(kind, ref, human_only=human_only)
 
     def replay(self) -> None:
         if QApplication.activePopupWidget() is not None:
@@ -1438,29 +1465,31 @@ class LessonWindow(
             if w is not None and self._speaking_has_listen(w):
                 self._listen_in_speaking(w.id)
             return
+        human_only = bool(getattr(self, "_audio_human_only", False))
         if self.drill_on:
             if self.page == "course-say":
                 was_active = self._pause_mic_for_audio()
                 if len(self.audio_refs) == 1:
-                    self.speech.play(*self.audio_refs[0])
+                    self._speech_play(*self.audio_refs[0], human_only=human_only)
                 elif self.audio_refs:
-                    self.speech.play_all(self.audio_refs)
+                    self._speech_play_all(self.audio_refs, human_only=human_only)
                 if was_active and not getattr(self, "_speech_has_finished", False):
                     self._resume_mic_from_audio()
                 return
             self._stop_listening()
             self._show_drill()
         if len(self.audio_refs) == 1:
-            self.speech.play(*self.audio_refs[0])
+            self._speech_play(*self.audio_refs[0], human_only=human_only)
         elif self.audio_refs:
-            self.speech.play_all(self.audio_refs)
+            self._speech_play_all(self.audio_refs, human_only=human_only)
 
-    def _audio_button(self, kind: str, ref, shortcut: bool = True) -> QPushButton:
+    def _audio_button(self, kind: str, ref, shortcut: bool = True, *, human_only: bool = False) -> QPushButton:
         if shortcut:
             self.audio_refs = [(kind, str(ref))]
+            self._audio_human_only = human_only
         return pill_button(
             "▶   Listen  ·  R" if shortcut else "▶   Listen",
-            self.replay if shortcut else (lambda kind=kind, ref=ref: self._play_audio(kind, ref)),
+            self.replay if shortcut else (lambda kind=kind, ref=ref, ho=human_only: self._play_audio(kind, ref, human_only=ho)),
         )
 
     def _listen_all(self, refs: list[tuple[str, str]]) -> QPushButton:

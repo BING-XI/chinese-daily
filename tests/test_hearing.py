@@ -371,3 +371,17 @@ def test_word_clips_prioritise_human_recordings_dedup_speakers_and_skip_missing_
     ]
     # Mixed Standard Mandarin ("") keeps human recordings ahead of clones
     assert hearing.word_clips("L1-0024", "")[0].voice == "recorded-CanonNi"
+    # human_only=True strictly excludes cloned voices and returns [] if no recorded-* clip exists
+    assert [c.voice for c in hearing.word_clips("L1-0024", "northeastern", human_only=True)] == ["recorded-CanonNi"]
+    write_clips({"L1-0024": ("比", "bǐ")}, voices=("cloned-ne-F1",))
+    p = hearing.FOLDER / "cloned-ne-F1" / "L1-0024.ogg"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"OggS")
+    assert hearing.word_clips("L1-0024", "northeastern", human_only=True) == []
+    # tone_example_clips returns real human recordings of mā/má/mǎ/mà only
+    write_clips({"L1-0225": ("妈", "mā")}, voices=("cloned-ne-F1", "recorded-Yue_Tan"))
+    for v in ("cloned-ne-F1", "recorded-Yue_Tan"):
+        fp = hearing.FOLDER / v / "L1-0225.ogg"
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(b"OggS")
+    assert [c.voice for c in hearing.tone_example_clips("1")] == ["recorded-Yue_Tan"]

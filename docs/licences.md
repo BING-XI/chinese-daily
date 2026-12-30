@@ -19,8 +19,13 @@ This document lists the datasets, models, recordings, and algorithms used by Chi
 - **Text to speech:** [Kokoro v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0)
 - **Spoken-word recognition:** [Charsiu](https://github.com/lingjzhu/charsiu) `zh_xlsr_fc_10ms` (MIT)
 - **Fallback sentence translation NLI grader:** [DeBERTa-v3-large NLI](https://huggingface.co/MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli) (`MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli`, MIT)
-- **Native speaker recordings (tone classifier training):** [Lingua Libre](https://lingualibre.org) recordings on Wikimedia Commons (CC BY-SA 4.0 and CC0), attributed per speaker in `data/sources/lingua-libre/index.json`
-- **Tone-hearing clip voices:** [Qwen3-TTS](https://github.com/Qwen/Qwen3-TTS) `Qwen3-TTS-12Hz-1.7B-Base` (Apache 2.0), cloned from Lingua Libre speakers alongside those speakers' own recordings, attributed in `data/audio/hearing/index.json`
+- **Native speaker recordings (pronunciation tests, tone drills, and word audio):**
+  - [Lingua Libre](https://lingualibre.org) recordings on Wikimedia Commons (CC BY-SA 4.0 and CC0), attributed per speaker in `data/sources/lingua-libre/index.json`
+  - [Shtooka / SWAC](http://shtooka.net/) Mandarin collections (`cmn-caen-tan` by Yue Tan, CC BY-SA 3.0 US; `chi-balm-hsk1` by Wei Gao and Vion Nicolas, CC BY 2.0 FR; `cmn-balm-congcong` by Association Shtooka, CC BY 3.0 US)
+  - [audio-cmn](https://github.com/hugolpz/audio-cmn) Mandarin syllables by Chen Wang (CC BY-SA 3.0)
+  - [mp3-chinese-pinyin-sound](https://github.com/davinfifield/mp3-chinese-pinyin-sound) Mandarin syllables
+  - Additional Creative Commons human recordings assembled in [mandarin_audio_utilities](https://github.com/trevorld/mandarin_audio_utilities) (`chinese-lessons.com`, CC BY-NC-ND 3.0 US; Sinosplice and Forvo CC recordings, CC BY-NC-SA 3.0)
+  - All active voices and licences are recorded in `data/audio/hearing/index.json` (imported by `tools/import_human_audio.py`)
 - **Handwriting recognition:** [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 server text recogniser (Apache 2.0; [licence text](../licences/paddleocr.txt)), converted to ONNX with [paddle2onnx](https://github.com/PaddlePaddle/Paddle2ONNX) (Apache 2.0) and stored in `data/paddleocr/`
 
 ## Bundled licence notices

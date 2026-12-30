@@ -268,8 +268,12 @@ def test_speaking_test_mic_bar_mid_test_switch_and_sound_tips(app, tmp_path, mon
     win._check()
     QApplication.processEvents()
     res_text = plain_texts(win.scroll.widget())
+    from chinese_daily import sounds as snd
+
     assert "How to say" in res_text
-    assert "ch" in res_text
+    assert "ch (heard as q)" in res_text
+    assert snd.notes().differ("ch", "q") in res_text
+    assert snd.notes().sound("initial", "ch").made not in res_text
 
 
 def test_word_list_filters_nfd_search_and_added_meaning_removal(app, tmp_path):

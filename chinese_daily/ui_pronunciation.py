@@ -48,7 +48,8 @@ class PronunciationMixin:
     """Course, Tones tab, tone questions, Sounds list/detail, Tone rules, Tone mistakes, explainers."""
 
     # ------------------------------------------------------------ explainers & tone questions
-    def _word_head(self, lay: QVBoxLayout, w: Word, audio: tuple[str, str] | None = None) -> None:
+    def _word_head(self, lay: QVBoxLayout, w: Word, audio: tuple[str, str] | None = None, *,
+                   human_only: bool = False) -> None:
         head = QHBoxLayout()
         head.setSpacing(18)
         head.addWidget(label(hanzi_html(w.hanzi, w.pinyin), 52, family=self.hanzi_font, wrap=False), 0, Qt.AlignTop)
@@ -57,10 +58,12 @@ class PronunciationMixin:
             f"<span style='color:{MUTED}'>{html.escape('; '.join(w.meanings[:2]))}</span>", 16,
         ), 1, Qt.AlignVCenter)
         lay.addLayout(head)
-        chips = QHBoxLayout()
-        chips.addWidget(self._audio_button(*(audio or ("word", w.id))))
-        chips.addStretch(1)
-        lay.addLayout(chips)
+        ref = audio or ("word", w.id)
+        if not human_only or self._has_human_audio(*ref):
+            chips = QHBoxLayout()
+            chips.addWidget(self._audio_button(*ref, human_only=human_only))
+            chips.addStretch(1)
+            lay.addLayout(chips)
 
     def render_explainer(self, step: Step) -> None:
         w = self.store.word(step.ref)
@@ -68,7 +71,7 @@ class PronunciationMixin:
         shown = [changes[i] for i in step.at if i in changes]
         self._card_top("Tones")
         lay = self._page(max_width=NARROW)
-        self._word_head(lay, w)
+        self._word_head(lay, w, human_only=True)
         say = self._drill_box(lay, w)
         lay.addSpacing(6)
         box, bl = t.frame("tint", margins=(20, 14, 20, 14), spacing=6)
@@ -98,7 +101,7 @@ class PronunciationMixin:
         lay.addStretch(1)
         self.primary = self._finish_explainer
         self._set_footer(say + [self._button("Got it  ⏎", self._finish_explainer, primary=True)])
-        self._autoplay("play_answers", "word", w.id)
+        self._autoplay("play_answers", "word", w.id, human_only=True)
 
     def _finish_explainer(self) -> None:
         self.session.finish_explain()
@@ -109,7 +112,7 @@ class PronunciationMixin:
         notes = snd.notes()
         self._card_top("Sounds")
         lay = self._page(max_width=WIDE)
-        self._word_head(lay, w)
+        self._word_head(lay, w, human_only=True)
         say = self._drill_box(lay, w)
         learned = [self.store.word(m.word_id) for m in self.store.all_memory() if m.learned]
 
@@ -149,7 +152,7 @@ class PronunciationMixin:
         lay.addStretch(1)
         self.primary = self._finish_sounds
         self._set_footer(say + [self._button("Got it  ⏎", self._finish_sounds, primary=True)])
-        self._autoplay("play_answers", "word", w.id)
+        self._autoplay("play_answers", "word", w.id, human_only=True)
 
     def _finish_sounds(self) -> None:
         self.session.finish_sound()
@@ -167,7 +170,7 @@ class PronunciationMixin:
             self._card_top("Tone question")
         self._show_tone()
         if not self.quiet:
-            self.speech.play(*audio)
+            self._speech_play(*audio, human_only=True)
 
     def _tone_slots_html(self, q: ToneAsk) -> str:
         slots = []
@@ -203,7 +206,7 @@ class PronunciationMixin:
         lay.addStretch(1)
         lay.addWidget(label("Which tones do you hear?", 14, align=Qt.AlignCenter))
         lay.addSpacing(6)
-        self._centred(lay, self._audio_button(*q.audio))
+        self._centred(lay, self._audio_button(*q.audio, human_only=True))
         lay.addSpacing(10)
         self._tone_slot_label = label(self._tone_slots_html(q), 30, align=Qt.AlignCenter)
         lay.addWidget(self._tone_slot_label)
@@ -421,7 +424,7 @@ class PronunciationMixin:
             out += [self.store.word(wid) for wid in self._course_examples[(kind, which)][: most - len(out)]]
         return out
 
-    def _example_rows(self, lay: QVBoxLayout, words: list[Word]) -> None:
+    def _example_rows(self, lay: QVBoxLayout, words: list[Word], *, human_only: bool = True) -> None:
         can_say = self.speaking_possible()
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
@@ -434,7 +437,8 @@ class PronunciationMixin:
             ])
             for column, cell in enumerate(cells):
                 grid.addWidget(cell, i, column)
-            grid.addWidget(self._audio_button("word", w.id, shortcut=False), i, 3)
+            if not human_only or self._has_human_audio("word", w.id):
+                grid.addWidget(self._audio_button("word", w.id, shortcut=False, human_only=human_only), i, 3)
             if can_say and self.store.speakable(w.id):
                 grid.addWidget(pill_button("Say it", lambda w=w: self._drill_word(w)), i, 4)
         grid.setColumnStretch(2, 1)
@@ -482,10 +486,14 @@ class PronunciationMixin:
                 head.addWidget(line, 0, Qt.AlignVCenter)
             head.addWidget(label(f"<span style='color:{TONE_COLOURS[tone]}'>{html.escape(sound.name)}</span>", 30,
                                  bold=True, wrap=False), 0, Qt.AlignVCenter)
-            head.addWidget(
-                pill_button("▶   " + TONE_EXAMPLES[which][1], lambda which=which: self.speech.play("tone", which)),
-                0, Qt.AlignVCenter,
-            )
+            if self._has_human_audio("tone", which):
+                head.addWidget(
+                    pill_button(
+                        "▶   " + TONE_EXAMPLES[which][1],
+                        lambda which=which: self._speech_play("tone", which, human_only=True),
+                    ),
+                    0, Qt.AlignVCenter,
+                )
         else:
             head.addWidget(label(html.escape(sound.name), 34, bold=True, wrap=False), 0, Qt.AlignVCenter)
         head.addStretch(1)
@@ -511,8 +519,9 @@ class PronunciationMixin:
         if words:
             lay.addSpacing(8)
             lay.addWidget(t.section("Words with it"))
-            self._example_rows(lay, words)
+            self._example_rows(lay, words, human_only=True)
             self.audio_refs = [("word", words[0].id)]
+            self._audio_human_only = True
         others = notes.taken_for(kind, which)
         if others:
             lay.addSpacing(10)
@@ -546,8 +555,9 @@ class PronunciationMixin:
         if words:
             lay.addSpacing(8)
             lay.addWidget(t.section("In your words"))
-            self._example_rows(lay, words)
+            self._example_rows(lay, words, human_only=True)
             self.audio_refs = [("word", words[0].id)]
+            self._audio_human_only = True
         lay.addStretch(1)
         self.primary = self.sound_list
         self._set_footer(say + [self._button("Back to the list  ⏎", self.sound_list, primary=True)])
@@ -917,10 +927,12 @@ class PronunciationMixin:
             row = QHBoxLayout()
             row.setSpacing(8)
             for n in ("1", "2", "3", "4"):
+                if not self._has_human_audio("tone", n):
+                    continue
                 hz, pin, _ = TONE_EXAMPLES[n]
                 row.addWidget(pill_button(
                     f"▶   {hz} {pin}",
-                    lambda n=n: self.speech.play("tone", n),
+                    lambda n=n: self._speech_play("tone", n, human_only=True),
                     colour=TONE_COLOURS[int(n)],
                     hanzi_font=self.hanzi_font,
                 ))

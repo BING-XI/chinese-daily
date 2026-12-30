@@ -325,7 +325,9 @@ def test_a_sound_units_page_says_what_is_said_in_its_place(app, tmp_path, monkey
     win.show_course()
     win.render_unit(crs.Unit("initial", "sh"))
     text = page_text(win)
-    assert win.page == "unit" and "HOW IT IS SAID" in text and "SAID IN ITS PLACE" in text and "curls up" in text
+    notes = snd.notes()
+    assert win.page == "unit" and "HOW IT IS SAID" in text and "SAID IN ITS PLACE" in text
+    assert notes.sound("initial", "sh").made in text and notes.differ("sh", "x") in text
     assert "THE FIVE TONES" not in text
     win._key_h()
     assert win.page == "course-hear" and "Which sound do you hear?" in page_text(win)

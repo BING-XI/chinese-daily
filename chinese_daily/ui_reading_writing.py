@@ -649,7 +649,7 @@ class ReadingWritingMixin:
             self._detect_reading_lookalikes(self.results)
             self.inputs = []
         self._render_result()
-        self._autoplay_tested("play_answers")
+        self._autoplay_tested("play_answers", human_only=(self.direction == "speak"))
 
     def _grade_writing(self, w: Word, drawing: DrawingResult | None, pinyin_box: QWidget | None,
                        meaning_boxes: list[QLineEdit], ms: int) -> Answer:
@@ -758,6 +758,7 @@ class ReadingWritingMixin:
                 cards.append(card)
             lay.addWidget(t.Columns(cards, min_width=CARD_WIDTH, most=4, spacing=(16, 16), stack=True))
             self.audio_refs = [("word", r.word.id) for r in results]
+            self._audio_human_only = all(r.direction == "speak" for r in results)
         lay.addStretch(1)
         QTimer.singleShot(0, self._open_folds)
 
@@ -793,8 +794,16 @@ class ReadingWritingMixin:
         chips = QHBoxLayout() if single else t.Flow(8)
         if single:
             chips.setSpacing(8)
+        human_only = r.direction == "speak"
+        listen_chips = (
+            [self._audio_button("word", w.id, shortcut=single, human_only=True)]
+            if (not human_only or self._has_human_audio("word", w.id))
+            else []
+        )
+        if not human_only:
+            listen_chips = [self._audio_button("word", w.id, shortcut=single)]
         for chip in [
-            self._audio_button("word", w.id, shortcut=single),
+            *listen_chips,
             *self._mine_buttons(r, shortcut=single),
             *self._chips(w, after=(r.direction, outcome.memory)),
         ]:
@@ -854,7 +863,11 @@ class ReadingWritingMixin:
             if r.said is not None:
                 tips = self._speaking_sound_tips(r)
                 if tips:
-                    rows.append(("How to say", None, label("<br>".join(tips), 10.5, INK)))
+                    body = "".join(
+                        f"<p style='margin:0 0 {5 if i < len(tips) - 1 else 0}px 0'>{tip}</p>"
+                        for i, tip in enumerate(tips)
+                    )
+                    rows.append(("How to say", None, label(body, 10.5, INK)))
             rows.append(("Score", r.score, ""))
             return rows
         if r.pinyin_asked:
@@ -974,12 +987,17 @@ class ReadingWritingMixin:
             differ = notes.differ(expected, heard_lbl)
             if sound is None and not differ:
                 continue
-            parts = []
-            if sound is not None:
-                parts.append(f"<b>{html.escape(sound.name)}</b>: {html.escape(sound.made)}")
             if differ:
-                parts.append(f"<span style='color:{MUTED}'>{html.escape(differ)}</span>")
-            tips.append(" ".join(parts))
+                heard_sound = notes.sound(kind, heard_lbl)
+                exp_name = sound.name if sound is not None else expected
+                heard_name = heard_sound.name if heard_sound is not None else heard_lbl
+                tips.append(
+                    f"<b>{html.escape(exp_name)}</b> "
+                    f"<span style='color:{MUTED}'>(heard as {html.escape(heard_name)})</span>: "
+                    f"{html.escape(differ)}"
+                )
+            elif sound is not None:
+                tips.append(f"<b>{html.escape(sound.name)}</b>: {html.escape(sound.made)}")
         return tips
 
     def _next_line(self, r: Answer, outcome) -> tuple[str, str]:

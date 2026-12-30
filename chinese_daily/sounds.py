@@ -84,36 +84,36 @@ def has(pinyin: str, kind: str, label: str) -> bool:
 # Self-contained pronunciation cues for Mandarin initials, finals, and deceptive pinyin spellings
 # that have no close English equivalent (shown on speaking tests and pronunciation course drills).
 ALIEN_INITIALS: dict[str, tuple[str, str]] = {
-    "j": ("j", "Tongue tip down behind the lower teeth, flat of the tongue against the roof of the mouth, lips spread, no puff of air; sharper and flatter than English ‘j’."),
-    "q": ("q", "Tongue tip down behind the lower teeth, flat of the tongue released with a strong puff of air and spread lips; never ‘kw’, and flatter than English ‘ch’."),
-    "x": ("x", "Tongue tip down behind the lower teeth, hiss softly over the flat of the tongue with spread lips; between ‘s’ and ‘sh’, never ‘ks’ or ‘z’."),
-    "zh": ("zh", "Curl the tongue tip up and back behind the tooth ridge, lips flat (not rounded), and release without a puff of air."),
-    "ch": ("ch", "Curl the tongue tip up and back behind the tooth ridge, lips flat (not rounded), and release with a strong puff of air."),
-    "sh": ("sh", "Curl the tongue tip up and back behind the tooth ridge and hiss with flat, unrounded lips; further back than English ‘sh’."),
-    "r": ("r", "Curl the tongue tip up and back as for ‘sh’ without touching the roof, turn the voice on, and keep the lips flat (not rounded like English ‘red’)."),
-    "z": ("z", "Unvoiced ‘ds’ as in ‘kids’, tongue tip behind the upper teeth, no puff of air; not the buzzing English ‘z’."),
-    "c": ("c", "Strongly puffed ‘ts’ as in ‘cats’, tongue tip behind the upper teeth; never ‘k’ or ‘s’."),
-    "h": ("h", "Raise the back of the tongue towards the soft palate for a raspy breath; rougher than English ‘h’, closer to Scottish ‘loch’."),
+    "j": ("j", "Keep your tongue tip down behind your lower teeth, press the flat of your tongue to the roof of your mouth with spread lips, and release with no puff of air. It sounds flatter and sharper than English ‘j’."),
+    "q": ("q", "Keep your tongue tip down behind your lower teeth, press the flat of your tongue to the roof of your mouth with spread lips, and release with a strong puff of air. It is flatter than English ‘ch’ and never sounds like ‘kw’."),
+    "x": ("x", "Keep your tongue tip down behind your lower teeth, spread your lips, and breathe a soft hiss over the flat of your tongue. It sits between English ‘s’ and ‘sh’, never ‘ks’ or ‘z’."),
+    "zh": ("zh", "Curl your tongue tip up and back behind the tooth ridge, keep your lips flat rather than rounded, and release without a puff of air."),
+    "ch": ("ch", "Curl your tongue tip up and back behind the tooth ridge, keep your lips flat rather than rounded, and release with a strong puff of air."),
+    "sh": ("sh", "Curl your tongue tip up and back behind the tooth ridge and hiss with flat, unrounded lips. Your tongue sits further back than in English ‘sh’."),
+    "r": ("r", "Curl your tongue tip up and back to the same spot as ‘sh’ without touching the roof of your mouth, turn your voice on, and keep your lips flat instead of rounding them as in English ‘red’."),
+    "z": ("z", "Press your tongue tip behind your upper teeth and release it without voicing or a puff of air, like the ‘ds’ in ‘kids’ rather than a buzzing English ‘z’."),
+    "c": ("c", "Press your tongue tip behind your upper teeth and release it with a strong puff of air, like the ‘ts’ in ‘cats’, never ‘k’ or ‘s’."),
+    "h": ("h", "Raise the back of your tongue towards your soft palate and breathe out with a light rasp, rougher than English ‘h’ and closer to Scottish ‘loch’."),
 }
 
 ALIEN_FINALS: dict[str, tuple[str, str]] = {
-    "ii": ("i (after z, c, s)", "Not ‘ee’: hold the tongue behind the upper teeth where z, c, or s left it and voice a buzzed ‘zz’ with spread lips."),
-    "iii": ("i (after zh, ch, sh, r)", "Not ‘ee’: hold the tongue curled back where zh, ch, sh, or r left it and voice straight through with flat, unrounded lips."),
-    "v": ("ü", "Say ‘ee’ as in ‘see’ while rounding your lips tightly as for ‘oo’, keeping the tongue forward."),
-    "ve": ("üe", "Brief ‘ü’ (rounded ‘ee’) gliding into the ‘e’ of ‘bed’."),
-    "van": ("üan", "Brief ‘ü’ (rounded ‘ee’) gliding into ‘en’ as in ‘bed’ + ‘n’, not ‘oo-ahn’."),
-    "vn": ("ün", "Rounded ‘ee’ (‘ü’) followed directly by ‘n’."),
-    "e": ("e", "Say ‘o’ with the tongue pulled back, then spread your lips apart without moving the tongue; not ‘eh’ or ‘ee’."),
-    "er": ("er", "Relaxed mid vowel while curling the tongue tip up and back."),
-    "ian": ("ian / yan", "Written with ‘a’ but said with ‘e’: a brief ‘i’ gliding into ‘en’ (rhymes with ‘yen’, not ‘ee-ahn’)."),
-    "ui": ("ui", "Hidden ‘e’ in the middle: a brief ‘u’ gliding into ‘ei’ (sounds like ‘way’, not ‘oo-ee’)."),
-    "iou": ("iu", "Hidden ‘o’ in the middle: a brief ‘i’ gliding into ‘ou’ (sounds like ‘yoh’, not ‘ee-oo’)."),
-    "un": ("un", "Hidden ‘e’ in the middle: a brief ‘u’ gliding into ‘en’ (like ‘wun’, not ‘oon’)."),
-    "iong": ("iong / yong", "Starts with rounded ‘ü’ (not ‘i’), gliding into ‘ong’."),
-    "o": ("o (after b, p, m, f)", "Hidden ‘u’ glide before the ‘o’: sounds like ‘wo’ (as in ‘bwo’, ‘mwo’), not a plain English ‘o’."),
+    "ii": ("i (after z, c, s)", "This is not ‘ee’. Leave your tongue tip behind your upper teeth where ‘z’, ‘c’, or ‘s’ placed it, spread your lips, and voice a steady buzz."),
+    "iii": ("i (after zh, ch, sh, r)", "This is not ‘ee’. Keep your tongue tip curled back where ‘zh’, ‘ch’, ‘sh’, or ‘r’ placed it, hold your lips flat rather than rounded, and voice straight through."),
+    "v": ("ü", "Say ‘ee’ as in ‘see’, then round your lips tightly as if saying ‘oo’ without moving your tongue back."),
+    "ve": ("üe", "Start with a brief ‘ü’ (‘ee’ with rounded lips) and glide into the ‘e’ of ‘bed’."),
+    "van": ("üan", "Start with a brief ‘ü’ (‘ee’ with rounded lips) and glide into ‘en’ as in ‘bed’ plus ‘n’, not ‘oo-ahn’."),
+    "vn": ("ün", "Say ‘ü’ (‘ee’ with rounded lips) and finish straight on ‘n’."),
+    "e": ("e", "Say a rounded ‘o’ with your tongue pulled back, then spread your lips flat without moving your tongue. It sounds like a tense ‘uh’, not ‘eh’ or ‘ee’."),
+    "er": ("er", "Say a relaxed ‘uh’ vowel in the middle of your mouth while curling your tongue tip up and back, closer to an American ‘er’."),
+    "ian": ("ian / yan", "Although pinyin writes an ‘a’, you say ‘e’ as in ‘bed’. Glide from a brief ‘ee’ into ‘en’ so it rhymes with ‘yen’, not ‘ee-ahn’."),
+    "ui": ("ui", "There is an unspoken ‘e’ in the middle, so glide from a brief ‘oo’ into ‘ay’ (like ‘way’, not ‘oo-ee’)."),
+    "iou": ("iu", "There is an unspoken ‘o’ in the middle, so glide from a brief ‘ee’ into ‘oh’ (like ‘yoh’, not ‘ee-oo’)."),
+    "un": ("un", "There is an unspoken ‘e’ in the middle, so glide from a brief ‘oo’ into ‘uhn’ (like ‘wun’, not ‘oon’)."),
+    "iong": ("iong / yong", "Start with a brief rounded ‘ü’ rather than a flat ‘ee’, and glide into ‘ong’."),
+    "o": ("o (after b, p, m, f)", "Add a brief ‘oo’ glide before the ‘o’ so it sounds like ‘wo’ (as in ‘bwo’ or ‘mwo’), rather than a plain English ‘o’."),
 }
-NEUTRAL_E_TIP = ("e (neutral)", "Short, light ‘uh’ like the ‘a’ in ‘sofa’; keep it brief and unrounded.")
-ERHUA_TIP = ("-r (erhua)", "Curl the tongue tip up and back at the end of the syllable so the ‘r’ blends straight into the vowel.")
+NEUTRAL_E_TIP = ("e (neutral)", "Say a short, light ‘uh’ like the ‘a’ in ‘sofa’, keeping it brief and your lips unrounded.")
+ERHUA_TIP = ("-r (erhua)", "Curl your tongue tip up and back at the end of the syllable so the ‘r’ blends straight into the vowel.")
 
 
 def alien_tips(pinyins: list[str]) -> list[tuple[str, str]]:

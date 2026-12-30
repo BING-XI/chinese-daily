@@ -3,20 +3,20 @@
 
 [intro]
 text = """
-Mandarin syllables are said with tones which are just as important as the vowels and consonants themselves. Tones change meaning: mā 妈 is ‘mother’, má 麻 ‘hemp’, mǎ 马 ‘horse’ and mà 骂 ‘to scold’.
+Mandarin syllables are spoken with tones that are just as important as the vowels and consonants themselves. Changing the tone changes the word, so mā 妈 means ‘mother’, má 麻 means ‘hemp’, mǎ 马 means ‘horse’, and mà 骂 means ‘to scold’.
 
 Tone 1 is high and level.
 Tone 2 rises.
 Tone 3 is low, dipping at the bottom.
-Tone 4 falls.
-Tone 5, the neutral tone, is short and light, and comes only after other syllables.
+Tone 4 falls sharply.
+Tone 5, the neutral tone, is short and light, and only appears after another syllable.
 
-Tones are mainly pitch; the neutral tone is also shorter and lighter.
+Tones are mainly pitch, while the neutral tone is also shorter and lighter.
 """
 
 [listen]
-1 = "High, level and even. The first of two first-tone syllables is often a little lower and shorter."
-4 = "Listen for a sharp drop from high to low, like a firm ‘No!’. It is the shortest of the four tones, and the fall is over quickly."
-2 = "Listen for a climb from the middle of the voice to the top, like the end of a surprised ‘What?’. The vowel ends higher than it starts."
-3 = "Listen for the lowest voice of the four, often with a creak in it. Said alone it may rise again at the very end, but what gives it away is how low it goes first."
-5 = "Listen to the second syllable. A neutral one is short and light and has no shape of its own: it takes its pitch from the syllable before. A full tone rises, falls or holds level, and lasts as long as the first syllable."
+1 = "Listen for a high, steady pitch that stays level from start to finish. When two first-tone syllables come in a row, the first is often slightly lower and shorter."
+4 = "Listen for a sharp drop from high to low, like a firm ‘No!’. It is the shortest of the four main tones, so the fall finishes quickly."
+2 = "Listen for a steady rise from the middle of the voice to the top, like a surprised ‘What?’. The syllable finishes clearly higher than it started."
+3 = "Listen for the lowest pitch of the four tones, often with a slight creak. When a third tone stands alone, it may rise again at the very end, but you can still spot it by how low it drops first."
+5 = "Listen to the second syllable. A neutral syllable is short and light and borrows its pitch from the syllable before it, whereas a full tone rises, falls, or holds level and lasts about as long as the first syllable."
