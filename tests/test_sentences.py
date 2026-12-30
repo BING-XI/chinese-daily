@@ -88,6 +88,8 @@ def window(app, store, **settings):
     win.resize(900, 900)
     win.open()
     win.start()
+    win.keepable = False
+    win.kept.clear()
     return win
 
 
@@ -102,11 +104,11 @@ def test_a_sentences_page_asks_for_its_english_and_marks_it(app, store):
     win.render()
     assert win.title.text() == "Sentence" and win.sentence_box.placeholderText() == "English"
     assert html.escape(sent.en) not in page_text(win)
-    assert footer_buttons(win) == {"Check  ⏎": False}
+    assert footer_buttons(win) == {"Check  ⏎": False, **({"Back": True} if win.kept else {})}
     win._enter()  # untouched page within TEST_PAUSE: accidental Enter is blocked
     assert win.sentence_try is None
     win.sentence_box.setText(sent.en)
-    assert footer_buttons(win) == {"Check  ⏎": True}  # typing unlocks Check immediately
+    assert footer_buttons(win) == {"Check  ⏎": True, **({"Back": True} if win.kept else {})}  # typing unlocks Check immediately
     win._enter()  # typed answer checks immediately without waiting for TEST_PAUSE
     assert win.sentence_try.mark == 1.0 and "Your English" in page_text(win)
     assert rich("<b>✓&nbsp;100%</b>") in page_text(win)  # the share of its content words (their request of 2026-12-15)
