@@ -1373,5 +1373,79 @@ def test_hidpi_seal_renders_at_live_dpr(app, tmp_path, monkeypatch):
     assert not win.seal.grab().isNull()
 
 
+def test_accept_and_add_meaning_available_when_pinyin_is_wrong_and_prefill_keeps_accepted(app, tmp_path):
+    from chinese_daily import meaning as mn
+
+    kuai = "L1-0204"  # 快 kuài
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    day = store.study_day()
+    store.learn(kuai, day - timedelta(days=3))
+    store.learn(WO, day - timedelta(days=3))
+
+    # 快 accepts both "swift" and "fast" automatically via content/plain_meanings.toml
+    w_kuai = store.word(kuai)
+    assert mn.grade_box(w_kuai.answers(), "swift", w_kuai.uses) == 1.0
+    assert mn.grade_box(w_kuai.answers(), "fast", w_kuai.uses) == 1.0
+    assert w_kuai.meanings == ["rapid", "quick", "speed", "rate"]
+
+    # Wrong pinyin sounds ("kei2") + rejected meaning ("brisk") still offer Accept and Add
+    win = make_window(app, store)
+    win.session.queue = [Step("test", kuai), Step("test", WO)]
+    win.session._group = [win.session.queue[0]]
+    win.start()
+    pbox, mboxes = win.inputs[0]
+    pbox.setText("kei2")
+    mboxes[0].setText("brisk")
+    win.shown_at -= 2
+    win._check()
+    r, = win.results
+    assert not r.pinyin_ok and not r.pinyin_half and r.score == 0.0
+    assert footer_texts(win)[:2] == ["Accept my meaning  ·  A", "Add my meaning  ·  ⇧A"]
+
+    # Accepting the meaning raises the score from 0% to 32% while keeping the word repeating in the round
+    win.accept_meaning()
+    assert r.boxes[0].mark == 1.0 and r.boxes[0].accepted and r.meaning_ok == 1.0
+    assert r.score == pytest.approx(0.32)
+    assert "Again in this round" in page_text(win)
+    assert footer_texts(win) == ["Next  ⏎"]
+    win._next()
+    assert any(st.ref == kuai for st in win.session.queue)
+
+    # On the re-test, the accepted meaning is pre-filled read-only and still grades 1.0 when pinyin is fixed
+    win.session.queue = [Step("test", kuai)]
+    win.session._group = [win.session.queue[0]]
+    win.render()
+    pbox, mboxes = win.inputs[0]
+    assert mboxes[0].text() == "brisk" and mboxes[0].isReadOnly()
+    pbox.setText("kuai4")
+    win.shown_at -= 2
+    win._check()
+    r, = win.results
+    assert r.score == 1.0 and r.meaning_ok == 1.0 and r.boxes[0].mark == 1.0 and r.boxes[0].accepted
+    win._next()
+
+    # Add my meaning also works when pinyin is wrong, including via Back look-back regrade
+    store2 = Store(progress_path=tmp_path / "p2.sqlite")
+    store2.learn(kuai, day - timedelta(days=3))
+    store2.learn(WO, day - timedelta(days=3))
+    win2 = make_window(app, store2)
+    win2.session.queue = [Step("test", kuai), Step("test", WO)]
+    win2.session._group = [win2.session.queue[0]]
+    win2.start()
+    pbox, mboxes = win2.inputs[0]
+    pbox.setText("kei2")
+    mboxes[0].setText("brisk")
+    win2.shown_at -= 2
+    win2._check()
+    win2._next()
+    win2._go_back()
+    assert footer_texts(win2)[:2] == ["Accept my meaning  ·  A", "Add my meaning  ·  ⇧A"]
+    win2.add_meaning()
+    assert store2.word(kuai).added == ["brisk"]
+    assert store2.attempts(kuai, day) == [pytest.approx(0.32)]
+    assert any(st.ref == kuai for st in win2.session.queue)
+
+
+
 
 

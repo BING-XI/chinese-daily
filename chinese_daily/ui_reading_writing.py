@@ -657,6 +657,9 @@ class ReadingWritingMixin:
         res = py.check(w.pinyin, typed, self.settings.test_tones, hanzi=w.hanzi) if typed else None
         raw_meanings = [box.text().strip() for box in meaning_boxes]
         boxes = self._grade_meanings(w, raw_meanings)
+        for box, edit in zip(boxes, meaning_boxes):
+            if edit.isReadOnly() and box.text and box.mark < 1:
+                box.mark, box.again, box.accepted = 1.0, False, True
         swapped = False
         # Swapped-input guard: flag if the user typed the word's pinyin into a meaning-only box.
         if self.prompt == "pinyin" and boxes and mean_mark(boxes, 0.0) == 0.0:
@@ -695,18 +698,22 @@ class ReadingWritingMixin:
         read_pinyin = pinyin_box is not None
         typed = pinyin_box.text().strip() if read_pinyin else ""
         glosses = [box.text().strip() for box in meaning_boxes]
+        locked = [box.isReadOnly() for box in meaning_boxes]
 
-        def grade(pinyin: str, glosses: list[str]):
+        def grade(pinyin: str, glosses: list[str], locked_boxes: list[bool]):
             res = py.check(w.pinyin, pinyin, self.settings.test_tones, hanzi=w.hanzi) if pinyin else None
             ok = bool(res and res.all_ok)
             half = bool(res and res.sounds_ok and not ok)
             boxes = self._grade_meanings(w, glosses)
+            for box, is_locked in zip(boxes, locked_boxes):
+                if is_locked and box.text and box.mark < 1:
+                    box.mark, box.again, box.accepted = 1.0, False, True
             return res, ok, half, boxes, reading_score(res, mean_mark(boxes, 1.0), read_pinyin)
 
-        graded = grade(typed, glosses)
+        graded = grade(typed, glosses, locked)
         swapped = False
-        if read_pinyin and len(glosses) == 1 and typed and glosses[0]:
-            other = grade(glosses[0], [typed])
+        if read_pinyin and len(glosses) == 1 and typed and glosses[0] and not locked[0]:
+            other = grade(glosses[0], [typed], [False])
             if other[4] > graded[4]:
                 graded, swapped, typed = other, True, glosses[0]
         res, pinyin_ok, pinyin_half, boxes, _ = graded
@@ -1105,10 +1112,7 @@ class ReadingWritingMixin:
 
     @staticmethod
     def _meaning_to_accept(r: Answer) -> bool:
-        return (
-            (r.pinyin_ok or r.pinyin_half or not r.pinyin_asked)
-            and any(box.text and box.mark < 1 for box in r.boxes)
-        )
+        return any(box.text and box.mark < 1 for box in r.boxes)
 
     @staticmethod
     def _accept_label(r: Answer) -> str:

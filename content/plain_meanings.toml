@@ -2622,3 +2622,7 @@ accept = ["joy"]
 [[meaning]]
 id = "L4-0317"  # 好 hào
 accept = ["to tend to", "tend to", "take an interest in"]
+
+[[meaning]]
+id = "L1-0204"  # 快
+accept = ["fast", "swift"]
