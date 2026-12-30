@@ -16,13 +16,32 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
-      - name: Install system fonts and Qt headless libraries
+      - name: Install Qt headless libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            fonts-noto-core fonts-noto-cjk fonts-noto-cjk-extra \
+            fonts-noto-core \
             libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libpulse0
+      - name: Cache Noto CJK variable fonts
+        id: noto-cjk-vf
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts/noto-cjk-vf
+          key: noto-cjk-vf-serif2.003-sans2.004
+      - name: Install Noto CJK variable fonts
+        run: |
+          mkdir -p ~/.local/share/fonts/noto-cjk-vf
+          if [ ! -s ~/.local/share/fonts/noto-cjk-vf/NotoSerifCJK-VF.ttc ]; then
+            curl -fsSL -o ~/.local/share/fonts/noto-cjk-vf/NotoSerifCJK-VF.ttc \
+              https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/Variable/OTC/NotoSerifCJK-VF.otf.ttc
+          fi
+          if [ ! -s ~/.local/share/fonts/noto-cjk-vf/NotoSansCJK-VF.ttc ]; then
+            curl -fsSL -o ~/.local/share/fonts/noto-cjk-vf/NotoSansCJK-VF.ttc \
+              https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/Variable/OTC/NotoSansCJK-VF.otf.ttc
+          fi
           fc-cache -f
+          fc-match "Noto Serif CJK SC"
+          fc-match "Noto Sans CJK SC"
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
