@@ -9,6 +9,7 @@ import os
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
 
+from . import hearing
 from .paths import PROJECT, VENV_PYTHON, model_cached
 from .tts import REPO_ID, audio_path
 
@@ -53,9 +54,10 @@ class Speech(QObject):
     ready = Signal(str, str)  # kind, ref
     finished = Signal()  # emitted when playback (or a queued sequence) finishes or cannot play
 
-    def __init__(self, voice: str, parent=None):
+    def __init__(self, voice: str, parent=None, accent: str = "northeastern"):
         super().__init__(parent)
         self.voice = voice
+        self.accent = accent
         self._output_name = ""
         self.output = QAudioOutput(self)
         self.player = QMediaPlayer(self)
@@ -64,7 +66,9 @@ class Speech(QObject):
         self._devices.audioOutputsChanged.connect(self._on_outputs_changed)
         self.proc: QProcess | None = None
         self.waiting_to_play: tuple[str, str] | None = None
+        self._waiting_prefer_verified: bool = True
         self.sequence: list[tuple[str, str]] = []  # clips still to play after this one
+        self._word_cycle: dict[str, int] = {}  # next verified recording index per word_id
         self.player.mediaStatusChanged.connect(self._status)
         self.player.errorOccurred.connect(self._player_error)
         self.pause = QTimer(self, singleShot=True, interval=SEQUENCE_PAUSE_MS, timeout=self._play_next)
@@ -93,17 +97,33 @@ class Speech(QObject):
             self.failed.clear()
             self.voice = voice
 
+    def set_accent(self, accent: str) -> None:
+        """Switch preferred verified word-clip accent (`"northeastern"` or `""`)."""
+        if accent != self.accent:
+            self.accent = accent
+            self._word_cycle.clear()
+
+    def word_paths(self, ref: str) -> list[str]:
+        """Verified human and cloned-voice clip paths for a word, in playback order."""
+        return [str(c.path) for c in hearing.word_clips(str(ref), self.accent)]
+
     def path(self, kind: str, ref) -> str:
         """The clip's file; for the kind "file", `ref` is the file itself (a recording)."""
-        return str(ref) if kind == "file" else str(audio_path(kind, ref, self.voice))
+        if kind == "file":
+            return str(ref)
+        if kind == "word":
+            verified = self.word_paths(str(ref))
+            if verified:
+                return verified[0]
+        return str(audio_path(kind, ref, self.voice))
 
     def has(self, kind: str, ref) -> bool:
         return os.path.exists(self.path(kind, ref))
 
-    def play(self, kind: str, ref) -> bool:
+    def play(self, kind: str, ref, *, prefer_verified: bool = True) -> bool:
         self.sequence = []
         self.pause.stop()
-        return self._play(kind, ref)
+        return self._play(kind, ref, prefer_verified=prefer_verified)
 
     def play_all(self, items: list[tuple[str, str]]) -> None:
         """Play clips one after another."""
@@ -145,7 +165,15 @@ class Speech(QObject):
         if self.sequence:
             self._play(*self.sequence.pop(0))
 
-    def _play(self, kind: str, ref) -> bool:
+    def _start_file(self, file_path: str) -> None:
+        url = QUrl.fromLocalFile(file_path)
+        self.player.stop()
+        if self.player.source() == url:
+            self.player.setSource(QUrl())
+        self.player.setSource(url)
+        self.player.play()
+
+    def _play(self, kind: str, ref, *, prefer_verified: bool = True) -> bool:
         ref = str(ref)
         if (kind, ref) in self.failed:
             self.waiting_to_play = None
@@ -154,14 +182,18 @@ class Speech(QObject):
             else:
                 self.finished.emit()
             return False
-        if self.has(kind, ref):
+        if kind == "word" and prefer_verified:
+            verified = self.word_paths(ref)
+            if verified:
+                idx = self._word_cycle.get(ref, 0) % len(verified)
+                self._word_cycle[ref] = idx + 1
+                self.waiting_to_play = None
+                self._start_file(verified[idx])
+                return True
+        tts_path = str(ref) if kind == "file" else str(audio_path(kind, ref, self.voice))
+        if os.path.exists(tts_path):
             self.waiting_to_play = None
-            url = QUrl.fromLocalFile(self.path(kind, ref))
-            self.player.stop()
-            if self.player.source() == url:
-                self.player.setSource(QUrl())
-            self.player.setSource(url)
-            self.player.play()
+            self._start_file(tts_path)
             return True
         if kind == "file":
             self.failed.add((kind, ref))
@@ -173,7 +205,8 @@ class Speech(QObject):
                 self.finished.emit()
             return False
         self.waiting_to_play = (kind, ref)
-        self.request(kind, ref, urgent=True)
+        self._waiting_prefer_verified = prefer_verified
+        self.request(kind, ref, urgent=True, allow_verified=prefer_verified)
         return False
 
     def stop(self) -> None:
@@ -249,9 +282,13 @@ class Speech(QObject):
             self._stderr_tail = (getattr(self, "_stderr_tail", "") + text)[-2048:]
             log.debug(text)
 
-    def request(self, kind: str, ref, urgent: bool = False) -> None:
+    def request(self, kind: str, ref, urgent: bool = False, *, allow_verified: bool = True) -> None:
         ref = str(ref)
-        if kind == "file" or self.has(kind, ref) or (kind, ref) in self.failed:
+        if kind == "file" or (kind, ref) in self.failed:
+            return
+        if allow_verified and self.has(kind, ref):
+            return
+        if not allow_verified and os.path.exists(str(audio_path(kind, ref, self.voice))):
             return
         p = self._ensure_proc()
         if p is None:
@@ -279,7 +316,7 @@ class Speech(QObject):
                 kind, ref = msg["done"].split("/", 1)
                 self.ready.emit(kind, ref)
                 if self.waiting_to_play == (kind, ref):
-                    self._play(kind, ref)
+                    self._play(kind, ref, prefer_verified=self._waiting_prefer_verified)
             elif "error" in msg:
                 kind, ref = msg["error"].split("/", 1)
                 self.failed.add((kind, ref))

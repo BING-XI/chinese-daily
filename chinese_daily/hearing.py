@@ -89,24 +89,95 @@ def tone_of(pinyin: str) -> int | None:
 
 
 _loaded: dict[tuple[str, float], list[Clip]] = {}
+_by_word: dict[tuple[str, float], dict[str, list[Clip]]] = {}
+_voices: dict[tuple[str, float], dict[str, dict]] = {}
+
+# Alternate female and male educated Northeastern voices on repeated Listen presses.
+PREFERRED_ACCENT_ORDER = (
+    "cloned-ne-F1", "cloned-ne-M1",
+    "cloned-ne-F2", "cloned-ne-M2",
+    "cloned-ne-F3", "cloned-ne-M3",
+)
+
+
+def speaker_of(voice: str) -> str:
+    """Base speaker identifier for a voice key (`recorded-X` / `cloned-X` -> `X`)."""
+    for prefix in ("recorded-", "cloned-"):
+        if voice.startswith(prefix):
+            return voice[len(prefix):]
+    return voice
+
+
+def _load_index() -> tuple[list[Clip], dict[str, list[Clip]], dict[str, dict]]:
+    try:
+        key = (str(INDEX), INDEX.stat().st_mtime)
+    except OSError:
+        return [], {}, {}
+    if key not in _loaded:
+        try:
+            data = json.loads(INDEX.read_text(encoding="utf-8"))
+            rows = data["clips"]
+            voice_meta = data.get("voices") or {}
+        except (OSError, ValueError, KeyError):
+            return [], {}, {}
+        all_clips = [Clip(r["word_id"], r["hanzi"], r["pinyin"], r["voice"], r["file"],
+                          tuple(tuple(t) for t in r["tones"]) if r.get("tones") else None,
+                          tuple(tuple(s) for s in r["pitch"]) if r.get("pitch") else None) for r in rows]
+        grouped: dict[str, list[Clip]] = defaultdict(list)
+        for clip in all_clips:
+            grouped[clip.word_id].append(clip)
+        _loaded.clear()
+        _by_word.clear()
+        _voices.clear()
+        _loaded[key] = all_clips
+        _by_word[key] = dict(grouped)
+        _voices[key] = voice_meta if isinstance(voice_meta, dict) else {}
+    return _loaded[key], _by_word[key], _voices[key]
+
+
+def voice_accent(voice: str) -> str:
+    """Accent tag recorded for `voice` in index.json (for example `"northeastern"`), or `""`."""
+    meta = _load_index()[2].get(voice)
+    return str(meta.get("accent", "")) if isinstance(meta, dict) else ""
 
 
 def clips() -> list[Clip]:
     """Every clip in the index ([] before tools/make_hearing_clips.py has run)."""
-    try:
-        key = (str(INDEX), INDEX.stat().st_mtime)
-    except OSError:
+    return _load_index()[0]
+
+
+def _dedup_speakers(items: list[Clip]) -> list[Clip]:
+    seen: set[str] = set()
+    out: list[Clip] = []
+    for clip in items:
+        spk = speaker_of(clip.voice)
+        if spk in seen:
+            continue
+        seen.add(spk)
+        out.append(clip)
+    return out
+
+
+def word_clips(word_id: str, accent: str = "northeastern") -> list[Clip]:
+    """Verified clips available on disk for `word_id`, ordered for word playback. When `accent` is
+    set and clips with that accent tag exist, returns those (alternating female/male voices);
+    otherwise falls back to real human recordings first, then verified cloned voices."""
+    _, by_word, voice_meta = _load_index()
+    found = [c for c in by_word.get(word_id, ()) if c.path.exists()]
+    if not found:
         return []
-    if key not in _loaded:
-        try:
-            rows = json.loads(INDEX.read_text(encoding="utf-8"))["clips"]
-        except (OSError, ValueError, KeyError):
-            return []
-        _loaded.clear()
-        _loaded[key] = [Clip(r["word_id"], r["hanzi"], r["pinyin"], r["voice"], r["file"],
-                             tuple(tuple(t) for t in r["tones"]) if r.get("tones") else None,
-                             tuple(tuple(s) for s in r["pitch"]) if r.get("pitch") else None) for r in rows]
-    return _loaded[key]
+    if accent:
+        matched = [
+            c for c in found
+            if isinstance(voice_meta.get(c.voice), dict) and voice_meta[c.voice].get("accent") == accent
+        ]
+        if matched:
+            rank = {v: i for i, v in enumerate(PREFERRED_ACCENT_ORDER)}
+            matched.sort(key=lambda c: (0 if falls(c) else 1, rank.get(c.voice, 99), c.voice))
+            return _dedup_speakers(matched)
+    preferred = [c for c in found if c.voice not in DEPRIORITISED_VOICES] or found
+    preferred.sort(key=lambda c: (0 if c.voice.startswith("recorded-") else 1, 0 if falls(c) else 1, c.voice))
+    return _dedup_speakers(preferred)
 
 
 def unbegun(store) -> list[Clip]:

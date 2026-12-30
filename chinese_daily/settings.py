@@ -10,6 +10,7 @@ from .news import DEFAULT_FEED_URLS
 from .paths import SETTINGS_FILE
 
 PAD_STYLES = ("font", "brush")  # Settings.pad_style
+WORD_ACCENTS = ("northeastern", "")  # Settings.word_accent ("": mixed standard Mandarin)
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Settings:
     reminder_times: list[str] = field(default_factory=lambda: ["19:00", "21:30"])
     day_starts_hour: int = 4  # a study day runs from 04:00 to 04:00
     voice: str = "zf_001"
+    word_accent: str = "northeastern"  # preferred verified word-clip accent ("northeastern" or "")
     volume: int = 100  # per cent
     audio_output: str = ""  # a sound output by its system name; empty for the system default
     play_new_words: bool = True  # play the word by itself on these pages
@@ -89,6 +91,8 @@ class Settings:
         s.news_in_rounds = bool(s.news_in_rounds)
         if s.pad_style not in PAD_STYLES:
             s.pad_style = "font"
+        if s.word_accent not in WORD_ACCENTS:
+            s.word_accent = cls.word_accent
         if not isinstance(s.pen_display, str):
             s.pen_display = ""
         if not isinstance(s.grading_server, str) or not s.grading_server.strip():

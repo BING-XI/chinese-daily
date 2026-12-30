@@ -360,6 +360,7 @@ class Speaker:
 
 def prefetch_list(settings: Settings, upcoming: int, store=None) -> list[tuple[str, str]]:
     """Words to test today, today's new words, and the next new words."""
+    from . import hearing
     from .store import Store
 
     store = store or Store(day_start_hour=settings.day_starts_hour)
@@ -369,7 +370,7 @@ def prefetch_list(settings: Settings, upcoming: int, store=None) -> list[tuple[s
     ids += store.next_new(upcoming)
     seen, out = set(), []
     for i in ids:
-        if i not in seen and not audio_path("word", i, settings.voice).exists():
+        if i not in seen and not hearing.word_clips(i) and not audio_path("word", i, settings.voice).exists():
             seen.add(i)
             out.append(("word", i))
     return out

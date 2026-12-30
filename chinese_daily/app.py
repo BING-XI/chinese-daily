@@ -44,6 +44,8 @@ class TrayApp:
         self.settings = Settings.load()
         self.store = Store(day_start_hour=self.settings.day_starts_hour)
         self.speech = Speech(self.settings.voice)
+        if hasattr(self.speech, "set_accent"):
+            self.speech.set_accent(self.settings.word_accent)
         self.speech.configure(self.settings.volume, self.settings.audio_output)
         self.hour = ""
         self.another_hare()  # before the window is made, so that it shows this icon

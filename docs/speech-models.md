@@ -2,9 +2,11 @@
 
 This document describes the local models used for speech synthesis and speech recognition, how they resolve cached files, and how they run in background processes. Speaking test scoring is covered in [Speaking, tones and sounds](speaking.md); CLI commands for audio tools are in [Building, testing and tools](development.md).
 
-## Text to speech
+## Text to speech and verified word recordings
 
-Spoken Mandarin audio is generated locally by Kokoro v1.1-zh (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0) in a dedicated background process (`python -m chinese_daily.tts`). The model loads from the Hugging Face Hub cache (`chinese_daily/paths.py:hf_hub_cache`), resolved in this order:
+For individual words, `chinese_daily/audio.py` prefers verified native recordings and Qwen3-TTS cloned clips indexed in `data/audio/hearing/index.json` (`hearing.word_clips`) before falling back to Kokoro TTS. When **Word accent** in Settings is set to **Northeastern / Harbin Putonghua** (`word_accent = "northeastern"`, the default), verified Northeastern Putonghua voices play first in alternating female/male order, falling back to real Lingua Libre human recordings and general verified clones where no Northeastern clip exists yet, and cycling through each word's voices on repeated playback. `tts.prefetch_list` skips words that already have verified clips.
+
+Spoken Mandarin audio for sentences, news, poems, comparison examples, and unindexed fallback words is generated locally by Kokoro v1.1-zh (`hexgrad/Kokoro-82M-v1.1-zh`, Apache 2.0) in a dedicated background process (`python -m chinese_daily.tts`). The model loads from the Hugging Face Hub cache (`chinese_daily/paths.py:hf_hub_cache`), resolved in this order:
 
 1. `HF_HUB_CACHE`, if set;
 2. `HF_HOME/hub`, if `HF_HOME` is set;

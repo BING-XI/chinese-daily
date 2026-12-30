@@ -18,3 +18,4 @@ __pycache__/
 !/data/audio/
 /data/audio/*
 !/data/audio/hearing/
+/data/audio/hearing/new/

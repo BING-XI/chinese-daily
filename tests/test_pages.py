@@ -596,7 +596,7 @@ def test_the_fields_of_settings_end_at_one_edge(app, store):
         QApplication.processEvents()
     page = win.scroll.widget()
     fields = [w for w in page.findChildren(QWidget) if isinstance(w, (QComboBox, QLineEdit)) and w.objectName() == "field"]
-    assert len(fields) == 10  # Writing pad since 2026-12-11; Model & server since 2026-12-15; News RSS feeds since 2026-12-25; Pen display since 2026-12-29
+    assert len(fields) == 11  # Writing pad 2026-12-11; Model & server 12-15; News RSS feeds 12-25; Pen display 12-29; Word accent 12-30
     assert len({w.mapTo(page, QPoint(w.width(), 0)).x() for w in fields}) == 1
 
 

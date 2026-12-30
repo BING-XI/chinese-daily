@@ -28,10 +28,12 @@ from chinese_daily import hearing  # noqa: E402
 from chinese_daily import phones as ph  # noqa: E402
 from chinese_daily import pitch, speaking  # noqa: E402
 from chinese_daily.listen import resample  # noqa: E402
-from chinese_daily.paths import CONTENT_DB, SOURCES  # noqa: E402
+from chinese_daily.paths import CONTENT_DB, PROGRESS_DB, SOURCES  # noqa: E402
 
 RECORDINGS = SOURCES / "lingua-libre"
 VOICES = ("Luilui6666", "Vickylin77amis", "Jouketou", "Assassas77")
+# Clean Standard Mandarin voices (male + female) already in Lingua Libre for multi-voice word audio.
+COURSE_VOICES = ("CanonNi", "Jouketou", "Levi Highway (列维劳德)", "Assassas77", "雲角", "Vickylin77amis")
 REFERENCES = 6  # recordings of words of two or more characters a voice is cloned from
 LEVEL = 0.1  # the RMS of a clip's sound, once evened
 QUIET = 0.04  # sound below this share of a clip's loudest stretch is silence at its ends
@@ -79,6 +81,47 @@ def singles() -> list[tuple[str, str, str]]:
         db.close()
 
 
+def course_words(most_level: int = 0, learned: bool = False, upcoming: int = 0) -> list[tuple[str, str, str]]:
+    """(id, hanzi, pinyin) of course words of any length: HSK 1..`most_level`, begun words from
+    progress.sqlite when `learned`, and/or the next `upcoming` unbegun words."""
+    ids: list[str] = []
+    seen: set[str] = set()
+    if (learned or upcoming) and PROGRESS_DB.exists():
+        pdb = sqlite3.connect(f"file:{PROGRESS_DB}?mode=ro", uri=True)
+        try:
+            if learned:
+                for (wid,) in pdb.execute("SELECT word_id FROM memory ORDER BY introduced_on, word_id"):
+                    if wid not in seen:
+                        seen.add(wid)
+                        ids.append(wid)
+        finally:
+            pdb.close()
+    db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
+    try:
+        if most_level:
+            for (wid,) in db.execute("SELECT id FROM words WHERE source='hsk' AND level<=? ORDER BY ord", (most_level,)):
+                if wid not in seen:
+                    seen.add(wid)
+                    ids.append(wid)
+        if upcoming:
+            added = 0
+            for (wid,) in db.execute("SELECT id FROM words WHERE source='hsk' ORDER BY ord"):
+                if wid not in seen:
+                    seen.add(wid)
+                    ids.append(wid)
+                    added += 1
+                    if added >= upcoming:
+                        break
+        out: list[tuple[str, str, str]] = []
+        for wid in ids:
+            row = db.execute("SELECT hanzi, pinyin FROM words WHERE id=?", (wid,)).fetchone()
+            if row and "," not in row[1] and ph.word_sounds(row[1]) is not None:
+                out.append((wid, row[0], row[1]))
+        return out
+    finally:
+        db.close()
+
+
 def single_heard(listener, audio: np.ndarray, rate: int, pinyin: str,
                  hanzi: str = "") -> tuple[bool, np.ndarray, float, list]:
     """Whether the judge hears a syllable said alone with its own sounds, and its own tone at
@@ -107,8 +150,8 @@ PAIR_SURE = 0.50  # minimum tone confidence on full tones in a verified two-syll
 
 
 def pair_heard(listener, audio: np.ndarray, rate: int, pinyin: str, hanzi: str = "") -> tuple[bool, list]:
-    """Whether the judge hears every sound and tone of a word as its own (with >= PAIR_SURE
-    confidence on full tones), and how likely it found each tone in each syllable."""
+    """Whether the judge hears every sound and tone of a multi-syllable (or neutral-tone) word as
+    its own (with >= PAIR_SURE confidence on full tones), and how likely it found each tone."""
     heard = listener.hear(audio, rate, pinyin, hanzi=hanzi)
     word = ph.word_sounds(pinyin) or []
     ok = (
@@ -120,6 +163,15 @@ def pair_heard(listener, audio: np.ndarray, rate: int, pinyin: str, hanzi: str =
         )
     )
     return ok, [s.tones for s in heard.syllables] if heard.found else []
+
+
+def _distinct_good_voices(kept: dict[str, dict], wid: str) -> set[str]:
+    """Base speakers with a kept, non-deprioritised verified clip for `wid`."""
+    return {
+        hearing.speaker_of(c["voice"])
+        for c in kept.values()
+        if c["word_id"] == wid and c["voice"] not in hearing.DEPRIORITISED_VOICES
+    }
 
 
 def read(path: Path) -> tuple[np.ndarray, int]:
@@ -245,7 +297,9 @@ def fits(found: dict | None, tone: int) -> bool:
     if tone == 2:
         return rise >= 1.5 and found["lowest_at"] <= 0.6 and found["start"] <= 0
     if tone == 3:
-        return found["mean"] <= -1.5 and found["start"] <= 1 and (found["lowest_at"] >= 0.45 or found["voiced"] < 0.6)
+        return found["mean"] <= -1.5 and found["start"] <= 1 and (
+            found["lowest_at"] >= 0.45 or found["voiced"] < 0.6 or (found["end"] <= -1.0 and rise <= 1.5)
+        )
     return rise <= -2.5 and found["start"] >= 0
 
 
@@ -272,8 +326,22 @@ def main() -> int:
     ap.add_argument("--qwen-python", default=os.environ.get("QWEN_PYTHON"),
                     help="a Python that has the qwen-tts package (or set QWEN_PYTHON)")
     ap.add_argument("--words", type=int, default=40, help="words of each tone pair")
-    ap.add_argument("--voices", default=",".join(VOICES), help="Lingua Libre speakers to clone, by name")
+    ap.add_argument("--voices", default="", help="Lingua Libre speakers to clone, by name")
+    ap.add_argument("--voice-manifest", default="",
+                    help="JSON manifest of custom reference voices (e.g. data/sources/northeastern/voices.json)")
+    ap.add_argument("--accent", default="", help="accent tag recorded on manifest voices (e.g. northeastern)")
     ap.add_argument("--single", action="store_true", help="words of one syllable, for the course")
+    ap.add_argument("--course-level", type=int, default=0,
+                    help="build multi-voice clips for all HSK words up to level N (any length)")
+    ap.add_argument("--learned", action="store_true", help="include all begun words from progress.sqlite")
+    ap.add_argument("--upcoming", type=int, default=0, help="include next N unbegun HSK words")
+    ap.add_argument("--target", type=int, default=5,
+                    help="target distinct verified voices per word in course/learned mode")
+    ap.add_argument("--attempts", type=int, default=0,
+                    help="max Qwen3-TTS synthesis attempts per clip (default 3 in course mode, 1 otherwise)")
+    ap.add_argument("--seed-base", type=int, default=0, help="starting attempt offset for fresh RNG seeds")
+    ap.add_argument("--import-only", action="store_true",
+                    help="only verify and import real Lingua Libre recordings without running Qwen3-TTS")
     ap.add_argument("--retone", action="store_true", help="add the judge's tones to the clips listed without them")
     ap.add_argument("--repitch", action="store_true", help="add the pitch as measured to the clips listed without it")
     args = ap.parse_args()
@@ -281,95 +349,187 @@ def main() -> int:
         return retone()
     if args.repitch:
         return repitch()
-    if not args.qwen_python:
-        ap.error("give --qwen-python or set QWEN_PYTHON")
+    course_mode = bool(args.course_level or args.learned or args.upcoming)
+    if not args.import_only and not args.qwen_python:
+        ap.error("give --qwen-python or set QWEN_PYTHON (or pass --import-only)")
     index = json.loads((RECORDINGS / "index.json").read_text(encoding="utf-8"))
     folder, new = hearing.FOLDER, hearing.FOLDER / "new"
     old = json.loads(hearing.INDEX.read_text(encoding="utf-8")) if hearing.INDEX.exists() else {"voices": {}, "clips": []}
     kept = {c["file"]: c for c in old["clips"] if (folder / c["file"]).exists()}
     voices = {k: dict(v) for k, v in old["voices"].items()}
 
-    jobs: dict = {"voices": {}, "words": []}
-    todo: list[tuple[Path, str, str, str, str]] = []  # (wav, voice folder, id, hanzi, pinyin)
-    chosen = singles() if args.single else words(args.words)
-    for speaker in args.voices.split(","):
-        refs = [e for e in index if e["speaker"] == speaker and len(e["hanzi"]) >= 2][:REFERENCES]
-        if not refs:
-            raise SystemExit(f"no recordings of {speaker!r} in {RECORDINGS}")
-        name = "cloned-" + slug(speaker)
-        voices[name] = {**voices.get(name, {}), "speaker": speaker,
-                        "made": "Qwen3-TTS, cloned from Lingua Libre recordings",
-                        "licence": sorted({e["licence"] for e in refs})}
-        jobs["voices"][name] = {"audio": [str(RECORDINGS / e["file"]) for e in refs], "text": [e["hanzi"] for e in refs]}
-        for wid, hz, pin in chosen:
-            if f"{name}/{wid}.ogg" not in kept:
-                wav = new / name / f"{wid}.wav"
-                jobs["words"].append({"hanzi": hz, "voice": name, "out": str(wav)})
-                todo.append((wav, name, wid, hz, pin))
-    db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
-    try:
-        for e in index:  # Lingua Libre's own recordings
-            row = db.execute("SELECT hanzi, pinyin FROM words WHERE id=?", (e.get("id"),)).fetchone()
-            if row and (len(row[0]) == 1 and hearing.tone_of(row[1]) if args.single
-                        else len(row[0]) == 2 and hearing.pair_of(row[1])):
-                name = "recorded-" + slug(e["speaker"])
-                voices[name] = {**voices.get(name, {}), "speaker": e["speaker"],
-                                "made": "Lingua Libre recording", "licence": [e["licence"]]}
-                if f"{name}/{e['id']}.ogg" not in kept:
-                    todo.append((RECORDINGS / e["file"], name, e["id"], row[0], row[1]))
-    finally:
-        db.close()
-
-    if jobs["words"]:
-        new.mkdir(parents=True, exist_ok=True)
-        (new / "jobs.json").write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
-        print(f"saying {len(jobs['words'])} words with Qwen3-TTS", flush=True)
-        subprocess.run([args.qwen_python, "-I", str(QWEN), str(new / "jobs.json")], check=True)
+    if course_mode:
+        chosen = course_words(args.course_level, args.learned, args.upcoming)
+        voice_list = [s.strip() for s in (args.voices or ",".join(COURSE_VOICES)).split(",") if s.strip()]
+        attempts = args.attempts or 3
+    else:
+        chosen = singles() if args.single else words(args.words)
+        voice_list = [s.strip() for s in (args.voices or ",".join(VOICES)).split(",") if s.strip()]
+        attempts = args.attempts or 1
+    chosen_ids = {wid for wid, _, _ in chosen}
 
     from chinese_daily.listen import Listener
 
     listener = Listener()
     passed = failed = 0
-    found: list[tuple[Path, str, str, str, str, bool, np.ndarray, float, list]] = []
-    for wav, name, wid, hz, pin in todo:
-        if not wav.exists():
-            continue
-        audio, rate = read(wav)
-        if args.single:
-            ok, contour, voiced, tones = single_heard(listener, audio, rate, pin, hz)
-        else:
-            (ok, tones), contour, voiced = pair_heard(listener, audio, rate, pin, hz), np.array([]), 0.0
-        found.append((wav, name, wid, hz, pin, ok, contour, voiced, tones))
-    middles: dict[str, float] = {}
-    if args.single:  # the middle of each voice, from the pitch of all its syllables
+
+    def verify_and_keep(items: list[tuple[Path, str, str, str, str]]) -> tuple[int, int]:
+        p_ok = p_fail = 0
+        found: list[tuple[Path, str, str, str, str, bool, np.ndarray, float, list]] = []
+        for wav, name, wid, hz, pin in items:
+            if not wav.exists():
+                continue
+            audio, rate = read(wav)
+            is_single = hearing.tone_of(pin) is not None
+            if is_single:
+                ok, contour, voiced, tones = single_heard(listener, audio, rate, pin, hz)
+            else:
+                (ok, tones), contour, voiced = pair_heard(listener, audio, rate, pin, hz), np.array([]), 0.0
+            found.append((wav, name, wid, hz, pin, ok, contour, voiced, tones))
+        middles: dict[str, float] = {}
         for name in {f[1] for f in found}:
-            existing = float(voices[name].get("middle_hz") or 0.0)
+            spk = hearing.speaker_of(name)
+            existing = float(voices.get(name, {}).get("middle_hz")
+                             or voices.get(f"recorded-{spk}", {}).get("middle_hz") or 0.0)
             if existing > 0:
                 middles[name] = existing
+                voices[name]["middle_hz"] = round(existing, 1)
             else:
-                heights = np.concatenate([f[6] for f in found if f[1] == name] + [np.array([])])
+                heights = np.concatenate([f[6] for f in found if f[1] == name and len(f[6])] + [np.array([])])
                 middles[name] = float(np.median(heights)) if len(heights) else 0.0
-                voices[name]["middle_hz"] = round(middles[name], 1)
-    for wav, name, wid, hz, pin, ok, contour, voiced, tones in found:
-        if args.single and ok:
-            ok = fits(shape(contour, voiced, middles[name]), hearing.tone_of(pin))
-        if ok:
-            audio, rate = read(wav)
-            out = folder / name / f"{wid}.ogg"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_name(f".{out.stem}.{os.getpid()}.part.ogg")
-            try:
-                sf.write(tmp, tidy(audio, rate), rate, format="OGG", subtype="VORBIS")
-                os.replace(tmp, out)
-            except BaseException:
-                tmp.unlink(missing_ok=True)
-                raise
-            kept[f"{name}/{wid}.ogg"] = {"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": name,
-                                         "file": f"{name}/{wid}.ogg", "tones": tones}
-            passed += 1
+                if middles[name]:
+                    voices[name]["middle_hz"] = round(middles[name], 1)
+        for wav, name, wid, hz, pin, ok, contour, voiced, tones in found:
+            tone = hearing.tone_of(pin)
+            if tone is not None and ok:
+                ok = fits(shape(contour, voiced, middles.get(name, 0.0)), tone)
+            if ok:
+                audio, rate = read(wav)
+                out = folder / name / f"{wid}.ogg"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                tmp = out.with_name(f".{out.stem}.{os.getpid()}.part.ogg")
+                try:
+                    sf.write(tmp, tidy(audio, rate), rate, format="OGG", subtype="VORBIS")
+                    os.replace(tmp, out)
+                except BaseException:
+                    tmp.unlink(missing_ok=True)
+                    raise
+                kept[f"{name}/{wid}.ogg"] = {"word_id": wid, "hanzi": hz, "pinyin": pin, "voice": name,
+                                             "file": f"{name}/{wid}.ogg", "tones": tones}
+                p_ok += 1
+            else:
+                p_fail += 1
+        return p_ok, p_fail
+
+    # 1. Always verify and import real Lingua Libre human recordings first.
+    rec_todo: list[tuple[Path, str, str, str, str]] = []
+    db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
+    try:
+        for e in index:
+            wid = e.get("id")
+            row = db.execute("SELECT hanzi, pinyin FROM words WHERE id=?", (wid,)).fetchone()
+            if not row or "," in row[1] or ph.word_sounds(row[1]) is None:
+                continue
+            if course_mode:
+                if chosen_ids and wid not in chosen_ids:
+                    continue
+            elif not (len(row[0]) == 1 and hearing.tone_of(row[1]) if args.single
+                      else len(row[0]) == 2 and hearing.pair_of(row[1])):
+                continue
+            name = "recorded-" + slug(e["speaker"])
+            voices[name] = {**voices.get(name, {}), "speaker": e["speaker"],
+                            "made": "Lingua Libre recording", "licence": [e["licence"]]}
+            if f"{name}/{wid}.ogg" not in kept:
+                rec_todo.append((RECORDINGS / e["file"], name, wid, row[0], row[1]))
+    finally:
+        db.close()
+    if rec_todo:
+        ok_n, fail_n = verify_and_keep(rec_todo)
+        passed += ok_n
+        failed += fail_n
+
+    # 2. Synthesise missing voices with Qwen3-TTS (retrying failed takes with fresh seeds).
+    if not args.import_only:
+        voice_specs: dict[str, tuple[str, dict]] = {}
+        manifest_names: set[str] = set()
+        if args.voice_manifest:
+            mpath = Path(args.voice_manifest)
+            entries = json.loads(mpath.read_text(encoding="utf-8"))
+            wanted = {s.strip() for s in args.voices.split(",") if s.strip()} if args.voices else None
+            for e in entries:
+                vid = e["id"]
+                if wanted and vid not in wanted:
+                    continue
+                name = "cloned-" + slug(vid)
+                manifest_names.add(name)
+                meta = {
+                    **voices.get(name, {}),
+                    "speaker": e.get("label", vid),
+                    "made": f"Qwen3-TTS, cloned from {e.get('source', 'reference recordings')}",
+                    "licence": [e["licence"]] if isinstance(e.get("licence"), str) else list(e.get("licence", [])),
+                }
+                if args.accent:
+                    meta["accent"] = args.accent
+                voices[name] = meta
+                voice_specs[vid] = (
+                    name,
+                    {"audio": [str((mpath.parent / a).resolve()) for a in e["audio"]], "text": list(e["text"])},
+                )
         else:
-            failed += 1
-    shutil.rmtree(new, ignore_errors=True)
+            for speaker in voice_list:
+                refs = [e for e in index if e["speaker"] == speaker and len(e["hanzi"]) >= 2][:REFERENCES]
+                if not refs:
+                    raise SystemExit(f"no recordings of {speaker!r} in {RECORDINGS}")
+                name = "cloned-" + slug(speaker)
+                voices[name] = {**voices.get(name, {}), "speaker": speaker,
+                                "made": "Qwen3-TTS, cloned from Lingua Libre recordings",
+                                "licence": sorted({e["licence"] for e in refs})}
+                voice_specs[speaker] = (
+                    name,
+                    {"audio": [str(RECORDINGS / e["file"]) for e in refs], "text": [e["hanzi"] for e in refs]},
+                )
+        for attempt in range(attempts):
+            jobs: dict = {"voices": {}, "words": [], "batch_size": 16}
+            todo: list[tuple[Path, str, str, str, str]] = []
+            for speaker, (name, spec) in voice_specs.items():
+                spk = hearing.speaker_of(name)
+                for wid, hz, pin in chosen:
+                    if f"{name}/{wid}.ogg" in kept:
+                        continue
+                    if course_mode:
+                        if manifest_names:
+                            # Count only voices from this manifest toward target so every word gets
+                            # args.target clips in the requested accent set!
+                            have = {
+                                hearing.speaker_of(c["voice"])
+                                for c in kept.values()
+                                if c["word_id"] == wid and c["voice"] in manifest_names
+                            }
+                        else:
+                            have = _distinct_good_voices(kept, wid)
+                        if len(have) >= args.target or spk in have:
+                            continue
+                    wav = new / f"try{attempt}" / name / f"{wid}.wav"
+                    jobs["voices"][name] = spec
+                    jobs["words"].append({
+                        "hanzi": hz, "voice": name, "out": str(wav),
+                        "seed": 1000 * (attempt + args.seed_base) + 17, "overwrite": True,
+                    })
+                    todo.append((wav, name, wid, hz, pin))
+            if not jobs["words"]:
+                break
+            new.mkdir(parents=True, exist_ok=True)
+            (new / "jobs.json").write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
+            print(f"attempt {attempt + 1}/{attempts}: saying {len(jobs['words'])} words with Qwen3-TTS", flush=True)
+            subprocess.run([args.qwen_python, "-I", str(QWEN), str(new / "jobs.json")], check=True)
+            ok_n, fail_n = verify_and_keep(todo)
+            passed += ok_n
+            failed += fail_n
+            clips = sorted(kept.values(), key=lambda c: c["file"])
+            save_index(voices, clips)
+            print(f"attempt {attempt + 1}/{attempts}: +{ok_n} kept, {fail_n} rejected ({len(clips)} total clips)", flush=True)
+        shutil.rmtree(new, ignore_errors=True)
+
     clips = sorted(kept.values(), key=lambda c: c["file"])
     add_pitch(listener, voices, clips)
     save_index(voices, clips)

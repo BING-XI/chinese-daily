@@ -30,6 +30,10 @@ VOICES = [
     ("zm_010", "Male voice 2"),
     ("zm_011", "Male voice 3"),
 ]
+WORD_ACCENTS = [
+    ("northeastern", "Northeastern / Harbin Putonghua"),
+    ("", "Mixed Standard Mandarin"),
+]
 
 FONTS = [
     ("Noto Serif CJK SC", "Serif"),
@@ -147,6 +151,8 @@ class SettingsForm(QWidget):
         grid = self._section(lay, "Sound")
         self.voice = self._combo(VOICES, settings.voice)
         self._row(grid, "Voice", self.voice)
+        self.word_accent = self._combo(WORD_ACCENTS, settings.word_accent)
+        self._row(grid, "Word accent", self.word_accent)
         self.output = self._combo([("", "System default"), *((n, d) for n, d in outputs())],
                                   settings.audio_output)
         self._row(grid, "Output", self.output)
@@ -448,6 +454,7 @@ class SettingsForm(QWidget):
         s.pad_style = self.pad_style.currentData()
         s.pen_display = self.pen_display.currentData() or ""
         s.voice = self.voice.currentData()
+        s.word_accent = self.word_accent.currentData()
         s.audio_output = self.output.currentData()
         s.microphone = self.microphone.currentData()
         s.volume = self.volume.value()

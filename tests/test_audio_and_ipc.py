@@ -761,3 +761,63 @@ def test_speech_player_error_emits_finished_and_advances_sequence(app, tmp_path,
     s._player_error(QMediaPlayer.Error.FormatError, "bad format")
     assert played == [("word", "L1-0002")] and s.sequence == []
 
+
+def test_speech_prefers_verified_word_clips_cycles_voices_and_skips_tts(app, tmp_path, monkeypatch):
+    from chinese_daily import hearing
+    from chinese_daily.settings import Settings
+    from chinese_daily.store import Store
+
+    # Write 3 verified clips (1 human + 2 cloned) for L1-0024 (比)
+    hearing.FOLDER.mkdir(parents=True, exist_ok=True)
+    clips = []
+    created = {}
+    for voice in ("recorded-CanonNi", "cloned-Jouketou", "cloned-Vickylin77amis"):
+        rel = f"{voice}/L1-0024.ogg"
+        p = hearing.FOLDER / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _write_wav(p, np.zeros(160))
+        created[voice] = str(p)
+        clips.append({"word_id": "L1-0024", "hanzi": "比", "pinyin": "bǐ", "voice": voice, "file": rel})
+    hearing.INDEX.write_text(json.dumps({"voices": {}, "clips": clips}), encoding="utf-8")
+
+    # Also write a Kokoro TTS clip at the fallback location to verify prefer_verified=False preview
+    monkeypatch.setattr(tts, "AUDIO_DIR", tmp_path / "audio")
+    tts_clip = tts.audio_path("word", "L1-0024", "zf_001")
+    tts_clip.parent.mkdir(parents=True, exist_ok=True)
+    _write_wav(tts_clip, np.zeros(160))
+
+    speech = audio.Speech("zf_001")
+    spawned = []
+    monkeypatch.setattr(speech, "_ensure_proc", lambda: spawned.append(True) or None)
+    played: list[str] = []
+    monkeypatch.setattr(speech.player, "play", lambda: played.append(str(Path(speech.player.source().toLocalFile()))))
+
+    assert speech.has("word", "L1-0024") is True
+    assert speech.path("word", "L1-0024") == created["recorded-CanonNi"]
+
+    # Repeated plays cycle through human recording first, then cloned voices, then wrap around
+    for _ in range(4):
+        assert speech.play("word", "L1-0024") is True
+    assert played == [
+        created["recorded-CanonNi"],
+        created["cloned-Jouketou"],
+        created["cloned-Vickylin77amis"],
+        created["recorded-CanonNi"],
+    ]
+    assert spawned == []
+
+    # request() does not spawn Kokoro for a word with verified clips
+    speech.request("word", "L1-0024")
+    assert spawned == []
+
+    # prefer_verified=False (Settings voice preview) plays the Kokoro TTS clip instead
+    played.clear()
+    assert speech.play("word", "L1-0024", prefer_verified=False) is True
+    assert played == [str(tts_clip)]
+
+    # tts.prefetch_list skips words that already have verified clips
+    store = Store(progress_path=tmp_path / "p.sqlite")
+    store.learn("L1-0024", store.study_day() - timedelta(days=5))
+    queued = tts.prefetch_list(Settings(new_per_day=0), upcoming=0, store=store)
+    assert ("word", "L1-0024") not in queued
+

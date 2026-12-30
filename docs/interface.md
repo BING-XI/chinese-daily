@@ -104,7 +104,8 @@ Open Settings via **S** (from any study page, including mid-test), the top bar *
 | **Display** | `Font` | Character font for reading pages: `Serif` (`Noto Serif CJK SC`) or `Sans serif` (`Noto Sans CJK SC`). |
 | | `Writing pad` | Character style on the pen display: `Same as Font` (glyphs split from the active font) or `Brush` (Make Me a Hanzi Kai outlines; see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). |
 | | `Pen display` | `Auto-detect` or a specific connected monitor to host the writing pad. |
-| **Sound** | `Voice` | Kokoro Mandarin voice (`Female voice 1–3`, `Male voice 1–3`; default `zf_001`). |
+| **Sound** | `Voice` | Kokoro Mandarin voice for sentences, news, and fallback words (`Female voice 1–3`, `Male voice 1–3`; default `zf_001`). |
+| | `Word accent` | Preferred verified multi-voice word accent: `Northeastern / Harbin Putonghua` (default) or `Mixed Standard Mandarin`. |
 | | `Output` | Audio output device saved by system device name (`System default` or a specific output); refreshes automatically on device hotplug. |
 | | `Microphone` | Audio input device saved by system device name (`System default` or a specific input), paired with a live **Mic level** meter and **Test mic** toggle. |
 | | `Volume` | Playback volume slider (`0–100%`, default `100%`) with a **Test sound** preview button. |

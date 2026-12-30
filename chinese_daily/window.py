@@ -1787,12 +1787,13 @@ class LessonWindow(
     def _restore_sound(self) -> None:
         self.speech.stop()
         self.speech.set_voice(self.settings.voice)
+        self.speech.set_accent(self.settings.word_accent)
         self.speech.configure(self.settings.volume, self.settings.audio_output)
 
     def _preview_sound(self, voice: str, output: str, volume: int) -> None:
         self.speech.set_voice(voice)
         self.speech.configure(volume, output)
-        self.speech.play("word", "L1-0271")
+        self.speech.play("word", "L1-0271", prefer_verified=False)
 
     def open_settings(self) -> None:
         """Open Settings from any study page, returning cleanly without losing progress."""

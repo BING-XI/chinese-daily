@@ -337,3 +337,37 @@ def test_a_first_stage_question_plays_only_clips_whose_fourth_tones_clearly_fall
     assert hearing.falls(clip("bīngxiāng", (level, level)))  # no fourth tone in it
     flat = clip("dàjiā", ((2.0, 1.8, 1.5, 1.2, 0.6), level))
     assert not hearing.fits(flat, (1, 4)) and hearing.fits(clip("dàjiā", ((5.0, 4.2, 3.0, 2.1, 1.4), level)), (1, 4))
+
+
+def test_word_clips_prioritise_human_recordings_dedup_speakers_and_skip_missing_files():
+    voices = ("cloned-Luilui6666", "recorded-Luilui6666", "cloned-Alpha", "recorded-Alpha", "cloned-Beta", "cloned-Missing")
+    write_clips({"L1-0024": ("比", "bǐ")}, voices=voices)
+    # Create files for all except cloned-Missing
+    for v in voices[:-1]:
+        p = hearing.FOLDER / v / "L1-0024.ogg"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"OggS")
+    got = [c.voice for c in hearing.word_clips("L1-0024")]
+    # Real human recordings come first, cloned-Alpha is deduped against recorded-Alpha,
+    # cloned-Luilui6666 is deprioritised/deduped, and missing files are excluded.
+    assert got == ["recorded-Alpha", "recorded-Luilui6666", "cloned-Beta"]
+
+    # Deprioritised voice still works as fallback when it is the only verified clip
+    write_clips({"L1-0024": ("比", "bǐ")}, voices=("cloned-Luilui6666",))
+    assert [c.voice for c in hearing.word_clips("L1-0024")] == ["cloned-Luilui6666"]
+
+    # Northeastern accent preference selects tagged Northeastern voices in alternating F/M order
+    ne_voices = ("recorded-CanonNi", "cloned-ne-M2", "cloned-ne-F1", "cloned-ne-M1", "cloned-ne-F2")
+    clips = [{"word_id": "L1-0024", "hanzi": "比", "pinyin": "bǐ", "voice": v, "file": f"{v}/L1-0024.ogg"}
+             for v in ne_voices]
+    voice_meta = {v: ({"accent": "northeastern"} if v.startswith("cloned-ne-") else {}) for v in ne_voices}
+    hearing.INDEX.write_text(json.dumps({"voices": voice_meta, "clips": clips}), encoding="utf-8")
+    for v in ne_voices:
+        p = hearing.FOLDER / v / "L1-0024.ogg"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"OggS")
+    assert [c.voice for c in hearing.word_clips("L1-0024", "northeastern")] == [
+        "cloned-ne-F1", "cloned-ne-M1", "cloned-ne-F2", "cloned-ne-M2",
+    ]
+    # Mixed Standard Mandarin ("") keeps human recordings ahead of clones
+    assert hearing.word_clips("L1-0024", "")[0].voice == "recorded-CanonNi"

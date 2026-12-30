@@ -93,12 +93,16 @@ def titles(agent: str) -> list[str]:
         time.sleep(PAUSE_S)
 
 
-def choose(all_titles: list[str], limit: int) -> list[dict]:
+def choose(all_titles: list[str], limit: int, *, most_level: int = 0, per_speaker: int = PER_SPEAKER,
+           per_word: int = 0, speakers: set[str] | None = None,
+           exclude_speakers: set[str] | None = None) -> list[dict]:
     """Select unambiguous course-word recordings balanced across single/multi-character words and speakers."""
     db = sqlite3.connect(f"file:{CONTENT_DB}?mode=ro", uri=True)
     try:
         course = collections.defaultdict(list)
         for wid, hanzi, pinyin, level in db.execute("SELECT id, hanzi, pinyin, level FROM words WHERE source='hsk'"):
+            if most_level and level > most_level:
+                continue
             course[hanzi].append((wid, pinyin, level))
     finally:
         db.close()
@@ -108,20 +112,37 @@ def choose(all_titles: list[str], limit: int) -> list[dict]:
         if not m:
             continue
         speaker, hanzi = m.groups()
+        if speakers and speaker not in speakers:
+            continue
+        if exclude_speakers and speaker in exclude_speakers:
+            continue
         words = course.get(hanzi, [])
         if len({pinyin for _, pinyin, _ in words}) == 1:
             wid, pinyin, level = words[0]
             found.append({"title": title, "speaker": speaker, "hanzi": hanzi, "pinyin": pinyin, "level": level, "id": wid})
     random.Random(7).shuffle(found)
     found.sort(key=lambda c: c["level"])
-    picked, per = [], collections.Counter()
+    picked, per, by_word = [], collections.Counter(), collections.Counter()
+    if limit <= 0:
+        for c in found:
+            if per_speaker and per[c["speaker"]] >= per_speaker:
+                continue
+            if per_word and by_word[c["id"]] >= per_word:
+                continue
+            picked.append(c)
+            per[c["speaker"]] += 1
+            by_word[c["id"]] += 1
+        return picked
     for single, share in ((True, limit // 2), (False, limit - limit // 2)):
         n = 0
         for c in found:
             key = (c["speaker"], single)
-            if n < share and (len(c["hanzi"]) == 1) == single and per[key] < PER_SPEAKER:
+            if (n < share and (len(c["hanzi"]) == 1) == single
+                    and (not per_speaker or per[key] < per_speaker)
+                    and (not per_word or by_word[c["id"]] < per_word)):
                 picked.append(c)
                 per[key] += 1
+                by_word[c["id"]] += 1
                 n += 1
     return picked
 
@@ -129,15 +150,38 @@ def choose(all_titles: list[str], limit: int) -> list[dict]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--contact", required=True, help="an email address or web page of yours, sent in the User-Agent header")
-    ap.add_argument("--limit", type=int, default=420, help="how many recordings to have in all")
+    ap.add_argument("--limit", type=int, default=420, help="how many recordings to fetch (0 for no cap)")
+    ap.add_argument("--most-level", type=int, default=0, help="restrict to HSK levels <= N (0 for all)")
+    ap.add_argument("--per-speaker", type=int, default=PER_SPEAKER, help="max recordings per speaker (0 for no cap)")
+    ap.add_argument("--per-word", type=int, default=0, help="max recordings per word (0 for no cap)")
+    ap.add_argument("--speakers", default="", help="comma-separated speaker names to include")
+    ap.add_argument("--exclude-speakers", default="", help="comma-separated speaker names to skip")
+    ap.add_argument("--merge", action="store_true", help="keep existing entries in index.json alongside new downloads")
+    ap.add_argument("--list-speakers", action="store_true", help="print matching speaker counts without downloading")
     args = ap.parse_args()
     agent = f"ChineseDailyEval/0.1 ({args.contact})"
-    picked = choose(titles(agent), args.limit)
+    speakers = {s.strip() for s in args.speakers.split(",") if s.strip()} or None
+    exclude = {s.strip() for s in args.exclude_speakers.split(",") if s.strip()} or None
+    picked = choose(
+        titles(agent), args.limit, most_level=args.most_level, per_speaker=args.per_speaker,
+        per_word=args.per_word, speakers=speakers, exclude_speakers=exclude,
+    )
     print(f"{len(picked)} recordings chosen, by {len({c['speaker'] for c in picked})} speakers")
+    if args.list_speakers:
+        counts = collections.Counter(c["speaker"] for c in picked)
+        for spk, cnt in counts.most_common():
+            print(f"  {cnt:5d}  {spk}")
+        return 0
     OUT.mkdir(parents=True, exist_ok=True)
-    index, size = [], 0
-    for i in range(0, len(picked), 40):
-        batch = picked[i:i + 40]
+    existing: dict[str, dict] = {}
+    if args.merge and (OUT / "index.json").exists():
+        for row in json.loads((OUT / "index.json").read_text(encoding="utf-8")):
+            existing[row["title"]] = row
+    index_by_title = dict(existing)
+    size = 0
+    todo = [c for c in picked if c["title"] not in index_by_title or not (OUT / index_by_title[c["title"]]["file"]).exists()]
+    for i in range(0, len(todo), 40):
+        batch = todo[i:i + 40]
         data = api(agent, action="query", prop="imageinfo", iiprop="url|extmetadata", titles="|".join(c["title"] for c in batch))
         pages = {p["title"]: p for p in data["query"]["pages"].values()}
         renamed = {n["from"]: n["to"] for n in data["query"].get("normalized", [])}
@@ -152,11 +196,16 @@ def main() -> int:
                 _atomic_write_bytes(path, get(info["url"], agent))
                 time.sleep(PAUSE_S)
             size += path.stat().st_size
-            index.append({**c, "file": path.name, "url": info["descriptionurl"],
-                          "licence": meta.get("LicenseShortName", {}).get("value", ""),
-                          "author": re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", ""))})
-        _atomic_write_bytes(OUT / "index.json", json.dumps(index, ensure_ascii=False, indent=1).encode("utf-8"))
-        print(f"{len(index)} files, {size / 1e6:.1f} MB", flush=True)
+            index_by_title[c["title"]] = {
+                **c, "file": path.name, "url": info["descriptionurl"],
+                "licence": meta.get("LicenseShortName", {}).get("value", ""),
+                "author": re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", "")),
+            }
+        _atomic_write_bytes(
+            OUT / "index.json",
+            json.dumps(list(index_by_title.values()), ensure_ascii=False, indent=1).encode("utf-8"),
+        )
+        print(f"{len(index_by_title)} files total (+{size / 1e6:.1f} MB)", flush=True)
     return 0
 
 
