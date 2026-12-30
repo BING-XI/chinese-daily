@@ -37,13 +37,14 @@ def hf_hub_cache() -> Path:
     return Path(home) / "hub"
 
 
-_MODEL_CACHE: dict[tuple[str, str], tuple[int, bool]] = {}
+_MODEL_CACHE: dict[tuple[str, str], tuple[tuple[int, tuple[tuple[str, int], ...]], bool]] = {}
 
 
 def model_cached(repo_id: str) -> bool:
     """Whether a Hugging Face model is in the cache (hf_hub_cache) with non-empty snapshot files.
-    Cached by the snapshots directory and immediate snapshot subdirs' mtime_ns to avoid repeated
-    recursive filesystem walks while still invalidating when files are written inside a snapshot."""
+    Positive hits are cached by the snapshots directory and immediate snapshot subdirs' mtime_ns
+    to avoid repeated recursive filesystem walks; negative results are not cached so files written
+    within the same coarse filesystem timestamp tick (e.g. Windows NTFS) are seen immediately."""
     snaps = hf_hub_cache() / ("models--" + repo_id.replace("/", "--")) / "snapshots"
     try:
         top_mtime = snaps.stat().st_mtime_ns
@@ -66,5 +67,8 @@ def model_cached(repo_id: str) -> bool:
                 break
         except OSError:
             continue
-    _MODEL_CACHE[key] = (sig, found)
+    if found:
+        _MODEL_CACHE[key] = (sig, True)
+    else:
+        _MODEL_CACHE.pop(key, None)
     return found
