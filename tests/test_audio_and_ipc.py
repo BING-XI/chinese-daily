@@ -102,7 +102,7 @@ def test_speech_missing_file_never_spawns_tts_and_advances_sequence(app, tmp_pat
     spawned = []
     monkeypatch.setattr(speech, "_ensure_proc", lambda: spawned.append(True) or None)
     played: list[str] = []
-    monkeypatch.setattr(speech.player, "play", lambda: played.append(speech.player.source().toLocalFile()))
+    monkeypatch.setattr(speech.player, "play", lambda: played.append(str(Path(speech.player.source().toLocalFile()))))
 
     missing = str(tmp_path / "missing.wav")
     real = str(_write_wav(tmp_path / "ok.wav", np.zeros(160, dtype=np.float64)))
@@ -123,7 +123,7 @@ def test_speech_sequence_advances_on_end_of_media_and_invalid_media(app, tmp_pat
     c = str(_write_wav(tmp_path / "c.wav", np.zeros(160)))
 
     played: list[str] = []
-    monkeypatch.setattr(speech.player, "play", lambda: played.append(speech.player.source().toLocalFile()))
+    monkeypatch.setattr(speech.player, "play", lambda: played.append(str(Path(speech.player.source().toLocalFile()))))
 
     speech.play_all([("file", a), ("file", b), ("file", c)])
     assert played == [a] and speech.sequence == [("file", b), ("file", c)]
@@ -150,7 +150,7 @@ def test_speech_clears_waiting_on_already_failed_item(app, tmp_path, monkeypatch
     speech = audio.Speech("zf_001")
     ok = str(_write_wav(tmp_path / "ok.wav", np.zeros(160)))
     played: list[str] = []
-    monkeypatch.setattr(speech.player, "play", lambda: played.append(speech.player.source().toLocalFile()))
+    monkeypatch.setattr(speech.player, "play", lambda: played.append(str(Path(speech.player.source().toLocalFile()))))
 
     speech.failed.add(("word", "L1-0001"))
     speech.waiting_to_play = ("word", "L1-0001")
@@ -193,7 +193,7 @@ def test_speech_proc_error_finished_and_read_json_recovery(app, tmp_path, monkey
     speech = audio.Speech("zf_001")
     ok = str(_write_wav(tmp_path / "ok.wav", np.zeros(160)))
     played: list[str] = []
-    monkeypatch.setattr(speech.player, "play", lambda: played.append(speech.player.source().toLocalFile()))
+    monkeypatch.setattr(speech.player, "play", lambda: played.append(str(Path(speech.player.source().toLocalFile()))))
 
     # FailedToStart clears pending item and advances sequence
     speech.waiting_to_play = ("word", "L1-0001")

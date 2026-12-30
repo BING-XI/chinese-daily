@@ -501,11 +501,10 @@ def test_messy_relabels_shifted_parallel_strokes_in_jia(app, store):
     from PySide6.QtGui import QFontDatabase
     from chinese_daily.glyphs import in_font
 
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("Noto Serif CJK SC not installed")
     base = store.strokes("家")
-    if "Noto Serif CJK SC" in QFontDatabase.families():
-        ch, _ = in_font(base, "Noto Serif CJK SC")
-    else:
-        ch = base
+    ch, _ = in_font(base, "Noto Serif CJK SC")
     drawn = [
         [(226, 128), (335, 117), (444, 137), (555, 136), (666, 132), (776, 125), (886, 128), (838, 183)],
         [(237, 66), (226, 77), (216, 95), (206, 114), (196, 133), (187, 152), (177, 171), (168, 190)],
@@ -521,6 +520,31 @@ def test_messy_relabels_shifted_parallel_strokes_in_jia(app, store):
     w = Writing(ch)
     wrong = [pts for pts in drawn if not w.add(pts).ok]
     assert len(wrong) == 1
+    found = w.messy(wrong, relax_clash=False)
+    assert found == {0: [7]}
+    assert w.done | {7} == set(range(10))
+    assert 4 in w.done and 6 in w.done
+
+
+def test_messy_relabels_shifted_parallel_strokes_in_base_jia(store):
+    """Font-independent regression for parallel-sweep relabelling in 家 (also runs on Windows CI)."""
+    ch = store.strokes("家")
+    drawn = [
+        [(226, 128), (335, 117), (444, 137), (555, 136), (666, 132), (776, 125), (886, 128), (838, 183)],
+        [(237, 66), (226, 77), (216, 95), (206, 114), (196, 133), (187, 152), (177, 171), (168, 190)],
+        [(525, 35), (535, 47), (546, 59), (560, 67), (575, 74), (591, 79), (607, 83), (622, 89)],
+        [(136, 284), (244, 281), (352, 279), (460, 276), (569, 275), (678, 274), (786, 277), (892, 282)],
+        [(585, 266), (567, 347), (519, 427), (458, 495), (389, 557), (308, 601), (221, 629), (130, 644)],
+        [(519, 452), (609, 528), (686, 616), (732, 723), (680, 825), (572, 871), (455, 891), (337, 889)],
+        [(677, 714), (642, 752), (596, 780), (547, 802), (497, 820), (446, 836), (394, 851), (342, 862)],
+        [(580, 552), (556, 570), (520, 600), (482, 626), (441, 649), (398, 668), (353, 682), (307, 685)],
+        [(654, 551), (668, 539), (692, 520), (715, 501), (737, 481), (758, 458), (778, 436), (794, 412)],
+        [(736, 497), (759, 531), (781, 566), (812, 595), (844, 623), (881, 643), (922, 653), (964, 654)],
+    ]
+    w = Writing(ch)
+    wrong = [pts for pts in drawn if not w.add(pts).ok]
+    assert len(wrong) == 1
+    assert 4 not in w.done
     found = w.messy(wrong, relax_clash=False)
     assert found == {0: [7]}
     assert w.done | {7} == set(range(10))

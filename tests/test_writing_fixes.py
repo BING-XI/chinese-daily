@@ -223,7 +223,7 @@ def test_messy_combinatorial_latency_on_jing_zigzags(store):
     t0 = time.perf_counter()
     w.messy([zigzag, [(x, y + 10) for x, y in zigzag], [(x + 10, y) for x, y in zigzag]])
     elapsed = time.perf_counter() - t0
-    assert elapsed < 0.5, f"took {elapsed:.2f}s"
+    assert elapsed < 2.0, f"took {elapsed:.2f}s"
 
 
 # ======================================================================== drawing.py

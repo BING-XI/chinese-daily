@@ -405,7 +405,10 @@ def test_tray_app_open_window_another_hare_refresh_and_quit(qt_app, tmp_path, mo
 # ---------------------------------------------------------------- autostart.py
 def test_autostart_linux_entry_xdg_fallback_and_toggle(tmp_path, monkeypatch):
     # Empty XDG_DATA_HOME / XDG_CONFIG_HOME must fall back to ~/.local/share and ~/.config
+    from chinese_daily import paths
+
     fake_home = tmp_path / "home"
+    monkeypatch.setattr(paths, "WINDOWS", False)
     monkeypatch.setenv("XDG_DATA_HOME", "")
     monkeypatch.setenv("XDG_CONFIG_HOME", "")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))

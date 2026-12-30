@@ -226,7 +226,7 @@ def test_a_new_words_first_test_does_not_split_a_familys_page(store):
     store.learn(ZENME, day)  # passed today, so not due: the question words' page is the whole round
     s = Session(store, Settings(new_per_day=0, sentences_per_day=0))
     assert [st.family for st in s.queue if st.kind == "test"] == ["kind:question-words"] * 2
-    s.learn_more(3)  # two words were begun today, so this is one more
+    s.learn_more(1)
     assert s.current().kind == "intro" and sum(st.kind == "intro" for st in s.queue) == 1
     new = s.current().ref
     s.finish_intro()
