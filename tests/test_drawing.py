@@ -112,9 +112,10 @@ def test_tracing_the_hint_where_the_pad_shows_it_is_accepted(pad, store):
     draw(pad, 0, scribble)
     draw(pad, 0, scribble)
     box = pad.boxes[0]
-    assert box.hinted == {0}
-    draw(pad, 0, char.medians[0])  # the pad draws the hint at its printed place, not following the writing
-    assert 0 in box.drawn and pad.message == ""
+    assert len(box.hinted) == 1
+    (hinted_k,) = box.hinted
+    draw(pad, 0, char.medians[hinted_k])  # the pad draws the hint at its printed place, not following the writing
+    assert hinted_k in box.drawn and pad.message == ""
 
 
 def test_small_off_centre_writing_is_accepted(pad, store):
@@ -289,8 +290,8 @@ KAN = "L1-0192"  # 看 has three uses: to look at, to read, to visit (content/pl
 
 
 def test_a_word_learned_for_some_days_asks_for_two_meanings(app, tmp_path, monkeypatch):
-    """After three right days the test of 看 asks for two of its uses, each in a box of its own."""
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
+    """After four right days the test of 看 asks for two of its uses, each in a box of its own."""
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=4)
     pinyin, (meaning, another) = win.inputs[0]
     assert (meaning.placeholderText(), another.placeholderText()) == ("meaning", "another meaning")
     assert win._fields() == [pinyin, meaning, another]
@@ -305,7 +306,7 @@ def test_a_word_learned_for_some_days_asks_for_two_meanings(app, tmp_path, monke
 
 
 def test_a_word_learned_for_longer_asks_for_three_meanings(app, tmp_path, monkeypatch):
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=6)
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=8)
     pinyin, meanings = win.inputs[0]
     assert [box.placeholderText() for box in meanings] == ["meaning", "another meaning", "a third meaning"]
     pinyin.setText("kan4")
@@ -317,7 +318,7 @@ def test_a_word_learned_for_longer_asks_for_three_meanings(app, tmp_path, monkey
 
 
 def test_the_same_meaning_in_two_boxes_counts_once(app, tmp_path, monkeypatch):
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=4)
     pinyin, (meaning, another) = win.inputs[0]
     pinyin.setText("kan4")
     meaning.setText("look")
@@ -340,7 +341,7 @@ def test_a_meaning_added_is_taken_from_then_on_and_listed_in_its_own_colour(app,
     store, win = lesson(app, tmp_path, monkeypatch, [shi], write=False)
     pinyin, (meaning,) = win.inputs[0]
     pinyin.setText("shi4")
-    meaning.setText("business")
+    meaning.setText("errand")
     win._check()
     r, = win.results
     assert r.boxes[0].mark == 0
@@ -349,19 +350,19 @@ def test_a_meaning_added_is_taken_from_then_on_and_listed_in_its_own_colour(app,
     assert shown[:2] == ["Accept my meaning  ·  A", "Add my meaning  ·  ⇧A"]
     win.add_meaning()  # Shift+A
     r, = win.results
-    assert r.score == 1 and r.boxes[0].accepted and store.word(shi).added == ["business"]
+    assert r.score == 1 and r.boxes[0].accepted and store.word(shi).added == ["errand"]
     assert "(added)" in page_text(win)
-    listed = [lab for lab in win.scroll.widget().findChildren(type(win.title)) if lab.text() == "business"]
+    listed = [lab for lab in win.scroll.widget().findChildren(type(win.title)) if lab.text() == "errand"]
     assert listed and ADDED in listed[0].styleSheet()  # under the dictionary's meanings, in its own colour
-    assert "business" in store.word(shi).answers() and store.word(shi).meanings == ["matter", "thing", "item", "work"]
+    assert "errand" in store.word(shi).answers() and store.word(shi).meanings == ["matter", "thing", "item", "work"]
     win._next()
 
     store, win = lesson(app, tmp_path / "later", monkeypatch, [shi], write=False)
-    store.add_meaning(shi, "business")
+    store.add_meaning(shi, "errand")
     win.render()  # the test again, with the word as it now is
     pinyin, (meaning,) = win.inputs[0]
     pinyin.setText("shi4")
-    meaning.setText("business")
+    meaning.setText("errand")
     win._check()
     assert win.results[0].boxes[0].mark == 1
 
@@ -369,7 +370,7 @@ def test_a_meaning_added_is_taken_from_then_on_and_listed_in_its_own_colour(app,
 def test_a_right_meaning_given_twice_can_be_accepted_but_not_added(app, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QPushButton
 
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=4)
     pinyin, (meaning, another) = win.inputs[0]
     pinyin.setText("kan4")
     meaning.setText("look")
@@ -383,7 +384,7 @@ def test_a_right_meaning_given_twice_can_be_accepted_but_not_added(app, tmp_path
 
 
 def test_accepting_a_meaning_leaves_an_empty_box_wrong(app, tmp_path, monkeypatch):
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=4)
     pinyin, (meaning, another) = win.inputs[0]
     pinyin.setText("kan4")
     another.setText("zebra")
@@ -397,7 +398,7 @@ def test_accepting_a_meaning_leaves_an_empty_box_wrong(app, tmp_path, monkeypatc
 
 
 def test_enter_goes_through_a_words_meaning_boxes_and_checks_from_the_last(app, tmp_path, monkeypatch):
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=3)
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], write=False, days=4)
     pinyin, (meaning, another) = win.inputs[0]
     win.shown_at -= 2  # past the second in which a test can't be checked
     win.activateWindow()
@@ -417,7 +418,7 @@ def test_a_groups_word_has_its_meaning_boxes_under_each_other(app, tmp_path, mon
     from chinese_daily.session import Step
 
     ids = [KAN, "L1-0272"]  # 看, 你们
-    store, win = lesson(app, tmp_path, monkeypatch, ids, write=False, days=3)
+    store, win = lesson(app, tmp_path, monkeypatch, ids, write=False, days=4)
     for width in (800, 1400):
         win.resize(width, 1000)
         win.render_test([Step("test", w) for w in ids])
@@ -563,32 +564,33 @@ def test_a_syllable_typed_without_a_tone_number_has_its_tone_box_outlined_before
 
     from chinese_daily.window import CHECK_ANYWAY
 
-    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0381"], write=False)  # 我们 wǒmen
+    # Missing tone on a toned syllable (中国 zhōngguó -> zhong1guo) outlines tones[1] and warns
+    store, win = lesson(app, tmp_path, monkeypatch, ["L1-0477"], write=False)  # 中国 zhōngguó
     win.shown_at -= 1.0
     pinyin, (meaning,) = win.inputs[0]
-    pinyin.setText("wo3men")
-    meaning.setText("we")
+    pinyin.setText("zhong1guo")
+    meaning.setText("China")
     win.activateWindow()
     app.processEvents()
     meaning.setFocus()
     win._enter()
     assert win.results is None and pinyin.property("unfinished") and check_button(win).text() == CHECK_ANYWAY
-    assert win.focusWidget() is pinyin.tones[1] and pinyin.tones[1].property("unfinished")  # men's tone box
+    assert win.focusWidget() is pinyin.tones[1] and pinyin.tones[1].property("unfinished")  # guo's tone box
     assert not pinyin.tones[0].property("unfinished")
-    QTest.keyClicks(pinyin.tones[1], "5")  # an edit takes the mark off
-    assert not pinyin.property("unfinished") and pinyin.text() == "wo3 men5"
+    QTest.keyClicks(pinyin.tones[1], "2")  # an edit takes the mark off
+    assert not pinyin.property("unfinished") and pinyin.text() == "zhong1 guo2"
     win._enter()
     assert win.results[0].score == 1
     win._next()
 
+    # Omitted neutral tone on a multi-syllable word (我们 wǒmen -> wo3men) submits immediately without warning
     store, win = lesson(app, tmp_path / "again", monkeypatch, ["L1-0381"], write=False)
     win.shown_at -= 1.0
     pinyin, (meaning,) = win.inputs[0]
     pinyin.setText("wo3men")
     meaning.setText("we")
     win._check_by_hand()
-    win._check_by_hand()  # checked as typed: men in the neutral tone
-    assert win.results[0].score == 1
+    assert win.results is not None and win.results[0].score == 1 and not win.warned
 
 
 def test_a_misspelt_syllable_is_checked_without_asking_for_a_tone_number(app, tmp_path, monkeypatch):
@@ -812,7 +814,7 @@ def test_a_word_written_from_its_pinyin_asks_for_its_meaning_too(app, tmp_path, 
 
 def test_a_word_written_from_its_pinyin_has_a_box_for_each_meaning_asked(app, tmp_path, monkeypatch):
     shown_by(monkeypatch, "pinyin")
-    store, win = lesson(app, tmp_path, monkeypatch, [KAN], days=3)
+    store, win = lesson(app, tmp_path, monkeypatch, [KAN], days=4)
     assert win.direction == "write" and win.prompt == "pinyin"
     (pinyin, (meaning, another)), = win.inputs
     assert pinyin is None and another.placeholderText() == "another meaning"
@@ -1366,7 +1368,7 @@ def test_a_page_writes_at_most_three_characters_each_word_labelled(app, tmp_path
     monkeypatch.setattr(session_module.random, "randint", lambda a, b: b)
     ids = [r[0] for r in Store(progress_path=tmp_path / "c.sqlite").db.execute(
         "SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 16")]  # each of one character
-    store, win = lesson(app, tmp_path, monkeypatch, ids)  # √16 = 4 a page for reading, 3 for writing
+    store, win = lesson(app, tmp_path, monkeypatch, ids, words_per_day=20)  # √16 = 4 a page for reading, 3 for writing
     pad = win.pad
     assert win.direction == "write" and pad.words == [1, 1, 1] and session_module.PAD_CHARS == 3
     for w, text in zip(win.tested, pad.labels):  # each on one line
@@ -1618,7 +1620,7 @@ def test_a_word_drawn_whole_starts_with_no_strokes_given(pad, store):
     assert [(name, word) for name, _rect, word in pad._buttons()] == [("Done", 0), ("Undo", 0), ("Skip", 0), ("Skip", 1)]
 
 
-def reliably(store, chars: str, days: int = 2) -> None:
+def reliably(store, chars: str, days: int = 3) -> None:
     """Record each character as written in full with no stroke shown on `days` earlier days."""
     from datetime import timedelta
 
@@ -2744,8 +2746,8 @@ def test_a_character_s_reading_in_a_word_comes_with_that_reading_s_meanings(tmp_
 
 # ---------------------------------------------------------------- a character written as another
 def mixed_up_lesson(app, tmp_path, monkeypatch):
-    """A lesson writing 地点 whole, both its characters written reliably, with a reader that reads
-    whatever is drawn in 地's box as 点."""
+    """A lesson writing 地 whole (with 地点 also learned so 点 is known but not on the current pad),
+    with a reader that reads whatever is drawn in 地's box as 点."""
     from datetime import timedelta
 
     from chinese_daily.recognise import Reading
@@ -2759,21 +2761,27 @@ def mixed_up_lesson(app, tmp_path, monkeypatch):
 
     store, win = lesson(app, tmp_path, monkeypatch, [])
     day = store.study_day()
-    store.learn("L1-0070", day - timedelta(days=2), half_life=1, days=1)  # 地点, read and written
-    store.learn("L1-0070", day - timedelta(days=2), half_life=1, days=1, direction="write")
+    store.learn("L1-0066", day, half_life=30, days=5)  # 地 de, learned & not due (avoids homograph intro)
+    store.learn("L1-0066", day, half_life=30, days=5, direction="write")
+    store.learn("L1-0070", day, half_life=30, days=5)  # 地点, learned & not due (supplies 点 and examples)
+    store.learn("L1-0070", day, half_life=30, days=5, direction="write")
+    store.learn("L1-0069", day - timedelta(days=2), half_life=1, days=1)  # 地 dì, due for writing
+    store.learn("L1-0069", day - timedelta(days=2), half_life=1, days=1, direction="write")
     reliably(store, "地点")
     win.session = None
     win.prepare()
     win.start()
-    assert win.direction == "write" and win.pad.whole == {0, 1}
+    assert win.direction == "write" and win.pad.whole == {0}
     win.pad.reader = Reader()
     return store, win
 
 
 def test_a_character_written_as_another_you_know_brings_the_two_characters_page(app, tmp_path, monkeypatch):
-    """Asked for on 2026-12-06: 点 drawn for 地 in 地点 is not 地 written wrong. The try isn't counted,
-    地 isn't copied, no writing test of 地点 comes again for it, and the page of 地 and 点 follows the
-    result, with their test after it."""
+    """Asked for on 2026-12-06: 点 drawn for 地 is not 地 written wrong. The try isn't counted,
+    地 isn't copied, no writing test of 地 comes again for it, and the page of 地 and 点 follows the
+    result; a one-off mix-up shows the comparison page without creating a recurring SRS test until
+    the pair recurs."""
+    from datetime import timedelta
     from PySide6.QtWidgets import QLabel
 
     from chinese_daily.store import MIXUP_PREFIX
@@ -2782,7 +2790,6 @@ def test_a_character_written_as_another_you_know_brings_the_two_characters_page(
     pad, dian = win.pad, store.strokes("点")
     for median in dian.medians:
         draw(pad, 0, median)  # 点 in 地's box
-        draw(pad, 1, median)  # and in its own
     pad.finish_word(0)
     day = store.study_day()
     win.shown_at -= 2.0
@@ -2792,25 +2799,29 @@ def test_a_character_written_as_another_you_know_brings_the_two_characters_page(
     shown = " ".join(w.text() for w in win.scroll.widget().findChildren(QLabel))
     assert "Written as" in shown and "Read as" not in shown and "Not counted" in shown
     win._next()
-    assert store.tries("L1-0070", day, "write") == []  # no try on record
-    assert win.direction != "copy"  # 地 is not copied, and 点 was written right
+    assert store.tries("L1-0069", day, "write") == []  # no try on record
+    assert win.direction != "copy"  # 地 is not copied
     group = MIXUP_PREFIX + "地点"
     assert win.session.queue[0].kind == "similar" and win.session.queue[0].ref == group
     assert win.title.text() == "Mixed-up characters"
-    assert not any(st.ref == "L1-0070" and st.direction == "write" for st in win.session.queue)
+    assert not any(st.ref == "L1-0069" and st.direction == "write" for st in win.session.queue)
     win._finish_similar()
+    # 地 (6 strokes) and 点 (9 strokes) are within 3 strokes, so their test follows right away
     assert any(st.kind == "test" and st.ref == group and st.direction == "similar" for st in win.session.queue)
+    # By contrast, a one-off mix-up of unrelated stroke counts (e.g. 人 2 vs 家 10) waits until it recurs
+    one_off = store.mixup_group("人", "家", day)
+    assert not store.mixup_recurring(one_off)
+    store.mixup_group("人", "家", day + timedelta(days=1))
+    assert store.mixup_recurring(one_off)
 
 
 def test_a_character_written_badly_that_reads_as_another_is_still_copied(app, tmp_path, monkeypatch):
     """Three strokes of 地 that read as 点 are 地 written badly, not 点 written for it: fewer strokes
     than 点 has, and nearer 地's six than 点's nine."""
     store, win = mixed_up_lesson(app, tmp_path, monkeypatch)
-    pad, di, dian = win.pad, store.strokes("地"), store.strokes("点")
+    pad, di = win.pad, store.strokes("地")
     for median in di.medians[:3]:
         draw(pad, 0, median)
-    for median in dian.medians:
-        draw(pad, 1, median)
     pad.finish_word(0)
     win.shown_at -= 2.0
     win._check()
@@ -2821,12 +2832,14 @@ def test_a_character_written_badly_that_reads_as_another_is_still_copied(app, tm
 
 
 def mixed_up_comparison(app, tmp_path, monkeypatch):
-    """The lesson of mixed_up_lesson once 点 has been drawn for 地 in 地点, at the test of the two
-    characters that follows their page."""
+    """The lesson of mixed_up_lesson once 点 has been drawn for 地 a second time (recurring),
+    at the test of the two characters that follows their page."""
+    from datetime import timedelta
+
     store, win = mixed_up_lesson(app, tmp_path, monkeypatch)
+    store.mixup_group("地", "点", store.study_day() - timedelta(days=1))
     for median in store.strokes("点").medians:
         draw(win.pad, 0, median)  # 点 in 地's box
-        draw(win.pad, 1, median)  # and in its own
     win.pad.finish_word(0)
     win.shown_at -= 2.0
     win._check()

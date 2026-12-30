@@ -80,7 +80,7 @@ SCORES = (
     f"{_pct(consolidation(4))} after four. The second is recall: 100% on the day a word is passed, then "
     "halving over a span of days that roughly doubles each time you pass the word.</p>"
     f"<p>A word becomes <b>due</b> whenever its score drops under {_pct(THRESHOLD)}. A word learned today is "
-    "due tomorrow, and one you keep getting right returns after 1, 1, 1, 3, 7, 14, 31, and 64 days.</p>"
+    "due tomorrow, and one you keep getting right returns after 1, 2, 3, 7, 15, 31, and 63 days.</p>"
     "<p>Because the span is an estimate, scores appear as a range such as 40–75% showing the lowest and "
     "highest likely values. Both ends meet on the day of a test and drift apart over the following days, "
     "narrowing as the word is tested on more days.</p>"
@@ -98,6 +98,7 @@ KEYS = [
     ("Ctrl+Z, Ctrl+Shift+Z", "undo or redo a freehand stroke or tone choice"),
     ("P", "play your recording"),
     ("W", "open the word list, including between tests in a round"),
+    ("N", "open the glossed Chinese news reader"),
     ("C, T, V, M", "pronunciation tabs: Course, Tones, Sounds, Tone mistakes"),
     ("H", "start hearing practice on the Tones page or a course lesson"),
     ("S", "open Settings"),

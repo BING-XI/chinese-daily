@@ -8,6 +8,7 @@ from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetrics,
     QPainter,
     QPainterPath,
     QPalette,
@@ -238,17 +239,33 @@ def label(text: str = "", size: float | None = None, colour: str | None = None, 
     return lab
 
 
+_FIRST_LINE_CACHE: dict[tuple[str, str], tuple[float, float]] = {}
+
+
 def first_line(lab: QLabel) -> tuple[float, float]:
     """The ascent and height of the first line of a label's rich text, laid out as the label lays it
-    out: its largest characters decide them, those of a larger span inside it too."""
+    out: its largest characters decide them, those of a larger span inside it too. Plain text uses
+    QFontMetrics directly and rich-text layouts are cached by (font_key, html)."""
+    text = lab.text()
+    if "<" not in text:
+        fm = QFontMetrics(lab.font())
+        return float(fm.ascent()), float(fm.height())
+    key = (lab.font().key(), text)
+    cached = _FIRST_LINE_CACHE.get(key)
+    if cached is not None:
+        return cached
     doc = QTextDocument()
     doc.setDocumentMargin(0)
     doc.setDefaultFont(lab.font())
-    doc.setHtml(lab.text())
+    doc.setHtml(text)
     doc.setTextWidth(4000)
     doc.size()  # lays it out
     line = doc.firstBlock().layout().lineAt(0)
-    return line.ascent(), line.height()
+    res = (line.ascent(), line.height())
+    if len(_FIRST_LINE_CACHE) > 2048:
+        _FIRST_LINE_CACHE.clear()
+    _FIRST_LINE_CACHE[key] = res
+    return res
 
 
 def on_baseline(cells: list[QWidget]) -> list[QWidget]:
@@ -307,9 +324,12 @@ def toggle(text: str, on: bool, changed: Callable[[bool], None] | None = None) -
 class Stepper(QWidget):
     """A whole number from `low` to `high`, set with a − and a + button."""
 
+    changed = Signal(int)
+
     def __init__(self, low: int, high: int, value: int, size: float = 11):
         super().__init__()
         self.low, self.high = low, high
+        self._value = value
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
@@ -335,10 +355,14 @@ class Stepper(QWidget):
         return self._value
 
     def set_value(self, value: int) -> None:
-        self._value = max(self.low, min(self.high, value))
+        new = max(self.low, min(self.high, value))
+        prev = getattr(self, "_value", None)
+        self._value = new
         self.number.setText(str(self._value))
         self.minus.setEnabled(self._value > self.low)
         self.plus.setEnabled(self._value < self.high)
+        if prev is not None and new != prev:
+            self.changed.emit(self._value)
 
 
 class Select(QComboBox):

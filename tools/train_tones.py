@@ -28,21 +28,51 @@ PENALTY = 0.01  # on the squared weights
 
 
 def fit(x: np.ndarray, y: np.ndarray) -> speaking.ToneModel:
-    """The classifier fitted to evidence `x` (one row a syllable) and tones `y` (1 to 5)."""
+    """The classifier fitted to evidence `x` (one row a syllable) and tones `y` (1 to 5).
+
+    Uses position-stratified sample weights so word-final Tone 5 (which is ~83% of all Tone 5
+    examples) gets the same effective prior as each full tone in `pos_last` (~20%) rather than
+    a 4x inflated global prior (~42%) that steals probability from word-final full tones."""
     import torch
 
     mean, std = x.mean(axis=0), x.std(axis=0) + 1e-5
     xs = torch.tensor((x - mean) / std, dtype=torch.float64)
     ys = torch.tensor(y - 1)
-    counts = torch.bincount(ys, minlength=5).double()
-    balance = counts.sum() / (5 * counts.clamp(min=1))
+    # Columns 20..22 are one-hot indicators for POSITIONS = ("alone", "last", "inside").
+    pos = np.argmax(x[:, 20:23], axis=1)
+    sample_w = np.ones(len(y), dtype=np.float64)
+    for p_idx in (0, 1, 2):
+        in_pos = pos == p_idx
+        n_pos = int(in_pos.sum())
+        if n_pos == 0:
+            continue
+        # In "last", Tone 5 is genuinely frequent -> balance all 5 tones equally (20% each).
+        # In "alone"/"inside", Tone 5 is very rare -> balance full tones 1-4 equally (25% each)
+        # and cap Tone 5's per-sample weight at 2x so rare outliers aren't blown up 50x.
+        full_counts = [int((in_pos & (y == t)).sum()) for t in (1, 2, 3, 4)]
+        present_full = sum(1 for c in full_counts if c > 0)
+        n_neutral = int((in_pos & (y == 5)).sum())
+        for t in (1, 2, 3, 4):
+            mask = in_pos & (y == t)
+            cnt = int(mask.sum())
+            if cnt > 0:
+                target = n_pos / (present_full + (1 if p_idx == 1 and n_neutral >= 10 else 0))
+                sample_w[mask] = target / cnt
+        if n_neutral > 0:
+            mask5 = in_pos & (y == 5)
+            if p_idx == 1 and n_neutral >= 10:
+                sample_w[mask5] = (n_pos / (present_full + 1)) / n_neutral
+            else:
+                sample_w[mask5] = min(2.0, (n_pos / max(1, present_full)) / n_neutral)
+    sw = torch.tensor(sample_w / sample_w.mean(), dtype=torch.float64)
     weights = torch.zeros(x.shape[1], 5, dtype=torch.float64, requires_grad=True)
     bias = torch.zeros(5, dtype=torch.float64, requires_grad=True)
     opt = torch.optim.LBFGS([weights, bias], lr=1, max_iter=500, line_search_fn="strong_wolfe")
 
     def loss():
         opt.zero_grad()
-        value = torch.nn.functional.cross_entropy(xs @ weights + bias, ys, weight=balance) + PENALTY * (weights ** 2).sum()
+        per = torch.nn.functional.cross_entropy(xs @ weights + bias, ys, reduction="none")
+        value = (per * sw).mean() + PENALTY * (weights ** 2).sum()
         value.backward()
         return value
 

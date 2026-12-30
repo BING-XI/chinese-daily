@@ -202,3 +202,98 @@ def test_settings_sentences_limit_and_news_fields(tmp_path):
     assert loaded.sentences_per_day == 35
     assert loaded.news_in_rounds is False
     assert loaded.news_feeds == ["https://www.qbitai.com/feed"]
+
+
+def test_wave4_i_plus_1_sentences_pending_words_poem_unlock_and_stroke_anim(app, store):
+    from datetime import timedelta
+    from chinese_daily.session import Step
+    from chinese_daily.store import POEM_UNLOCK_SHARE
+    from chinese_daily.widgets import GlossedSentence, StrokeAnimation
+    from chinese_daily import window as window_module
+
+    day = store.study_day()
+    # 1. pending_words are prioritised in next_new and cleared on introduce
+    target_wid = store.db.execute(
+        "SELECT id FROM c.words WHERE source='hsk' AND level=2 ORDER BY ord LIMIT 1"
+    ).fetchone()[0]
+    assert store.queue_word(target_wid) and store.is_queued(target_wid)
+    assert store.next_new(1) == [target_wid]
+    store.introduce(target_wid, day)
+    assert not store.is_queued(target_wid)
+
+    # 2. Poem unlocks at 50% known characters (POEM_UNLOCK_SHARE = 0.50)
+    assert POEM_UNLOCK_SHARE == 0.50
+    poem_chars = set("床前明月光疑是地上霜举头望低思故乡")
+    known: set[str] = set()
+    for wid, hz in store.db.execute("SELECT id, hanzi FROM c.words WHERE source='hsk' ORDER BY ord"):
+        if len(known & poem_chars) >= 0.50 * len(poem_chars):
+            break
+        if set(hz) & (poem_chars - known):
+            store.learn(wid, day, days=2)
+            known |= set(hz)
+    assert "jing-ye-si" in {p.id for p in store.new_poems(day)}
+
+    # 3. i+1 sentences and pre-reveal Listen + Listen-first toggle + StrokeAnimation render cleanly
+    for (wid,) in store.db.execute("SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 45"):
+        store.learn(wid, day - timedelta(days=3))
+    sents = store.choose_sentences(6, [], allow_unknown=1)
+    assert sents
+    known_ids = {m.word_id for m in store.all_memory()}
+    i1_sent = next((s for s in sents if any(wid and wid not in known_ids for _t, wid, _p, _g in s.tokens)), sents[0])
+
+    class Speech:
+        def __getattr__(self, name):
+            return lambda *a, **k: False
+
+    win = window_module.LessonWindow(store, Settings(new_per_day=0, sentences_per_day=3, drawing=False, speech=False), Speech())
+    win.resize(1000, 860)
+    win.open()
+    win.session.queue = [Step("sentence", i1_sent.id)]
+    win.render_sentence(Step("sentence", i1_sent.id))
+    assert ("sentence", i1_sent.id) in win.audio_refs  # pre-reveal Listen · R wired
+    if any(wid and wid not in known_ids for _t, wid, _p, _g in i1_sent.tokens):
+        assert win.scroll.widget().findChildren(GlossedSentence)
+    win._toggle_listen_first()
+    assert win.listen_first and "Listen first" in " ".join(
+        l.text() for l in win.scroll.widget().findChildren(type(win.title))
+    )
+    win._peek_sentence_text()
+    assert win._sentence_peeked
+
+    # 4. StrokeAnimation builds and ticks cleanly offscreen
+    anim = StrokeAnimation(store.strokes("好"), size=72)
+    anim.replay()
+    anim._tick()
+    assert anim._playing
+    win.close()
+
+
+def test_legacy_pending_words_table_does_not_break_learn_more(tmp_path):
+    """Databases from Nov 2026 contain a legacy `pending_words(word_id, added_on, reason)` table
+    with retired episode entries (including unknown IDs like 'I001'). Our Learn-next queue uses
+    `queued_words` and filters against `c.words` so `learn_more()` never crashes on legacy DBs."""
+    import sqlite3
+    from chinese_daily.session import Session
+
+    db_path = tmp_path / "legacy.sqlite"
+    con = sqlite3.connect(db_path)
+    con.execute("CREATE TABLE pending_words(word_id TEXT PRIMARY KEY, added_on TEXT NOT NULL, reason TEXT)")
+    con.execute("INSERT INTO pending_words VALUES ('L6-0800', '2026-11-23', 'episode 1')")
+    con.execute("INSERT INTO pending_words VALUES ('I001', '2026-11-23', 'episode 1')")
+    con.commit()
+    con.close()
+
+    store = Store(progress_path=db_path)
+    day = store.study_day()
+    store.learn("L1-0380", day)
+    store.complete_day(day)
+    assert store.pending_words() == []
+
+    # Invalid IDs manually inserted into queued_words are ignored too
+    store.db.execute("INSERT INTO queued_words VALUES ('NONEXISTENT', '2026-12-29T00:00:00+00:00')")
+    assert store.pending_words() == []
+
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0, drawing=False, speech=False))
+    s.learn_more(1)
+    assert s.queue and s.queue[0].kind == "intro"
+    assert s.queue[0].ref not in ("L6-0800", "I001", "NONEXISTENT")

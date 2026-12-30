@@ -455,6 +455,58 @@ def test_autostart_linux_entry_xdg_fallback_and_toggle(tmp_path, monkeypatch):
     autostart.set_enabled(False)  # idempotent when already absent
 
 
+@pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
+def test_tray_wayland_toggle_minimized_reminders_and_caches(qt_app, tmp_path, monkeypatch):
+    from chinese_daily import paths, sounds
+
+    tray_app, current, store, _badges, _choose, _pin = _make_tray_app(
+        qt_app, tmp_path, monkeypatch,
+        now_dt=datetime(2026, 11, 23, 10, 0),
+        reminder_times=["09:00", "11:00"],
+        day_starts_hour=4,
+    )
+    # Visible & unminimized -> tray click hides; hidden -> tray click opens
+    tray_app.open_window()
+    assert tray_app.window.isVisible() and not tray_app.window.isMinimized()
+    tray_app._on_activated(app_module.QSystemTrayIcon.Trigger)
+    assert not tray_app.window.isVisible()
+    tray_app._on_activated(app_module.QSystemTrayIcon.Trigger)
+    assert tray_app.window.isVisible()
+
+    # Minimized window still receives scheduled reminders
+    tray_app.window.showMinimized()
+    assert tray_app.window.isMinimized()
+    tray_app._remind()
+    assert len(tray_app.tray.messages) == 1
+
+    # Completed day with a due follow-up still receives a follow-up reminder
+    store.complete_day(store.study_day())
+    monkeypatch.setattr(store, "follow_ups_due", lambda _day: [WO])
+    current[0] = datetime(2026, 11, 23, 11, 15)
+    tray_app._remind()
+    assert len(tray_app.tray.messages) == 2
+    assert "again" in tray_app.tray.messages[-1][1].lower() or "waiting" in tray_app.tray.messages[-1][1].lower()
+    tray_app.window.hide()
+
+    # paths.model_cached() caches and invalidates when snapshots mtime changes
+    fake_cache = tmp_path / "hf_cache"
+    monkeypatch.setattr(paths, "hf_hub_cache", lambda: fake_cache)
+    paths._MODEL_CACHE.clear()
+    assert paths.model_cached("org/demo") is False
+    snap = fake_cache / "models--org--demo" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "weights.bin").write_bytes(b"ok")
+    assert paths.model_cached("org/demo") is True
+
+    # sounds.tally() returns consistent results across cached repeated calls
+    log = tmp_path / "speech.jsonl"
+    log.write_text("", encoding="utf-8")
+    sounds._TALLY_CACHE.clear()
+    a = sounds.tally(log, store.study_day())
+    b = sounds.tally(log, store.study_day())
+    assert a == b and len(sounds._TALLY_CACHE) == 1
+
+
 # ---------------------------------------------------------------- tools/install_desktop.py
 def test_install_desktop_writes_fallback_icon_launcher_and_respects_no_autostart(qt_app, tmp_path, monkeypatch):
     tools_dir = str(Path(__file__).resolve().parent.parent / "tools")

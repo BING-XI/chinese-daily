@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
+from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -28,7 +29,7 @@ LENGTH = (0.5, 2.0)  # drawn ÷ printed length, after the fit (with 40 units' gr
 SCALE = (0.5, 1.25)  # the size of your writing relative to the printed character
 ASPECT = 1.4  # how much narrower or wider than printed your writing may be (width ÷ height)
 SPILL = 100  # how far the fitted character may stick out of the box
-TAP = 25  # a stroke smaller than this across is taken as the pen touching down by accident (is_tap)
+TAP = 40  # a stroke smaller than this across is taken as the pen touching down by accident (is_tap)
 PIECE = 12  # a piece of a stroke cut at its corners shorter than this is no stroke
 NEARLY = 1.25  # multiplier on place, angle, and length tolerances for a nearly-right stroke
 SHAPE_NEARLY = 0.585  # maximum shape distance for a nearly-right stroke
@@ -50,6 +51,8 @@ GIVE_SHARE = 1 / 3  # the share of a character's strokes drawn for you before a 
 MESSY_PLACE = 3 * PLACE  # how far it may lie from its printed stroke, after the fit
 MESSY_LENGTH = (1 / 3, 3.0)  # drawn ÷ printed length, after the fit (with 40 units' grace, as LENGTH)
 MESSY_ANGLE = 45  # degrees by which its start-to-end direction may differ
+MESSY_TURN_ANGLE = 75  # wider chord-angle grace for multi-segment turning strokes (e.g. ㄥ, ㇇, 乙)
+KAI_FALLBACK_DIFF = 0.30  # when font median diverges this far from Make Me a Hanzi Kai median, allow either shape
 DOT = 330  # a printed stroke whose ends lie less than this apart,
 DOT_SLANT = (20, 80)  # slanting this many degrees from the horizontal, is a dot: drawn in any direction,
 DOT_SHORT = 0.2  # and as short as this share of its length (instead of MESSY_LENGTH's)
@@ -59,6 +62,8 @@ APART = (0.15, 40)  # it stops there if less than this share of its length, or t
 APART_MOST = 60  # the share counting up to this many units (between stopping and going through, either way)
 MESSY_READINGS = 4  # the most ways of taking one wrong stroke as printed strokes that are tried
 MESSY_TRIES = 4000  # the most sets of ways of taking the wrong strokes that are tried together
+MAX_RELABEL_CHAIN = 4  # longest augmenting chain of accepted strokes shifted to free a slot for a messy stroke
+MAX_RELABEL_CANDIDATES = 24  # cap on relabelling candidates evaluated per messy-rescue pass
 
 @dataclass
 class Character:
@@ -67,6 +72,7 @@ class Character:
     medians: list[list[Point]]  # one centre line per stroke, screen coordinates (y down)
     components: list[str] = field(default_factory=list)  # the top-level parts (亻 and 也 for 他)
     parts: list[int | None] = field(default_factory=list)  # each stroke's part, if known
+    kai_medians: list[list[Point]] | None = None  # original Make Me a Hanzi medians preserved across font adaptation
 
     @classmethod
     def from_data(cls, ch: str, outlines: list[str], medians: list[list[list[float]]],
@@ -575,6 +581,20 @@ class Writing:
                               for m in self._medians for n in (_normalise(m),)]
         self._norm_hookless = {k: [_norm_entry(_rotate(n, theta)) for theta in ROTATIONS]
                                for k, h in self._hookless.items() for n in (_normalise(h),)}
+        # Preserve original Make Me a Hanzi Kai medians for dot detection and distorted Song radicals (e.g. 口).
+        kai = self.char.kai_medians
+        self._kai_medians = kai if kai is not None and len(kai) == len(self.char.medians) else None
+        self._short_dots: set[int] = set()
+        self._kai_alt: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
+        for k, m in enumerate(self.char.medians):
+            km = self._kai_medians[k] if self._kai_medians is not None else None
+            if math.dist(m[0], m[-1]) <= 150:
+                self._short_dots.add(k)
+            if km is not None and k in self._segments:
+                k_rot = [_norm_entry(_rotate(_normalise(km), theta)) for theta in ROTATIONS]
+                diff = _shape_distance_norm(_norm_entry(_normalise(m)), k_rot, SHAPE_NEARLY)
+                if diff > KAI_FALLBACK_DIFF:
+                    self._kai_alt[k] = k_rot
         self._printed_lines: dict[tuple[int, bool], np.ndarray] = {}
         self._junctions: dict[tuple[tuple[int, bool], tuple[int, bool]], tuple[Spot, Spot] | None] = {}
         self._ends_meet_cache: dict[tuple[int, int], bool] = {}
@@ -690,7 +710,7 @@ class Writing:
         else:
             stretch = ratio / long
         u = undo_frame(stroke.fits[k][0], frame)
-        turn = _angle(u[-1] - u[0], m[-1] - m[0]) / (ANGLE if part or math.dist(m[0], m[-1]) > 150 else 45)
+        turn = _angle(u[-1] - u[0], m[-1] - m[0]) / (ANGLE if part or k not in self._short_dots else 45)
         return max(misplaced / place, turn, stretch)
 
     def _used_in_box(self, stroke: _Stroke, k: int) -> float:
@@ -1069,7 +1089,7 @@ class Writing:
             if ratio > long * loose:
                 return "long", 0.0, frame
             u = undo_frame(drawn[i], frame)
-            if _angle(u[-1] - u[0], m[-1] - m[0]) > (ANGLE if part or math.dist(m[0], m[-1]) > 150 else 45) * loose:
+            if _angle(u[-1] - u[0], m[-1] - m[0]) > (ANGLE if part or k not in self._short_dots else 45) * loose:
                 return "angle", 0.0, frame
             if misplaced[i] > (min(limit, PART_PLACE) if part else limit):
                 return "place", 0.0, frame
@@ -1078,13 +1098,15 @@ class Writing:
     def _stroke(self, pts: list[Point], shape: float = SHAPE, whole_only: bool = False) -> _Stroke:
         """The drawn stroke, with the printed strokes it may be: those within `shape` of it. With
         a shape limit beyond SHAPE (a nearly right stroke), a printed stroke ending in a hook is
-        also compared without its hook."""
+        also compared without its hook. Resemblance floor is measured against open strokes so
+        already-written straight strokes do not block open turning/dot strokes."""
         key = (len(pts), pts[0], pts[len(pts) // 2], pts[-1])
-        cache_key = (shape, key, whole_only)
+        open_sig = frozenset(self.labels)
+        cache_key = (shape, key, whole_only, open_sig)
         if cache_key in self._seen:
             return self._seen[cache_key]
-        if whole_only and (shape, key, False) in self._seen:
-            return self._seen[shape, key, False]
+        if whole_only and (shape, key, False, open_sig) in self._seen:
+            return self._seen[shape, key, False, open_sig]
 
         def closest(norm_variants, b_rotated):  # exact up to SHAPE_NEARLY, the furthest any stroke is taken from
             return min((_shape_distance_norm(nv, b_rotated, SHAPE_NEARLY), i)
@@ -1095,7 +1117,14 @@ class Writing:
             variants = without_flicks(pts)
             variants += [v[::-1] for v in variants]  # either way round
             norm_variants = [_norm_entry(_normalise(v)) for v in variants]
-            base = [closest(norm_variants, b) for b in self._norm_medians[:whole]]
+            base = []
+            for k, b in enumerate(self._norm_medians[:whole]):
+                best_k = closest(norm_variants, b)
+                if k in self._kai_alt and best_k[0] > 0.05:
+                    alt = closest(norm_variants, self._kai_alt[k])
+                    if alt < best_k:
+                        best_k = alt
+                base.append(best_k)
             if not whole_only:
                 base += [closest(norm_variants, b) for b in self._norm_medians[whole:]]
             self._seen[key] = variants, norm_variants, base
@@ -1111,8 +1140,12 @@ class Writing:
                 if shapes[k][0] > shape and (without := closest(norm_variants, b_rot)) < shapes[k]:
                     shapes[k] = without
                     hookless.add(k)
-        # a printed stroke is judged among the printed strokes, as before there were parts; a part among all
-        limits = [min(shape, min(shapes[:whole])[0] + RESEMBLANCE), min(shape, min(shapes)[0] + RESEMBLANCE)]
+        # Measure resemblance against OPEN strokes so already-written straight strokes cannot lock out open strokes.
+        open_whole = [shapes[k][0] for k in range(whole) if self._free(k, self.labels)]
+        open_all = [shapes[k][0] for k in range(len(shapes)) if self._free(k, self.labels)]
+        min_whole = min(open_whole) if open_whole else min(shapes[:whole])[0]
+        min_all = min(open_all) if open_all else min(shapes)[0]
+        limits = [min(shape, min_whole + RESEMBLANCE), min(shape, min_all + RESEMBLANCE)]
         fits = {
             k: (np.array(_resample(variants[v], POINTS), dtype=float), _length(variants[v]), d)
             for k, (d, v) in enumerate(shapes)
@@ -1170,12 +1203,14 @@ class Writing:
             self._ends_meet_cache[key] = _ends_meet(self.char.medians[a], self.char.medians[b])
         return self._ends_meet_cache[key]
 
-    def messy(self, wrong: list[list[Point]]) -> dict[int, list[int]]:
+    def messy(self, wrong: list[list[Point]], *, relax_clash: bool = False) -> dict[int, list[int]]:
         """Identify which rejected strokes (in drawn order) qualify as messy rather than wrong:
         maps each stroke index to the printed stroke indices it covers (see docs/writing.md).
         When a messy stroke covers a turning stroke previously matched in part, `_drop_parts`
         releases those parts; any released stroke that no longer matches joins `stray` and is
-        re-checked for messiness, indexed after `wrong` in `stray` order."""
+        re-checked for messiness, indexed after `wrong` in `stray` order. `relax_clash`: skip
+        borderline junction clashes when OCR confirms the character at high confidence with the
+        exact expected stroke count."""
         since = len(self.stray)
         dropped_owners: set[int] = set()
         committed_found: dict[int, list[int]] = {}
@@ -1186,19 +1221,22 @@ class Writing:
             had = len(self.stray)
             pool = wrong + self.stray[since:]
             required = dropped_owners - self.done
-            found = self._messy(pool, required=required)
+            raw_found = (self._messy(pool, required=required, relax_clash=True)
+                         if relax_clash else self._messy(pool, required=required))
+            part_completed = {self._parts[k][0] for ks in raw_found.values() for k in ks if k in self._parts}
+            found = {i: [self._parts[k][0] if k in self._parts else k for k in ks] for i, ks in raw_found.items()}
             taken = {k for ks in found.values() for k in ks}
             if required and not required <= taken:
                 self._restore(committed_state)
                 del self.stray[committed_stray_len:]
                 return committed_found
             part_owners = {self._parts[label][0] for label in self.labels if label in self._parts}
-            to_drop = taken & part_owners
+            to_drop = (taken & part_owners) - part_completed
             if not to_drop:
-                return found
+                return self._relabel_for_messy(pool, found, required, relax_clash=relax_clash)
             avoid = taken | {label for label, (k, *_rest) in self._parts.items() if k in taken}
             for i, ks in found.items():
-                drop_ks = {k for k in ks if k in part_owners}
+                drop_ks = {k for k in ks if k in to_drop}
                 if drop_ks:
                     line = np.array(_resample(smooth(_strip_duplicates(pool[i])), POINTS), dtype=float)
                     self._drop_parts(drop_ks, line, avoid)
@@ -1208,9 +1246,102 @@ class Writing:
             committed_stray_len = len(self.stray)
             if len(self.stray) == had:
                 break
+        return self._relabel_for_messy(wrong + self.stray[since:], found, dropped_owners - self.done,
+                                       relax_clash=relax_clash)
+
+    def _relabel_for_messy(self, pool: list[list[Point]], found: dict[int, list[int]],
+                           required: frozenset[int] | set[int], *, relax_clash: bool = False) -> dict[int, list[int]]:
+        """When unmatched rejected strokes and uncovered printed strokes remain, try shifting a
+        short augmenting chain of accepted whole strokes (e.g. parallel sweeps in 家 that shifted
+        one slot during the strict pass while a stroke was set aside) if every shifted accepted
+        stroke still passes `_fault` and `_messy` strictly covers more printed strokes."""
+        whole = len(self.char.medians)
+        for _ in range(len(pool)):
+            done = self.done
+            part_owners = {self._parts[label][0] for label in self.labels if label in self._parts}
+            covered = {k for ks in found.values() for k in ks}
+            still_open = [k for k in range(whole) if k not in done and k not in covered and k not in part_owners]
+            unmatched = [i for i in range(len(pool))
+                         if i not in found and not is_tap(_strip_duplicates(pool[i]))]
+            if not still_open or not unmatched:
+                break
+            holder = {
+                k: idx for idx, k in enumerate(self.labels)
+                if k not in self._parts and k not in self.given
+            }
+            if not holder:
+                break
+            open_set = set(still_open)
+            dots = {
+                k for k in holder
+                if _is_dot(self.char.medians[k])
+                or (self._kai_medians is not None and _is_dot(self._kai_medians[k]))
+            }
+            candidates: list[list[int]] = []
+            seen: set[tuple[int, ...]] = set()
+            for ui in unmatched:
+                pts = smooth(_strip_duplicates([(float(p[0]), float(p[1])) for p in pool[ui]]))
+                if len(pts) < 2:
+                    continue
+                su = self._stroke(pts, SHAPE_NEARLY, whole_only=True)
+                starts = [k for k in holder if k in su.fits or k in dots]
+                q: deque[list[int]] = deque([holder[k]] for k in starts)
+                while q and len(candidates) < MAX_RELABEL_CANDIDATES:
+                    path = q.popleft()
+                    last_idx = path[-1]
+                    s_last = self.strokes[last_idx]
+                    for alt_k in s_last.fits:
+                        if alt_k in self._parts or alt_k in self.given or alt_k == self.labels[last_idx]:
+                            continue
+                        if alt_k in open_set:
+                            nl = list(self.labels)
+                            for a, b in zip(path, path[1:]):
+                                nl[a] = self.labels[b]
+                            nl[path[-1]] = alt_k
+                            key = tuple(nl)
+                            if key not in seen:
+                                seen.add(key)
+                                candidates.append(nl)
+                                if len(candidates) >= MAX_RELABEL_CANDIDATES:
+                                    break
+                        elif len(path) < MAX_RELABEL_CHAIN and alt_k in holder and holder[alt_k] not in path:
+                            q.append(path + [holder[alt_k]])
+            if not candidates:
+                break
+            orig_state = self._state()
+            old_labels = list(self.labels)
+            old_cover = len(covered)
+            old_size = len(found)
+            best = None
+            for nl in candidates:
+                fault, cost, new_frame = self._fault(self.strokes, nl, final=False, loose=1.0, given=old_labels)
+                if fault:
+                    continue
+                self.labels, self.frame = nl, new_frame
+                raw_new = (self._messy(pool, required=required, relax_clash=True)
+                           if relax_clash else self._messy(pool, required=required))
+                new_found = {i: [self._parts[k][0] if k in self._parts else k for k in ks]
+                             for i, ks in raw_new.items()}
+                new_covered = {k for ks in new_found.values() for k in ks}
+                self._restore(orig_state)
+                if (len(new_covered) > old_cover and len(new_found) >= old_size
+                        and (not required or required <= new_covered)):
+                    score_key = (len(new_covered), len(new_found), -cost)
+                    if best is None or score_key > best[0]:
+                        best = (score_key, nl, new_frame, new_found)
+            if best is None:
+                break
+            _, nl, new_frame, new_found = best
+            self.labels, self.frame = nl, new_frame
+            for idx, (old_k, new_k) in enumerate(zip(old_labels, nl)):
+                if new_k != old_k:
+                    self.near[idx] = False
+                    self.placed[idx] = False
+            found = new_found
         return found
 
-    def _messy(self, wrong: list[list[Point]], required: frozenset[int] | set[int] = frozenset()) -> dict[int, list[int]]:
+    def _messy(self, wrong: list[list[Point]], required: frozenset[int] | set[int] = frozenset(),
+               *, relax_clash: bool = False) -> dict[int, list[int]]:
         """Which of the wrong strokes are messy, by their index in `wrong`, without mutating `self`."""
         owners = self.owners()
         done = self.done
@@ -1219,16 +1350,30 @@ class Writing:
             return {}
         if required and not set(required) <= set(free):
             return {}
-        dots = {k for k in free if _is_dot(self.char.medians[k])}
+        part_owners = {self._parts[label][0] for label in self.labels if label in self._parts}
+        # Open part labels that complete a partially written turning stroke (e.g. 出, 道, 些).
+        completing_parts = {
+            label: info[0]
+            for label, info in self._parts.items()
+            if info[0] in part_owners and self._free(label, self.labels)
+            and info[0] in self._whole(self.labels + [label])
+        }
+        dots = {
+            k for k in free
+            if _is_dot(self.char.medians[k])
+            or (self._kai_medians is not None and _is_dot(self._kai_medians[k]))
+        }
         meets = {a: {b for b in free if b != a and self._strokes_meet(a, b)} for a in free}
 
         def taken_as(pts: list[Point]) -> list[tuple[float, np.ndarray, float, int, bool]]:
-            """The free printed strokes a stroke as drawn may be: its shape distance from each, its
-            points running the way that stroke runs, its length, the stroke, and whether matched hookless."""
+            """The free printed strokes (or completing turning-stroke parts) a stroke as drawn may be."""
             pts = smooth(pts)
-            stroke = self._stroke(pts, SHAPE_NEARLY, whole_only=True)
+            stroke = self._stroke(pts, SHAPE_NEARLY, whole_only=not completing_parts)
             out = [(stroke.fits[k][2], stroke.fits[k][0], stroke.fits[k][1], k, k in stroke.hookless)
                    for k in free if k in stroke.fits]
+            for label in completing_parts:
+                if label in stroke.fits:
+                    out.append((stroke.fits[label][2], stroke.fits[label][0], stroke.fits[label][1], label, False))
             line = np.array(_resample(pts, POINTS), dtype=float)
             here = undo_frame(line, self.frame)
             for k in dots - stroke.fits.keys():  # a dot of another shape
@@ -1243,10 +1388,10 @@ class Writing:
         def failing(chosen: dict[int, list[tuple[np.ndarray, float, int, bool]]]) -> tuple[set[int], float]:
             """Those of the chosen wrong strokes that fail, taken with every stroke written, and how far
             the chosen ones lie from print in all. The parts written of a printed stroke that one is
-            taken as are left out: it is taken as that whole stroke instead."""
-            covered = {k for pieces in chosen.values() for _line, _len, k, _hl in pieces}
+            taken as whole are left out; parts of a stroke being completed by a part stay."""
+            covered_whole = {k for pieces in chosen.values() for _line, _len, k, _hl in pieces if k not in self._parts}
             rows = [(line, length, (k, hl), target, None)
-                    for line, length, k, target, owner, hl in written if owner not in covered]
+                    for line, length, k, target, owner, hl in written if owner not in covered_whole]
             for i, pieces in chosen.items():
                 for line, length, k, hl in pieces:
                     target = self._hookless_printed[k] if hl and k in self._hookless_printed else (self._printed[k], self._lengths[k])
@@ -1260,15 +1405,17 @@ class Writing:
                     continue
                 ratio = (length / scale + 40) / (printed_length + 40)
                 u = undo_frame(line, frame)
+                angle_limit = MESSY_TURN_ANGLE if k in self._segments else MESSY_ANGLE
                 if (misplaced[pos] > MESSY_PLACE
                         or not (DOT_SHORT if k in dots else MESSY_LENGTH[0]) <= ratio <= MESSY_LENGTH[1]
-                        or (k not in dots and _angle(u[-1] - u[0], m[-1] - m[0]) > MESSY_ANGLE)):
+                        or (k not in dots and _angle(u[-1] - u[0], m[-1] - m[0]) > angle_limit)):
                     failed.add(i)
                     continue
-                for other, row in enumerate(rows):
-                    if other != pos and clash(self._printed_junction(rows[pos][2], row[2]), crossing(drawn[pos], drawn[other])):
-                        failed |= {i} if row[4] is None else {i, row[4]}
-                        break
+                if not relax_clash:
+                    for other, row in enumerate(rows):
+                        if other != pos and clash(self._printed_junction(rows[pos][2], row[2]), crossing(drawn[pos], drawn[other])):
+                            failed |= {i} if row[4] is None else {i, row[4]}
+                            break
             return failed, float(sum(misplaced[pos] for pos, r in enumerate(rows) if r[4] is not None))
 
         # Each wrong stroke's passing readings: keep top single-stroke and multi-stroke candidates
@@ -1306,6 +1453,8 @@ class Writing:
                                     multi_best[ks] = (max_d, list(acc))
                                 return
                             for d, line, length, k, hl in opts[depth]:
+                                if k in self._parts:
+                                    continue
                                 if k in used or (prev_k is not None and k not in meets[prev_k]):
                                     continue
                                 used.add(k)
@@ -1346,9 +1495,10 @@ class Writing:
         if req and not req <= {k for i in ids for pieces in alone[i] for _l, _len, k, _hl in pieces}:
             return {}
 
-        # Precompute ks frozensets per reading for fast conflict pruning in backtracking.
+        # Precompute owner-stroke frozensets per reading so two strokes never cover the same printed stroke.
         opts_with_ks: dict[int, list[tuple[list[tuple[np.ndarray, float, int, bool]], frozenset[int]]]] = {
-            i: [(pieces, frozenset(k for _l, _len, k, _hl in pieces)) for pieces in alone[i]]
+            i: [(pieces, frozenset(self._parts[k][0] if k in self._parts else k for _l, _len, k, _hl in pieces))
+                for pieces in alone[i]]
             for i in ids
         }
 

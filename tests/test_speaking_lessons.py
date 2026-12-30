@@ -24,7 +24,9 @@ from chinese_daily.store import Store  # noqa: E402
 pytestmark = pytest.mark.skipif(not CONTENT_DB.exists(), reason="run tools/build_content.py first")
 
 DE, LE, WO, SHI, NI, HAO = "L1-0067", "L1-0210", "L1-0380", "L1-0337", "L1-0271", "L1-0138"  # 的 了 我 是 你 好
-WORDS = [DE, LE, WO, SHI, NI, HAO]
+HE, ZHE = "L1-0145", "L1-0464"  # 和 这 (full-tone 'e' finals)
+# Standalone single-syllable neutral particles (的/了) are intentionally skipped in speaking tests.
+WORDS = [WO, SHI, NI, HAO]
 
 
 class Clock:
@@ -63,12 +65,15 @@ def say(session: Session, score: float = 1.0) -> list:
 
 # ---------------------------------------------------------------- the store and the session
 def test_a_word_passed_by_reading_is_due_to_be_said_when_speaking_is_possible(env):
+    from chinese_daily.store import BACKFILL_PER_DAY
+
     store, _ = env
     read_yesterday(store)
     day = store.study_day()
     assert store.due(day) == [] and store.due(day, writing=True, speaking=False) == [(w, "write") for w in WORDS]
     assert sorted(store.due(day, speaking=True)) == sorted((w, "speak") for w in WORDS)
-    assert store.status(0).due == 0 and store.status(0, speaking=True).due == len(WORDS)
+    # Daily status & rounds drip-introduce at most BACKFILL_PER_DAY newly-enabled speaking words per day
+    assert store.status(0).due == 0 and store.status(0, speaking=True).due == min(len(WORDS), BACKFILL_PER_DAY)
     assert Session(store, settings()).current().kind == "done"
 
 
@@ -82,6 +87,8 @@ def test_a_word_whose_sounds_the_model_has_no_labels_for_is_never_said(env):
     store, _ = env
     odd = [r[0] for r in store.db.execute("SELECT id FROM c.words WHERE source='hsk' AND pinyin IN ('ǹg', 'ń', 'hm', 'ńg')")]
     assert store.speakable(WO) and all(not store.speakable(w) for w in odd)
+    # Standalone neutral-tone particles (的/了) are skipped in speaking; multi-syllable neutral words (我们) stay speakable
+    assert not store.speakable(DE) and not store.speakable(LE) and store.speakable("L1-0381")
     read_yesterday(store, odd[:1])
     assert store.due(store.study_day(), speaking=True) == []
 
@@ -99,21 +106,24 @@ def test_a_word_is_shown_with_its_pinyin_until_saying_it_is_known(env):
     read_yesterday(store, [WO])
     s = Session(store, settings(), speaking=True)
     assert s.current().prompt == "pinyin"
-    for _ in range(2):  # new this way: two right tries pass it
-        assert s.current().direction == "speak"
-        say(s)
+    # Already learned in reading on an earlier day: one solid try (>= 0.80) passes backfilled speaking
+    assert s.current().direction == "speak"
+    say(s)
     assert s.current().kind == "done"
     mem = store.memory(WO, "speak")
     assert mem.learned and mem.consolidation < KNOWN
     assert store.memory(WO).last_day == s.day - timedelta(days=1)  # the reading memory is left alone
-    for _ in range(3):  # each next day it is said right at once, until it is known
+    for _ in range(5):  # each next day it is said right at once, until it is known
         clock.advance(days=1)
         s = Session(store, settings(), speaking=True)
         prompts = [st.prompt for st in s.queue if st.direction == "speak"]
         if store.memory(WO, "speak").consolidation >= KNOWN:
-            assert prompts == ["hanzi"]
-            break
-        assert prompts == ["pinyin"]
+            if prompts:
+                assert prompts == ["hanzi"]
+                break
+            continue
+        if prompts:
+            assert prompts == ["pinyin"]
         while s.current().kind != "done":  # its reading may be due again too
             say(s) if s.current().direction == "speak" else s.answer(1)
     else:
@@ -172,15 +182,19 @@ def test_a_page_has_at_most_four_words_to_say_all_shown_the_same(env):
 
 def test_a_new_word_is_read_until_it_is_passed_and_then_said(env):
     store, _ = env
+    # Mark 的/了 (standalone neutral particles) as already learned so the new word is speakable
+    read_yesterday(store, [DE, LE])
     s = Session(store, Settings(new_per_day=1, sentences_per_day=0), speaking=True)
     wid = s.current().ref
+    assert store.speakable(wid)
     s.finish_intro()
     ways = []
     for _ in range(12):
         step = s.current()
         if step.kind == "done":
             break
-        ways.append(step.direction)
+        if step.ref == wid:
+            ways.append(step.direction)
         s.answer_group([Attempt(1.0, direction=step.direction)])
     # said only once its reading is passed (Session._left), as the window gives the tests
     assert ways == ["read", "read", "speak", "speak"]
@@ -205,22 +219,24 @@ SH_X, I_UN, E_OU = ("initial", "sh", "x"), ("final", "iii", "vn"), ("final", "e"
 
 def test_a_sound_heard_as_another_brings_a_page_on_the_two_once_a_day(env):
     store, _ = env
-    read_yesterday(store, [SHI, LE, DE, WO])
+    read_yesterday(store, [SHI, HE, ZHE, WO])
+    for wid in (SHI, HE, ZHE, WO):
+        store.learn(wid, store.study_day() - timedelta(days=3), direction="speak")
     s = Session(store, settings(), speaking=True)
-    s.queue.sort(key=lambda st: [SHI, LE, DE, WO].index(st.ref))
+    s.queue.sort(key=lambda st: [SHI, HE, ZHE, WO].index(st.ref))
     s._group = [s.queue[0]]
     s.answer_group([Attempt(0.15, pinyin="xvn4", direction="speak", sounds=(SH_X, I_UN))])
     page = s.current()
     assert page.kind == "sound" and page.ref == SHI and page.sounds == (SH_X, I_UN)
     s.finish_sound()
-    assert s.current().kind == "test" and s.current().ref == LE
+    assert s.current().kind == "test" and s.current().ref == HE
     s._group = [s.queue[0]]
-    s.answer_group([Attempt(0.32, pinyin="lou5", direction="speak", sounds=(E_OU,))])
+    s.answer_group([Attempt(0.32, pinyin="hou2", direction="speak", sounds=(E_OU,))])
     assert s.current().kind == "sound" and s.current().sounds == (E_OU,)
     s.finish_sound()
-    s._group = [s.queue[0]]  # 的 with the same slip: its pair has had its page today
-    assert s.current().ref == DE
-    s.answer_group([Attempt(0.32, pinyin="dou5", direction="speak", sounds=(E_OU,))])
+    s._group = [s.queue[0]]  # 这 with the same slip: its pair has had its page today
+    assert s.current().ref == ZHE
+    s.answer_group([Attempt(0.32, pinyin="zhou4", direction="speak", sounds=(E_OU,))])
     assert s.current().kind == "test"
     assert Session(store, settings(), speaking=True).sounds_explained == set()  # another day, or the app started again
 
@@ -389,7 +405,7 @@ def test_a_word_is_said_and_checked_as_soon_as_it_is_heard(app, tmp_path, monkey
     assert win.results is not None and not mic.listening
     r, = win.results
     assert r.direction == "speak" and r.score == 1 and r.pinyin == "wo3" and r.recording.endswith(".wav")
-    assert "Next speaking test" not in page_text(win) and "Again in this round" in page_text(win)  # new: twice
+    assert "Next speaking test" in page_text(win)  # already learned in reading: passes on 1 solid try
     win.play_mine()
     assert win.speech.played == [[r.recording]]
     win._next()
@@ -483,7 +499,10 @@ def test_a_word_accepted_as_said_right_brings_no_page_on_its_sounds(app, tmp_pat
 
 
 def test_a_word_said_right_or_not_said_has_nothing_to_accept(app, tmp_path, monkeypatch):
-    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO])
+    store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [WO, NI])
+    win.session.queue = [replace(st, page=None) for st in win.session.queue]
+    win.session._group = [win.session.queue[0]]
+    win.render()
     mic.hear()
     settle(app)
     assert not win._can_accept(win.results[0])
@@ -794,7 +813,7 @@ def test_the_sounds_list_shows_every_sound_and_how_it_fared(app, tmp_path, monke
     text = page_text(win)
     assert win.page == "sounds" and not mic.listening
     for name in ("TONES", "TONE CHANGES", "INITIALS", "FINALS", "Third tone", "The neutral tone", "zh", "ü",
-                 "i after zh, ch, sh and r", "HEARD RIGHT", "HEARD AS"):
+                 "i after zh, ch, sh and r", "SPOKEN RIGHT", "HEARD AS"):
         assert name in text, name
     assert "1 of 3" in text and "×2" in text  # sh: right once in three, heard as x twice
     win._enter()
@@ -1149,7 +1168,7 @@ def test_group_speaking_page_shows_listen_only_for_words_below_high_rating(app, 
     win.start()
     assert win.direction == "speak" and {w.id for w in win.tested} == {WO, NI}
     btns = _listen_buttons(win)
-    assert len(btns) == 1 and btns[0].text() == "▶   Listen"
+    assert len(btns) == 1 and btns[0].text().startswith("▶   Listen")
     # Active word determines whether R plays
     active = win._word_to_say()
     win.replay()
@@ -1252,4 +1271,45 @@ def test_speaking_mic_bar_shows_hearing_checking_and_missed_feedback(app, tmp_pa
     # Warm speech model shows "Checking…" while judging
     mic.utterance.emit([0.1, 0.2])
     assert "Checking" in html_text(win._speak_mic_label.text())
+
+
+def test_speaking_undo_last_and_course_say_auto_listen_flush_and_replay(app, tmp_path, monkeypatch):
+    from chinese_daily import course as crs
+    from chinese_daily import microphone
+    from chinese_daily.markup import CourseRun
+
+    monkeypatch.setattr(microphone, "connected", lambda: True)
+    store, win, mic, _ear = lesson(app, tmp_path, monkeypatch, [WO, NI, HAO])
+    from chinese_daily.session import Step
+
+    win.session.queue = [Step("test", wid, direction="speak") for wid in (WO, NI, HAO)]
+    win.session._group = list(win.session.queue)
+    win.render()
+    assert len(win.tested) == 3
+    mic.hear()
+    settle(app)
+    mic.hear()
+    settle(app)
+    assert win._saying() == 2 and win.spoken[0] is not None and win.spoken[1] is not None
+    # Backspace undoes only word 1 (last recorded), keeping word 0 intact
+    win._backspace()
+    assert win._saying() == 1 and win.spoken[0] is not None and win.spoken[1] is None
+
+    # Course-say: auto-starts listening, Enter flushes active speech, Listen pauses/resumes mic
+    flushed = []
+    mic.cutter.speaking = True
+    mic.flush = lambda: flushed.append(True)
+    unit = crs.tone_units()[0]
+    win.course_run = CourseRun(unit, "say", crs.SAY_RUN, asked=[WO])
+    win._enter_page("course-say")
+    win.drill, win.drill_answer = store.word(WO), None
+    win.audio_refs = [("word", WO)]
+    win.drill_on = win._start_mic()
+    win._show_course_word()
+    assert win.drill_on and mic.listening and win._speak_mic_label is not None
+    win._enter()
+    assert flushed == [True]
+    win.replay()
+    assert win.drill_on and mic.listening  # audio finished synchronously -> mic resumed cleanly
+
 

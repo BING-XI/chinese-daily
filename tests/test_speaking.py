@@ -357,7 +357,7 @@ def test_every_sound_the_model_hears_has_a_note_on_how_it_is_made():
         assert len(pair) == 2 and len(differ) > 20, pair
         kinds = {kind for label in pair for kind in sounds.KINDS if notes.sound(kind, label)}
         assert len(kinds) == 1, pair  # two initials, two finals or two tones, both with a note
-    assert notes.differ("2", "3") and [o.label for o, _ in notes.taken_for("initial", "sh")] == ["x", "s"]
+    assert notes.differ("2", "3") and {"x", "s", "ch"} <= {o.label for o, _ in notes.taken_for("initial", "sh")}
     assert {o.label for o, _ in notes.taken_for("tone", "3")} == {"2", "4", "1", "5"}
     assert notes.differ("sh", "x") == notes.differ("x", "sh") != "" and notes.differ("sh", "m") == ""
     assert notes.sound("final", "v").name == "ü" and notes.sound("final", "iii").name.startswith("i after zh")

@@ -19,10 +19,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import pinyin as py
-from .paths import CONTENT_DB, SOURCES
+from .paths import CONTENT_DB, CONTENT_DIR, SOURCES
 
 log = logging.getLogger("chinese-daily")
 
+AUTO_FETCH = True  # disabled in tests so no test fetches remote feeds
 CEDICT_FILE = SOURCES / "cedict" / "cedict.txt.gz"
 
 DEFAULT_FEEDS: list[tuple[str, str]] = [
@@ -116,6 +117,26 @@ AI_GLOSSES: dict[str, tuple[str, str]] = {
     "追踪": ("zhuīzōng", "track"),
     "踪迹": ("zōngjì", "trace"),
     "正在": ("zhèngzài", "currently / -ing"),
+    "深度求索": ("Shēndù Qiúsuǒ", "DeepSeek"),
+    "通义千问": ("Tōngyì Qiānwèn", "Qwen"),
+    "豆包": ("Dòubāo", "Doubao"),
+    "智谱": ("Zhìpǔ", "Zhipu AI"),
+    "月之暗面": ("Yuèzhī Ànmiàn", "Moonshot AI"),
+    "鸿蒙": ("Hóngméng", "HarmonyOS"),
+    "昇腾": ("Shēngténg", "Ascend (AI chip)"),
+    "寒武纪": ("Hánwǔjì", "Cambricon"),
+    "商汤": ("Shāngtāng", "SenseTime"),
+    "云服务": ("yún fúwù", "cloud service"),
+    "生成式": ("shēngchéngshì", "generative"),
+    "思维链": ("sīwéiliàn", "chain-of-thought"),
+    "混合专家": ("hùnhé zhuānjiā", "MoE"),
+    "长文本": ("cháng wénběn", "long-context"),
+    "大幅": ("dàfú", "sharply / greatly"),
+    "框架": ("kuàngjià", "framework"),
+    "生态": ("shēngtài", "ecosystem"),
+    "隐私": ("yǐnsī", "privacy"),
+    "支持": ("zhīchí", "support"),
+    "提升": ("tíshēng", "improve / boost"),
 }
 
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -252,26 +273,43 @@ class Dictionary:
             except OSError as e:
                 log.warning("could not read CC-CEDICT (%s)", e)
         if self._content_db.exists():
+            plain_first: dict[str, str] = {}
+            plain_file = CONTENT_DIR / "plain_meanings.toml"
+            if plain_file.exists():
+                try:
+                    import tomllib
+
+                    with open(plain_file, "rb") as f:
+                        for entry in tomllib.load(f).get("meaning", ()):
+                            wid, txt = entry.get("id"), entry.get("text")
+                            if wid and txt and wid not in plain_first:
+                                plain_first[wid] = str(txt)
+                except (OSError, ValueError):
+                    pass
             try:
                 db = sqlite3.connect(self._content_db)
                 try:
-                    for hanzi, pin, meanings_json in db.execute(
-                        "SELECT hanzi, pinyin, meanings FROM words ORDER BY level, id"
+                    seen_hsk: set[str] = set()
+                    for wid, hanzi, pin, meanings_json in db.execute(
+                        "SELECT id, hanzi, pinyin, meanings FROM words WHERE source='hsk' ORDER BY level, ord, id"
                     ):
-                        if hanzi in entries:
-                            # Course glosses are cleaner and shorter for HSK words.
-                            pass
-                        try:
-                            ms = json.loads(meanings_json)
-                        except ValueError:
-                            ms = []
-                        if ms:
-                            first = _LEADING_TAG_RE.sub("", str(ms[0]).split(";")[0]).strip()
+                        if hanzi in seen_hsk:
+                            continue
+                        raw_first = plain_first.get(wid)
+                        if not raw_first:
+                            try:
+                                ms = json.loads(meanings_json)
+                            except ValueError:
+                                ms = []
+                            raw_first = str(ms[0]) if ms else ""
+                        if raw_first:
+                            first = _LEADING_TAG_RE.sub("", raw_first.split(";")[0]).strip()
                             first = _TRAILING_PAREN_RE.sub("", first).strip()
                             if len(first) > 24:
                                 first = first[:23].rsplit(" ", 1)[0].rstrip(",;:") + "…"
                             if first:
                                 entries[hanzi] = (pin, first)
+                                seen_hsk.add(hanzi)
                     for ch, pin, meaning in db.execute("SELECT ch, pinyin, definition FROM chars"):
                         if ch not in entries and meaning:
                             first = _LEADING_TAG_RE.sub("", str(meaning).split(";")[0]).strip()
@@ -311,7 +349,8 @@ class Dictionary:
 
 
 _DICT: Dictionary | None = None
-_JIEBA_READY = False
+_TOKENIZER = None
+_TOKENIZER_EXTRA: set[str] = set()
 
 
 def dictionary() -> Dictionary:
@@ -322,20 +361,22 @@ def dictionary() -> Dictionary:
 
 
 def _segment(zh: str, extra_words: set[str] | None = None) -> list[str]:
-    """Segment Chinese text with jieba, keeping modern AI terms and learned words intact."""
-    global _JIEBA_READY
+    """Segment Chinese text with a dedicated jieba Tokenizer so news words do not pollute global jieba."""
+    global _TOKENIZER
     import jieba
 
-    if not _JIEBA_READY:
+    if _TOKENIZER is None:
         jieba.setLogLevel(logging.WARNING)
+        tok = jieba.Tokenizer()
         for term in AI_GLOSSES:
-            jieba.add_word(term, freq=100_000)
-        _JIEBA_READY = True
+            tok.add_word(term, freq=100_000)
+        _TOKENIZER = tok
     if extra_words:
         for w in extra_words:
-            if len(w) >= 2:
-                jieba.add_word(w, freq=50_000)
-    return [tok for tok in jieba.cut(zh) if tok]
+            if len(w) >= 2 and w not in _TOKENIZER_EXTRA:
+                _TOKENIZER.add_word(w, freq=10_000)
+                _TOKENIZER_EXTRA.add(w)
+    return [tok for tok in _TOKENIZER.cut(zh) if tok]
 
 
 def _fallback_pinyin(word: str) -> str:
@@ -552,33 +593,7 @@ def enrich_with_llm(zh: str, unknown_words: list[str], server: str, model: str) 
 
     grader = translation.Grader(server, model)
     try:
-        if grader.language_model() is None:
-            return None
-        words = list(dict.fromkeys(w for w in unknown_words if has_han(w)))
-        fmt = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "enrich",
-                "strict": False,
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "en": {"type": "string"},
-                        "glosses": {"type": "object", "additionalProperties": {"type": "string"}},
-                    },
-                    "required": ["en", "glosses"],
-                },
-            },
-        }
-        reply = grader.ask(ENRICH_SYSTEM, ENRICH_PROMPT.format(zh=zh, words=", ".join(words) or "(none)"), fmt)
-        en = str(reply.get("en") or "").strip()
-        raw_glosses = reply.get("glosses") or {}
-        glosses = {
-            str(k): str(v).strip()[:30]
-            for k, v in raw_glosses.items()
-            if isinstance(k, str) and isinstance(v, str) and v.strip()
-        }
-        return (en, glosses) if en or glosses else None
+        return grader.enrich(zh, unknown_words)
     except Exception as e:
         log.info("news enrichment skipped (%s)", e)
         return None

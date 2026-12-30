@@ -219,6 +219,7 @@ class Speech(QObject):
         p.start()
         self.proc = p
         self._buf = b""
+        self._stderr_tail = ""
         return p
 
     def _fail_pending(self, reason: str) -> None:
@@ -236,12 +237,17 @@ class Speech(QObject):
             self._fail_pending("speech process failed to start")
 
     def _proc_finished(self, exit_code: int = 0, _exit_status=None) -> None:
+        if exit_code != 0 and getattr(self, "_stderr_tail", ""):
+            log.warning("speech process exited (%s): %s", exit_code, self._stderr_tail[-1200:].strip())
         self._fail_pending(f"speech process stopped ({exit_code})")
 
     def _read_errors(self) -> None:
         if self.proc is None:
             return
-        log.debug(bytes(self.proc.readAllStandardError()).decode(errors="replace"))
+        text = bytes(self.proc.readAllStandardError()).decode(errors="replace")
+        if text:
+            self._stderr_tail = (getattr(self, "_stderr_tail", "") + text)[-2048:]
+            log.debug(text)
 
     def request(self, kind: str, ref, urgent: bool = False) -> None:
         ref = str(ref)

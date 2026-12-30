@@ -4,15 +4,17 @@ This document covers window behaviour, visual conventions, navigation, test togg
 
 ## Window layout and feedback
 
-The window opens maximised the first time it is shown after startup. Dense pages expand into multiple columns: group results display up to **4 cards to a row**, word pages place meanings beside etymology, writing tests lay words across rows, and the word list uses up to 2 columns. Short pages and reading pages (course lessons, sound notes, tone explainers) stay centred in a narrow column, and card-grid pages (group results, similar words, look-alikes) draw cards directly on the page background. The progress bar under the header tracks round progress on lesson pages and completed units on the Course tab, staying empty elsewhere.
+The window opens in a widescreen desktop layout (`1320×880`, maximised on first show) with a persistent left sidebar (`DesktopSidebar`, visible automatically at 980 px wide or more and toggled via `☰` in the top bar). The sidebar keeps navigation links with live counts, a **Today's progress** summary, and a clickable **Hardware & engine** panel (active microphone with live level meter, pen display, audio output and volume, and translation grader). On Home, the right-hand dashboard displays **Queue breakdown**, clickable **Up next in this round** word chips, an **AI news reader** teaser when unread news is cached, and the **Pronunciation course** summary without duplicating the sidebar panels.
 
-Hiding the window with **Esc** (or closing it via the window button) keeps the app running in the tray and preserves your active page, typed answers, pad strokes, and in-progress runs while hiding the writing pad and pausing the microphone. Reopening the window restores the page as you left it, re-showing the pad and resuming the microphone if active, unless a new study day has started, hardware availability changed while idle on Home or Done, or an idle Home or Done page now has a return round or due follow-ups waiting (`LessonWindow._needs_prepare`).
+Dense pages expand into multiple columns: group results display up to **4 cards to a row**, word pages place meanings beside etymology (with clickable stroke animations and cross-links), writing tests lay words across rows, and the word list uses up to 2 columns. Short pages and reading pages (course lessons, sound notes, tone explainers) stay centred in a narrow column, and card-grid pages (group results, similar words, look-alikes) draw cards directly on the page background. The progress bar under the header tracks round progress on lesson pages and completed units on the Course tab, staying empty elsewhere.
+
+Hiding the window with **Esc** (or closing it via the window button, or clicking the tray icon while visible and unminimised) keeps the app running in the tray and preserves your active page, typed answers, pad strokes, and in-progress runs while hiding the writing pad and pausing the microphone. Reopening the window restores the page as you left it, re-showing the pad and resuming the microphone if active, unless a new study day has started, hardware availability changed while idle on Home or Done, or an idle Home or Done page now has a return round or due follow-ups waiting (`LessonWindow._needs_prepare`). A `QLockFile` guard ensures only one desktop instance runs at a time, and if a pen display disconnects mid-test the writing pad hides cleanly.
 
 ### Visual conventions
 
 - **Marks vs. tone colours:** Right (`✓`), nearly right (`≈`), and wrong (`✗`) use ink marks and percentages rather than red/green status colours, so red, orange, green, and blue mean tones 1–4 exclusively across the app.
 - **Wrong syllables:** Typed or heard syllables appear in their own tone colour. An incorrect syllable is struck through with `≈` (wrong tone) or `✗` (wrong sound), followed by the expected syllable in its tone colour (for example, `yǒu shí` ~~`hòu`~~ `≈ hou` when `you3shi2hou4` is typed for 有时候).
-- **Score bars and highlights:** Score bars draw in ink with a notch at the 80% due threshold, and unfinished boxes outline in ink. Primary action buttons, links, active cursor outlines, and unfilled comparison gaps use the app's accent red; filled comparison picks and highlighted characters use bold ink with an underline.
+- **Score bars and highlights:** Score bars draw in ink with a notch at the **65%** due threshold, and unfinished boxes outline in ink. Primary action buttons, links, active cursor outlines, and unfilled comparison gaps use the app's accent red; filled comparison picks and highlighted characters use bold ink with an underline.
 - **Typography:** Bold inline text renders at weight 600 (`theme.rich`) to match headings and buttons without Qt's heavy faux-bold at 700, and mixed-size rows (characters, pinyin, meanings) align on a shared baseline (`theme.on_baseline`).
 - **Terminology:** Daily sessions are consistently called **rounds** (**Today's round**, **Again in this round**, **Words in a round**, **Open today's round**); **lesson** refers to a unit of the pronunciation course.
 
@@ -42,10 +44,11 @@ At least one of **Meaning** and **Pinyin** always remains on (when only one is a
 
 ## Word list
 
-Pressing **W** opens the word list from the home page, done page, or between tests inside a round (on results, new-word pages, comparison pages, explainers, and revealed sentences or poems; unavailable on unanswered tests). Each row shows the word, pinyin, a play button, glosses, and range bars for Reading, Writing, and (when enabled) Speaking; clicking a row opens the word's detail page.
+Pressing **W** opens the word list from the home page, done page, or between tests inside a round (on results, new-word pages, comparison pages, explainers, and revealed sentences or poems; unavailable on unanswered tests). Each row shows the word, pinyin, a play button, glosses, and range bars for Reading, Writing, and (when enabled) Speaking; clicking a row opens the word's detail page (which includes clickable stroke-order animations, clickable cross-links to homographs and related compounds, an `×` button to remove user-added meanings, and **Practice word**).
 
 - **Order:** Sorts by **Newest** (most recently begun first) or **Lowest score** (lowest active direction score first).
-- **Search (`Ctrl+F`):** Filters by characters, tone-marked/numbered/plain pinyin, or meanings (including user-added meanings). Pressing **Enter** inside the search box opens the first matching word.
+- **Filters:** Chips filter to **All**, **Due**, **Weak / Leeches**, **HSK 1**, **HSK 2**, **HSK 3+**, or **Polyphones**, with **Practice these** launching a targeted practice round from the filtered words.
+- **Search (`Ctrl+F`):** Filters by characters, tone-marked/numbered/plain pinyin (NFD-normalised so `ü`, `u`, and `v` match interchangeably), or meanings (including user-added meanings). Pressing **Enter** inside the search box opens the first matching word.
 
 ## Look-back history
 
@@ -72,11 +75,12 @@ Neither **Enter** nor **Check** submits an untouched test during its first secon
 | `Ctrl+Z`, `Ctrl+Shift+Z` | Undo or redo the last freehand stroke (even when a text box has focus) or tone choice. |
 | `P` | Play your own recording on speaking results. |
 | `W` | Open the word list (from Home, Done, or between tests in a round). |
+| `N` | Open the AI news reader (from Home, Done, or between tests in a round). |
 | `C`, `T`, `V`, `M` | Open the pronunciation tabs: Course (`C`), Tones (`T`), Sounds (`V`), and Tone mistakes (`M`). |
 | `H` | Start hearing practice on the Tones tab or a course lesson page. |
-| `S` | Open Settings (from Home, Done, or the word list outside a round). |
+| `S` | Open Settings from any study page, including active tests. |
 | `K` | Start another round (**Keep going**) from the done page. |
-| `G` | Open the in-app guide (from Home, Done, or Setup). |
+| `G` | Open the in-app guide (from any study page or Setup). |
 | `F1`, `?` | Open the pinyin guide (keys `1`–`4` inside it play the four tones). |
 | `Ctrl+F` | Focus and select the search box in the word list. |
 | `Esc` | Hide the window to the tray while keeping your place. |
@@ -87,21 +91,25 @@ Opening the pinyin guide (**F1**, **?**, or its link on Home, Tones, and test pa
 
 ## Settings
 
-Open Settings via **S** (from Home, Done, or the standalone word list) or **Settings…** in the tray menu. Opening Settings snapshots your current page so clicking **Cancel**, or saving changes that do not alter round composition (such as sound or grading), returns to your active page without losing progress; changing round settings rebuilds the session. Pressing **Enter** saves Settings unless focus is inside the **llama.cpp server** field, where **Enter** refreshes the model list instead.
+Open Settings via **S** (from any study page, including mid-test), the top bar **Settings** button, the sidebar hardware panel, or **Settings…** in the tray menu. Opening Settings snapshots your current page so clicking **Cancel**, or saving changes that do not alter round composition (such as microphone, audio, font, or grading), returns to your active page immediately without losing progress (restarting the newly selected microphone if you were mid-speaking test). If you edit a round-structure setting mid-lesson, an inline warning appears and the primary button changes to **Save & rebuild round ⏎** before rebuilding the queue on Save. Pressing **Enter** saves Settings unless focus is inside the **llama.cpp server** field, where **Enter** refreshes the model list instead.
 
 | Section | Setting | Details |
 |---|---|---|
 | **Rounds** | `Words in a round` | Maximum due words/comparisons tested per round (`1–200`, default `10`). |
 | | `New words per day` | New words added automatically to each day's round (`0–50`, default `0`). |
-| | `Sentences to read per day` | Tatoeba sentences at the end of the day's first round (`0–20`, default `3`). |
+| | `Sentences to read per day` | Sentences at the end of the day's first round (`0–50`, default `50`). |
+| | `Study day starts (hour)` | Hour of day when a new study day begins (`0–23`, default `4`). |
+| | `News reading` | Toggle **Include fetched news in daily sentences** to interleave unread AI news sentences into daily rounds. |
+| | `News RSS feeds` | Comma-separated HTTP/HTTPS RSS feed URLs for the AI news reader, validated live. |
 | **Display** | `Font` | Character font for reading pages: `Serif` (`Noto Serif CJK SC`) or `Sans serif` (`Noto Sans CJK SC`). |
 | | `Writing pad` | Character style on the pen display: `Same as Font` (glyphs split from the active font) or `Brush` (Make Me a Hanzi Kai outlines; see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). |
+| | `Pen display` | `Auto-detect` or a specific connected monitor to host the writing pad. |
 | **Sound** | `Voice` | Kokoro Mandarin voice (`Female voice 1–3`, `Male voice 1–3`; default `zf_001`). |
-| | `Output` | Audio output device saved by system device name (`System default` or a specific output). |
-| | `Microphone` | Audio input device saved by system device name (`System default` or a specific input). |
+| | `Output` | Audio output device saved by system device name (`System default` or a specific output); refreshes automatically on device hotplug. |
+| | `Microphone` | Audio input device saved by system device name (`System default` or a specific input), paired with a live **Mic level** meter and **Test mic** toggle. |
 | | `Volume` | Playback volume slider (`0–100%`, default `100%`) with a **Test sound** preview button. |
 | | `Play automatically` | Independent toggles for automatic playback on `New words`, `Writing tests`, `Answers to tests`, and `Sentences and poems`. |
-| **Grading** | `llama.cpp server` | URL of a `llama-server` instance (default `http://127.0.0.1:8080`). Editing it triggers an asynchronous model list fetch off the UI thread. |
-| | `Model` | Sentence translation grader: `NLI model` (local CPU fallback) or any model fetched from the `llama.cpp` server (see [Sentence translations](reading.md#sentence-translations)). |
+| **Grading** | `llama.cpp server` | URL of a `llama-server` instance (default `http://127.0.0.1:8080`) with a live status line and **Refresh** button. Editing it triggers an asynchronous model list fetch off the UI thread. |
+| | `Model` | Sentence translation grader: `NLI model` (local CPU fallback), `Auto (use loaded model)`, or any specific model fetched from the `llama.cpp` server (see [Sentence translations](reading.md#sentence-translations)). |
 | **Start-up** | `Start at login` | Creates or removes the OS login autostart entry (`--tray`). |
 | | `Reminder times` | Comma- or space-separated `HH:MM` notification times (`00:00–23:59`, default `19:00, 21:30`), validated live; invalid entries display a warning and prevent saving. |

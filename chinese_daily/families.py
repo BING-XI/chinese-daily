@@ -161,34 +161,43 @@ def families(store) -> list[Family]:
     return kept
 
 
-def due(store, day: date) -> list[Family]:
-    """The families to test on `day` (see docs/reading.md), the most urgent first: those a
-    word begun today has joined, of kinds, then characters, then parts; then those joined by
-    another word since their last test, or never tested; then those tested FAMILY_DAYS ago or more,
-    the longest ago first. None once FAMILIES_A_DAY have been tested that day."""
+def due(store, day: date, limit: int | None = None) -> list[Family]:
+    """The families to test on `day` (see docs/reading.md): those a word begun today has joined
+    first, then those joined since their last test or never tested, then those tested FAMILY_DAYS
+    ago or more. Round-robins across kind, char, and part families within each tier so radical
+    (`part:`) families are never starved behind character/kind families. Capped at `limit` (or
+    FAMILIES_A_DAY) minus any already tested on `day`."""
     tested = {fid: (date.fromisoformat(d), words.split()) for fid, d, words in
               store.db.execute("SELECT family, day, words FROM family_tests")}
-    left = FAMILIES_A_DAY - sum(1 for d, _ in tested.values() if d == day)
+    cap = FAMILIES_A_DAY if limit is None else min(FAMILIES_A_DAY, limit)
+    left = cap - sum(1 for d, _ in tested.values() if d == day)
     if left <= 0:
         return []
     today = set(store.introduced_on(day))
-    order = {"kind": 0, "char": 1, "part": 2}
-    ranked = []
+    order = ("kind", "char", "part")
+    # Tier 0: joined by a word begun today; Tier 1: joined earlier / never tested; Tier 2: periodic refresh
+    tiers: dict[int, dict[str, list[tuple[tuple, Family]]]] = {
+        t: {k: [] for k in order} for t in (0, 1, 2)
+    }
     for f in families(store):
         last = tested.get(f.id)
         if last is not None and last[0] == day:
             continue
         joined = last is None or bool(set(f.words) - set(last[1]))
         if joined and today & set(f.words):
-            rank = (0, order[f.kind], -len(f.words))
+            tiers[0][f.kind].append(((-len(f.words), f.id), f))
         elif joined:
-            rank = (1, order[f.kind], -len(f.words))
+            tiers[1][f.kind].append(((-len(f.words), f.id), f))
         elif (day - last[0]).days >= FAMILY_DAYS:
-            rank = (2, last[0].toordinal(), 0)
-        else:
-            continue
-        ranked.append((rank, f))
-    return [f for _, f in sorted(ranked, key=lambda r: r[0])][:left]
+            tiers[2][f.kind].append(((last[0].toordinal(), f.id), f))
+    out: list[Family] = []
+    for t in (0, 1, 2):
+        buckets = {k: [f for _, f in sorted(tiers[t][k], key=lambda r: r[0])] for k in order}
+        while len(out) < left and any(buckets.values()):
+            for k in order:
+                if buckets[k] and len(out) < left:
+                    out.append(buckets[k].pop(0))
+    return out
 
 
 def test_words(store, family: Family, day: date) -> list[str]:

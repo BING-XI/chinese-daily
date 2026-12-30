@@ -22,7 +22,10 @@ SAY_LAST, SAY_RIGHT = 6, 5  # saying at SAY_RIGHT of the last SAY_LAST words rig
 SAY_SURE = 0.5  # a syllable said counts as in a tone the judge finds at least this likely
 NEUTRAL_SURE = 0.5  # a clip's second syllable is neutral if the judge found it at least this likely,
 FULL_UNDER = 0.1  # and full if under this
-FAIL_TRIES, FAIL_SHARE = 2, 0.75  # a sound said this often and heard right in under this share is failed
+FAIL_TRIES, FAIL_SHARE = 5, 0.75  # a sound said this often and heard right in under this share is failed
+FAIL_WORDS = 2  # distinct words required when word tracking is available (avoids single-word noise)
+RECOVERED_SHARE = 0.80  # a sound unit whose recent tally reaches this over >= FAIL_TRIES is auto-skipped in current()
+SOUND_POOL_MIN = 5  # if single-syllable clips yield fewer than this for a sound, include 2-syllable clips too
 TARGET_SHARE = 0.5  # the share of questions whose answer is the unit's own tone or sound
 RUN = 10  # questions in a run of hearing
 SAY_RUN = 6  # words in a run of saying
@@ -82,9 +85,23 @@ def tone_units() -> list[Unit]:
 
 def failing(record: dict) -> list[Unit]:
     """The initials and finals failed in what was said (sounds.tally), the worst first."""
-    found = sorted((e.right / e.tries, kind, label) for (kind, label), e in record.items()
-                   if kind in ("initial", "final") and e.tries >= FAIL_TRIES and e.right / e.tries < FAIL_SHARE)
+    found = sorted(
+        (e.right / e.tries, kind, label)
+        for (kind, label), e in record.items()
+        if kind in ("initial", "final")
+        and e.tries >= FAIL_TRIES
+        and e.right / e.tries < FAIL_SHARE
+        and (not getattr(e, "words", None) or len(e.words) >= FAIL_WORDS)
+    )
     return [Unit(kind, label) for _, kind, label in found if snd.notes().sound(kind, label)]
+
+
+def _recovered(unit: Unit, record: dict) -> bool:
+    """Whether recent real-speech tallies already show this sound unit at >= RECOVERED_SHARE."""
+    if unit.kind == "tone":
+        return False
+    entry = record.get((unit.kind, unit.label))
+    return bool(entry is not None and entry.tries >= FAIL_TRIES and entry.right / entry.tries >= RECOVERED_SHARE)
 
 
 def sound_units(store, record: dict) -> list[Unit]:
@@ -159,24 +176,33 @@ def is_open(store, unit: Unit, can_say: bool = True) -> bool:
     )
 
 
+def _actionable(store, unit: Unit, can_say: bool, rec: dict) -> bool:
+    if not is_open(store, unit, can_say=can_say):
+        return False
+    p = progress(store, unit)
+    if p.passed:
+        return False
+    if _recovered(unit, rec):
+        return False
+    if not p.hearing_passed:
+        return question(store, unit, rec) is not None
+    return bool(can_say and say_next(store, unit) is not None)
+
+
 def current(store, can_say: bool = True, record: dict | None = None) -> Unit | None:
-    """The course's current lesson: the first unit open and not passed, the tones before the
-    sounds added so far, that has something in it to do: a question on hearing to ask, or, once
-    its hearing is passed, a word to say (with `can_say`: a microphone and the speech model)."""
+    """The course's current lesson: interleaves open tone units and open failing sound units so
+    problem sounds are not starved behind all five tones, while skipping sound units that have
+    already recovered to >= RECOVERED_SHARE in recent speech."""
     rec = record or {}
-    for unit in tone_units() + [Unit.parse(u) for u in store.course_units()]:
-        if not is_open(store, unit, can_say=can_say):
-            continue
-        p = progress(store, unit)
-        if p.passed:
-            continue
-        if not p.hearing_passed:
-            if question(store, unit, rec) is not None:
-                return unit
-            continue
-        if can_say and say_next(store, unit) is not None:
-            return unit
-    return None
+    open_tone = next((u for u in tone_units() if _actionable(store, u, can_say, rec)), None)
+    sound_list = [Unit.parse(u) for u in store.course_units()]
+    open_sound = next((u for u in sound_list if _actionable(store, u, can_say, rec)), None)
+    if open_tone is not None and open_sound is not None:
+        last_u = store.last_course_unit() if hasattr(store, "last_course_unit") else None
+        if last_u == open_tone.id:
+            return open_sound
+        return open_tone
+    return open_tone or open_sound
 
 
 # ------------------------------------------------------------ hearing
@@ -233,10 +259,13 @@ def neutral_second(clip: hr.Clip) -> bool | None:
 
 def _pool(store, unit: Unit, choices: tuple[Choice, ...],
           clips: list[hr.Clip] | None = None) -> dict[str, dict[str, list[hr.Clip]]]:
-    """The clips each answer of a question may be played from, grouped by sub-category."""
+    """The clips each answer of a question may be played from, grouped by sub-category.
+    For sound units whose target sound has fewer than SOUND_POOL_MIN single-syllable clips
+    (such as final:er), falls back to 2-syllable clips containing exactly one offered choice."""
     pool: dict[str, dict[str, list[hr.Clip]]] = {c.key: {} for c in choices}
     keys = {c.key for c in choices}
-    for clip in (hr.unbegun(store) if clips is None else clips):
+    source = hr.unbegun(store) if clips is None else clips
+    for clip in source:
         if unit.tone == 5:
             neutral = neutral_second(clip)
             if neutral is True:
@@ -254,6 +283,14 @@ def _pool(store, unit: Unit, choices: tuple[Choice, ...],
             has = [c.key for c in choices if snd.has(clip.pinyin, unit.kind, c.key)]
             if len(has) == 1:
                 pool[has[0]].setdefault("", []).append(clip)
+    if unit.kind != "tone":
+        own_count = sum(len(v) for v in pool.get(unit.label, {}).values())
+        if own_count < SOUND_POOL_MIN:
+            for clip in source:
+                if clip.pair:
+                    has = [c.key for c in choices if snd.has(clip.pinyin, unit.kind, c.key)]
+                    if len(has) == 1:
+                        pool[has[0]].setdefault("pair", []).append(clip)
     return pool
 
 
@@ -368,8 +405,10 @@ def say_next(store, unit: Unit, avoid: set[str] = frozenset(), rng: random.Rando
 
 
 def say_right(unit: Unit, heard) -> bool:
-    """Whether a word said counts as right for the unit (see docs/speaking.md): every syllable
-    in its tone found at least SAY_SURE likely in it, or its sound heard right wherever it is."""
+    """Whether a word said counts as right for the unit (see docs/speaking.md): for full tones
+    (1-4), every syllable in the unit's tone must pass `said.tone_ok` and have >= SAY_SURE share
+    among the four full tones (so word-final neutral probability cannot contradict a green
+    speaking grade); for Tone 5, raw Tone-5 probability >= SAY_SURE; for sounds, sound_ok."""
     word = ph.word_sounds(heard.pinyin) if heard.found else None
     if not word or len(word) != len(heard.syllables):
         return False
@@ -377,7 +416,12 @@ def say_right(unit: Unit, heard) -> bool:
     for sounds, said in zip(word, heard.syllables):
         if unit.kind == "tone":
             if sounds.tone == unit.tone:
-                marks.append(len(said.tones) == 5 and said.tones[unit.tone - 1] >= SAY_SURE)
+                if unit.tone in (1, 2, 3, 4) and len(said.tones) == 5:
+                    full = sum(said.tones[:4])
+                    share = (said.tones[unit.tone - 1] / full) if full > 1e-6 else 0.0
+                    marks.append(said.tone_ok and share >= SAY_SURE)
+                else:
+                    marks.append(len(said.tones) == 5 and said.tones[unit.tone - 1] >= SAY_SURE)
         elif unit.kind == "initial":
             if sounds.initial == unit.label:
                 marks.append(said.initial_ok)

@@ -202,7 +202,7 @@ def _stored(char: Character, family: str) -> tuple[bool, tuple[Character, list[Q
         medians = [[(x, y) for x, y in m] for m in data["medians"]]
     except (sqlite3.Error, ValueError, KeyError, TypeError):
         return False, None
-    return True, (dataclasses.replace(char, medians=medians), outlines)
+    return True, (dataclasses.replace(char, medians=medians, kai_medians=char.medians), outlines)
 
 
 def encode(split: tuple[Character, list[QPainterPath]] | None) -> str | None:
@@ -932,7 +932,7 @@ def _split(char: Character, family: str) -> tuple[Character, list[QPainterPath]]
                 fitted.append(_fit_ends(_snap(line, own, MAX_TURN, MAX_SCALE), mine, run_map, ink))
                 outlines.append(path)
             medians = [[(float(x), float(y)) for x, y in line] for line in fitted]
-            return dataclasses.replace(char, medians=medians), outlines
+            return dataclasses.replace(char, medians=medians, kai_medians=char.medians), outlines
 
         return finish(plain, set()), (finish(given, gave) if gave else None)
 

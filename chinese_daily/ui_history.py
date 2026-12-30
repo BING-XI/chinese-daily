@@ -260,9 +260,13 @@ class HistoryMixin:
                 self.render()
             return
         self._restore_snapshot(page)
-        if self._sentence_needs_redraw and self.page == "lesson" and self.sentence is not None:
-            self._sentence_needs_redraw = False
-            self._show_sentence(play=False)
+        if self._sentence_needs_redraw:
+            if self.page in ("lesson", "news") and self.news_item is not None:
+                self._sentence_needs_redraw = False
+                self._show_news(play=False)
+            elif self.page == "lesson" and self.sentence is not None:
+                self._sentence_needs_redraw = False
+                self._show_sentence(play=False)
 
     def _show_kept(self, page: KeptPage) -> None:
         self.looked_at = page

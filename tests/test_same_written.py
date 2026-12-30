@@ -115,7 +115,7 @@ def test_an_utterance_judged_as_several_words_is_saved_once_and_logged_as_the_on
     a = hearing.ask(np.ones(1600, dtype=np.float32), "dǎo", DAO3, log=False)
     b = hearing.ask(np.ones(1600, dtype=np.float32), "dào", DAO4, same_as=a, log=False)
     assert proc.sent[0]["wav"] == proc.sent[1]["wav"] and len(list((tmp_path / "speech").rglob("*.wav"))) == 1
-    proc.out = "".join(json.dumps({"id": n, "heard": speaking.Heard(p).to_json()}) + "\n"
+    proc.out = "".join(json.dumps({"id": n, "heard": speaking.Heard(p, found=True).to_json()}) + "\n"
                        for n, p in ((a, "dǎo"), (b, "dào"))).encode()
     hearing._read()
     assert not (tmp_path / "speech.jsonl").exists()  # nothing logged before one is taken

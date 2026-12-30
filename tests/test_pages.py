@@ -57,8 +57,8 @@ def test_the_guide_gives_the_figures_the_app_goes_by(app):
     assert "from 04:00 to 04:00" in day and "up to 15 words" in day and "3 sentences" in day
     assert "New words come only when you ask for them." in day and "Learn 1 more word brings the next word of the course" in day
     assert "brings 2 new words" in guide.day_text(Settings(new_per_day=2))
-    assert "90% is right" in guide.TESTS and "75% of the strokes" in guide.TESTS and "until it is passed" in guide.TESTS
-    assert "under 80%" in guide.SCORES and "75% after one such day" in guide.SCORES
+    assert "90% is right" in guide.TESTS and "75% of the strokes" in guide.TESTS and "5 times more in the round" in guide.TESTS
+    assert "under 65%" in guide.SCORES and "75% after one such day" in guide.SCORES
     assert "81%" in guide.SCORES and "90%" in guide.SCORES
     dialog = guide.Guide(s)  # builds
     assert dialog.windowTitle() == "Guide"
@@ -146,7 +146,8 @@ def test_the_word_list_is_searched_and_put_in_order_of_score(app, store):
     assert win.page == "words" and win.count.text() == "3 words"
     assert win.list_found == [NI, HAO, WO]  # the most recently begun first
     orders = {b.text(): b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "toggle"}
-    assert list(orders) == ["Newest", "Lowest score"] and orders["Newest"].isChecked()
+    assert {"Newest", "Lowest score", "All", "Due"} <= set(orders)
+    assert orders["Newest"].isChecked() and orders["All"].isChecked()
     orders["Lowest score"].click()
     assert win.list_found[0] == WO and win.list_order == "score" and not orders["Newest"].isChecked()
     for typed, found in (("你", [NI]), ("hao", [HAO]), ("hao3", [HAO]), ("wǒ", [WO]), ("good", [HAO]), ("zzz", [])):
@@ -595,7 +596,7 @@ def test_the_fields_of_settings_end_at_one_edge(app, store):
         QApplication.processEvents()
     page = win.scroll.widget()
     fields = [w for w in page.findChildren(QWidget) if isinstance(w, (QComboBox, QLineEdit)) and w.objectName() == "field"]
-    assert len(fields) == 9  # Writing pad since 2026-12-11; Model & server since 2026-12-15; News RSS feeds since 2026-12-25
+    assert len(fields) == 10  # Writing pad since 2026-12-11; Model & server since 2026-12-15; News RSS feeds since 2026-12-25; Pen display since 2026-12-29
     assert len({w.mapTo(page, QPoint(w.width(), 0)).x() for w in fields}) == 1
 
 

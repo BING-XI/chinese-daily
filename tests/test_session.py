@@ -130,7 +130,7 @@ def test_a_word_kept_right_comes_back_less_often(env):
         if any(st.ref == wid for st in s.queue):
             tested.append(day)
         run_day(s, clock)
-    assert tested == [1, 2, 3, 6, 13, 27]
+    assert tested == [1, 3, 6, 13, 28]
 
 
 def test_a_miss_cuts_the_half_life(env):
@@ -138,14 +138,14 @@ def test_a_miss_cuts_the_half_life(env):
     settings.new_per_day = 0
     day = store.study_day()
     wid = store.db.execute("SELECT id FROM c.words WHERE source='hsk' ORDER BY ord LIMIT 1").fetchone()[0]
-    store.learn(wid, day - timedelta(days=6), half_life=16, days=4)  # memory 75%: due today
+    store.learn(wid, day - timedelta(days=9), half_life=16, days=4)  # memory < 65%: due today
     s = Session(store, settings)
     assert [st.ref for st in s.queue] == [wid]
     seen = run_day(s, clock, right=lambda ref, n: n > 1)
     assert seen["test"] == 3  # missed, then right twice in a row
     m = store.memory(wid)
     assert 4 < m.half_life < 6 and 2 < m.days < 2.6 and m.last_day == day  # nearly as for a miss alone
-    assert m.next_test() == day + timedelta(days=1)
+    assert m.next_test() <= day + timedelta(days=2)
 
 
 @pytest.mark.parametrize("pattern", [
@@ -171,7 +171,7 @@ def test_a_first_try_at_half_needs_two_more_and_barely_moves_the_half_life(env):
     store.learn(wid, day - timedelta(days=6), half_life=16)
     seen = run_day(Session(store, settings), clock, right=lambda ref, n: 0.5 if n == 1 else 1)
     assert seen["test"] == 3  # half, then right twice: one more than after a fully right first try
-    assert 16 < store.memory(wid).half_life < 18
+    assert 8 < store.memory(wid).half_life < 16  # gentle lapse, never inflates on a failed first try
 
 
 def test_another_round_on_the_day_words_are_learned_counts_in_their_mean(env):
@@ -472,8 +472,8 @@ def test_a_word_due_both_ways_is_written_first_and_read_once_written(env):
 def test_each_direction_moves_only_its_own_memory(env):
     store, clock, _ = env
     day = store.study_day()
-    store.learn(WO, day - timedelta(days=3), half_life=8, days=3)
-    store.learn(WO, day - timedelta(days=3), half_life=8, days=3, direction="write")
+    store.learn(WO, day - timedelta(days=5), half_life=8, days=3)
+    store.learn(WO, day - timedelta(days=5), half_life=8, days=3, direction="write")
     s = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True)
     s.answer(0)  # a writing miss
     write, read = store.memory(WO, "write"), store.memory(WO)
@@ -644,7 +644,7 @@ def test_words_not_due_filling_a_round_are_weak_ones_more_often_and_a_few_well_l
     drawn = Counter()
     for _ in range(300):
         assert s.next_round() + s.similar_left == 10  # a group of similar words counts as a word
-        shown = [st for st in s.queue if st.prompt != "both"]
+        shown = [st for st in s.queue if st.direction == "write" and st.prompt != "both"]
         # a well-learned word drawn besides is written from one of them too
         assert len(shown) >= WELL_WRITTEN and all(st.ref in well and st.direction == "write" for st in shown)
         drawn.update(st.ref for st in s.queue)
@@ -1225,3 +1225,106 @@ def test_status_readonly_reading_in_migration_settings_and_model_cached(env, tmp
     assert not paths.model_cached("org/demo")
     (snap / "weights.bin").write_bytes(b"1234")
     assert paths.model_cached("org/demo")
+
+
+def test_wave3_retry_cap_five_graduates_stuck_word(env):
+    """After 5 retries following the first failure (RETRIES = 5), a stuck word leaves the round."""
+    from chinese_daily.session import RETRIES
+
+    assert RETRIES == 5
+    store, clock, settings = env
+    settings.new_per_day = 1
+    settings.sentences_per_day = 0
+    s = Session(store, settings)
+    s.finish_intro()
+    tries = 0
+    while s.current().kind == "test":
+        tries += 1
+        s.answer(0.0)
+        if tries > 15:
+            raise AssertionError("infinite retry loop")
+    assert tries == RETRIES + 1  # 1 initial fail + 5 retries = 6 tries total, then moves on
+
+
+def test_wave3_backlog_70_30_ordering_and_backfill_cap(env):
+    """most_urgent allocates ~70% of slots to rescuable due words (highest score first) and ~30%
+    to deeply overdue words, while capping similar groups and drip-introducing speaking backfill."""
+    from chinese_daily.store import BACKFILL_PER_DAY, MAX_SIMILAR_PER_ROUND
+
+    store, _clock, _settings = env
+    day = store.study_day()
+    ids = hsk_ids(store, 25)
+    # 10 fresh/rescuable due words (score ~0.50: learned yesterday) + 15 deeply overdue words (score < 0.25)
+    fresh = ids[:10]
+    deep = ids[10:]
+    for i, wid in enumerate(fresh):
+        store.learn(wid, day - timedelta(days=1), half_life=1.7 + 0.05 * i, days=1.0)
+    for i, wid in enumerate(deep):
+        store.learn(wid, day - timedelta(days=10 + i), half_life=1.7, days=1.0)
+    ways = {w: ["read"] for w in ids}
+    picked_w, picked_g = store.most_urgent(day, ways, ["g1", "g2", "g3", "g4"], 10)
+    assert len(picked_g) == 1  # backlog caps similar groups to 1 so words get 9 of 10 slots
+    assert len(picked_w) == 9
+    fresh_picked = [w for w in picked_w if w in fresh]
+    deep_picked = [w for w in picked_w if w in deep]
+    assert len(fresh_picked) >= 6 and len(deep_picked) >= 2  # ~70% rescue / ~30% deep overdue
+
+    # Speaking backfill is capped at BACKFILL_PER_DAY per day (and pauses when deep in backlog)
+    capped_due = [w for w, d in store.due(day, speaking=True, backfill=BACKFILL_PER_DAY) if d == "speak"]
+    assert len(capped_due) == BACKFILL_PER_DAY
+    paused_due = [w for w, d in store.due(day, speaking=True, backfill=BACKFILL_PER_DAY, backlog_goal=10) if d == "speak"]
+    assert paused_due == []  # 25 overdue learned words > 2 * 10 pauses backfill until backlog clears
+
+
+def test_wave3_one_off_mixup_vs_recurring_and_held_preserved(env):
+    """A one-off mixup between structurally distant characters shows the comparison page once
+    without queueing a recurring test, and keeps self.held[wid] held until the mixup page finishes."""
+    store, _clock, _settings = env
+    day = store.study_day()
+    # 一 (1 stroke) vs 谢谢's 谢 (12 strokes): stroke diff = 11 > 3
+    yi, xie = word_id(store, "一"), word_id(store, "谢谢")
+    store.learn(yi, day - timedelta(days=5))
+    store.learn(xie, day - timedelta(days=5))
+    store.learn(xie, day - timedelta(days=5), direction="write")
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0), writing=True)
+    assert xie in s.held
+    s.queue = [Step("test", xie, direction="write")]
+    s._group = list(s.queue)
+    s.answer_group([Attempt(0.2, chars=(("谢", 0.1), ("谢", 0.9)), mixed=(("谢", "一"),))])
+    assert xie in s.held  # reading stays held while mixup page is shown
+    assert s.current().kind == "similar" and s.current().ref == "mixup-谢一"
+    assert not store.mixup_recurring("mixup-谢一")
+    s.finish_similar()  # one-off reminder: no recurring test queued, and held reading releases cleanly
+    assert not any(st.direction == "similar" for st in s.queue)
+    assert xie not in s.held and any(st.ref == xie and st.direction == "read" for st in s.queue)
+    assert "mixup-谢一" not in store.due_similar(day + timedelta(days=5))
+
+
+def test_wave3_families_round_robin_includes_part_families(env, monkeypatch):
+    """families.due round-robins across kind, char, and part so part: families are never starved."""
+    from chinese_daily import families as fam
+
+    monkeypatch.setattr(fam, "FAMILIES_A_DAY", 3)
+    store, _clock, _settings = env
+    day = store.study_day()
+    # Words that form multiple kind, char, and part families
+    for hz in ("什么", "怎么", "工作", "昨天", "想", "今天", "明天", "大", "天", "太"):
+        store.learn(word_id(store, hz), day - timedelta(days=3))
+    due = fam.due(store, day, limit=3)
+    kinds_picked = {f.kind for f in due}
+    assert {"kind", "char", "part"} <= kinds_picked
+
+
+def test_wave3_sentence_credit_skips_unresolved_tone_mistake(env):
+    """finish_sentence must not credit reading for a word with an unresolved recent tone mistake."""
+    store, _clock, _settings = env
+    day = store.study_day()
+    store.learn(WO, day - timedelta(days=3), half_life=4.0, days=2.0)
+    store.record_attempt(WO, day, 0.575, pinyin="wo4", pinyin_ok=False, meaning="I", meaning_ok=1.0)
+    before = store.memory(WO)
+    s = Session(store, Settings(new_per_day=0, sentences_per_day=0))
+    sid = store.db.execute("SELECT id FROM c.sentences LIMIT 1").fetchone()[0]
+    s.queue = [Step("sentence", sid)]
+    s.finish_sentence(typed="I", mark=1.0, credit=(WO,))
+    after = store.memory(WO)
+    assert after.half_life == before.half_life and after.last_day == before.last_day

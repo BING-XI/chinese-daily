@@ -446,12 +446,16 @@ class Hearing(QObject):
         p.finished.connect(self._finished)
         p.start()
         self.proc, self._buf, self.is_ready = p, b"", False
+        self._stderr_tail = ""
         return p
 
     def _read_errors(self) -> None:
         if self.proc is None:
             return
-        log.debug(bytes(self.proc.readAllStandardError()).decode(errors="replace"))
+        text = bytes(self.proc.readAllStandardError()).decode(errors="replace")
+        if text:
+            self._stderr_tail = (getattr(self, "_stderr_tail", "") + text)[-2048:]
+            log.debug(text)
 
     def warm(self) -> None:
         """Load the speech model now, so that the first word said isn't kept waiting for it."""
@@ -465,12 +469,12 @@ class Hearing(QObject):
         self.unlogged.clear()
 
     def ask(self, samples: np.ndarray, pinyin: str, word_id: str = "", same_as: int | None = None,
-            log: bool = True, hanzi: str = "") -> int:
+            log: bool = True, hanzi: str = "", source: str = "test") -> int:
         """Send an utterance to be judged as the word with this pinyin; returns the request's
         number, which comes back with `heard` or `failed`. `same_as`: an earlier request whose
         utterance this is too, judged as another word (its recording is not saved again). `log`:
         whether to log the answer as it comes, or keep it for `log_answer`, so that an utterance
-        judged as several words is logged only as the word it is taken as (speech.jsonl gives
+        judged as several words or retried in a test is logged cleanly (speech.jsonl gives
         what was meant to be said, for the sounds course and tools/train_tones.py)."""
         self._next += 1
         n = self._next
@@ -491,7 +495,8 @@ class Hearing(QObject):
             QTimer.singleShot(0, lambda n=n: self.failed.emit(n, "the listening process is unavailable"))
             return n
         self.asked[n] = {"at": now.isoformat(timespec="seconds"), "word": word_id, "pinyin": pinyin,
-                         "hanzi": hanzi, "wav": str(path), "sent": time.monotonic(), "log": log}
+                         "hanzi": hanzi, "wav": str(path), "sent": time.monotonic(), "log": log,
+                         "source": source, "shared": bool(earlier)}
         p.write((json.dumps({"id": n, "wav": str(path), "pinyin": pinyin, "hanzi": hanzi}) + "\n").encode())
         self.timer.start()
         return n
@@ -516,12 +521,22 @@ class Hearing(QObject):
             req = self.asked.pop(n, None)
             if req is None:
                 continue
+            req["ms"] = round((time.monotonic() - req["sent"]) * 1000)
             self.files[n] = req["wav"]
             while len(self.files) > MAX_FILES:
                 self.files.pop(next(iter(self.files)))
             if "heard" in msg:
                 heard = speaking.Heard.from_json(msg["heard"])
-                if req.get("log", True):
+                if not heard.found:
+                    # Do not log ambient noise / unrecognised clips; remove unshared temp WAVs.
+                    wav = req["wav"]
+                    in_use = req.get("shared") or any(r.get("wav") == wav for r in self.asked.values())
+                    if not in_use:
+                        try:
+                            Path(wav).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                elif req.get("log", True):
                     self._log(req, msg["heard"])
                 else:
                     self.unlogged[n] = (req, msg["heard"])
@@ -532,18 +547,23 @@ class Hearing(QObject):
         if not self.asked:
             self.timer.stop()
 
-    def log_answer(self, n: int, others: list[int] = ()) -> None:
+    def log_answer(self, n: int, others: list[int] = (), accepted: bool = False) -> None:
         """Log the answer to request `n`, asked not to be logged yet, and forget the `others`' answers
         (the same utterance judged as other words)."""
         entry = self.unlogged.pop(n, None)
         if entry is not None:
-            self._log(*entry)
+            self._log(*entry, accepted=accepted)
         for k in others:
             self.unlogged.pop(k, None)
 
-    def _log(self, req: dict, heard: dict) -> None:
+    def _log(self, req: dict, heard: dict, *, accepted: bool = False) -> None:
+        if not heard.get("found"):
+            return
         entry = {k: req[k] for k in ("at", "word", "pinyin", "wav")}
-        entry["ms"] = round((time.monotonic() - req["sent"]) * 1000)
+        entry["source"] = req.get("source", "test")
+        if accepted:
+            entry["accepted"] = True
+        entry["ms"] = req.get("ms", round((time.monotonic() - req["sent"]) * 1000))
         entry["heard"] = heard
         try:
             with SPEECH_LOG.open("a", encoding="utf-8") as f:
@@ -569,8 +589,10 @@ class Hearing(QObject):
                 self.failed.emit(n, "the listening process could not start")
             self.timer.stop()
 
-    def _finished(self) -> None:
+    def _finished(self, exit_code: int = 0, _exit_status=None) -> None:
         """The process has gone (idle for a while, or crashed): what was asked gets no answer."""
+        if exit_code != 0 and getattr(self, "_stderr_tail", ""):
+            log.warning("listening process exited (%s): %s", exit_code, self._stderr_tail[-1200:].strip())
         self.is_ready = False
         for n in list(self.asked):
             self.asked.pop(n, None)

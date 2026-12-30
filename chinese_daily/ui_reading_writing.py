@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from . import families
 from . import meaning as mn
+from . import microphone
 from . import pinyin as py
 from . import sounds as snd
 from . import theme as t
@@ -61,11 +62,11 @@ from .markup import (
     when,
 )
 from .memory import lower_mark, right
-from .pinyin_boxes import GAP as PINYIN_GAP, PinyinBoxes
+from .pinyin_boxes import GAP as PINYIN_GAP, PinyinBoxes, _mark as _mark_box
 from .session import Attempt, Step
 from .store import Word
 from .theme import INK, MUTED, TONE_COLOURS, UNTIDY, label
-from .widgets import AnswerBox
+from .widgets import AnswerBox, StrokeAnimation
 
 
 class ReadingWritingMixin:
@@ -83,7 +84,9 @@ class ReadingWritingMixin:
             else "speak" if steps[0].direction == "speak" and self._can_speak(words)
             else "read"
         )
-        self.prompt = steps[0].prompt if self.direction != "read" else "both"
+        self.prompt = steps[0].prompt if self.direction != "read" else (
+            "audio" if steps[0].prompt == "audio" and self.settings.volume > 0 else "both"
+        )
         if self.direction == "read" and steps[0].direction != "read" and steps == self.session.group():
             steps = self.session.read_instead()
             words = [self.store.word(st.ref) for st in steps]
@@ -104,7 +107,8 @@ class ReadingWritingMixin:
             self._render_speaking_test(words, what, shown)
             return
         self._hide_pad()
-        self._card_top(what)
+        audio_only = self.prompt == "audio"
+        self._card_top(f"{what}  ·  listening" if audio_only else what)
         alone = len(words) + len(shown) == 1
         longest = max(self._syllables(w) for w in words + shown)
         pinyin_width = max(260, longest * SYLLABLE_ROOM + (longest - 1) * PINYIN_GAP)
@@ -115,9 +119,17 @@ class ReadingWritingMixin:
         lay.addStretch(2)
         if alone:
             w = words[0]
-            lay.addWidget(label(html.escape(w.hanzi), 96, family=self.hanzi_font, align=Qt.AlignCenter))
-            if w.same_hanzi and w.pos:
-                lay.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
+            if audio_only:
+                self._centred(lay, self._audio_button("word", w.id))
+                self.audio_refs = [("word", w.id)]
+                peek = label(html.escape(w.hanzi), 72, family=self.hanzi_font, align=Qt.AlignCenter)
+                peek.hide()
+                lay.addWidget(peek)
+                self._centred(lay, self._link("Show characters", lambda _=False, p=peek: p.setVisible(not p.isVisible())))
+            else:
+                lay.addWidget(label(html.escape(w.hanzi), 96, family=self.hanzi_font, align=Qt.AlignCenter))
+                if w.same_hanzi and w.pos:
+                    lay.addWidget(label(html.escape(pos_text(w.pos)), 10.5, MUTED, align=Qt.AlignCenter))
             lay.addSpacing(22)
             pinyin, meanings = self._answer_boxes(w, 400)
             self._fill_in_right(w, pinyin, meanings)
@@ -132,9 +144,16 @@ class ReadingWritingMixin:
                 cell = QVBoxLayout()
                 cell.setSpacing(0)
                 cell.addStretch(1)
-                cell.addWidget(label(html.escape(w.hanzi), 52, family=self.hanzi_font, align=Qt.AlignCenter, wrap=False))
-                if w.same_hanzi and w.pos:
-                    cell.addWidget(label(html.escape(pos_text(w.pos)), 9.5, MUTED, align=Qt.AlignCenter))
+                if audio_only and i < len(words):
+                    self._centred(cell, self._audio_button("word", w.id, shortcut=(i == 0)))
+                    peek = label(html.escape(w.hanzi), 40, family=self.hanzi_font, align=Qt.AlignCenter, wrap=False)
+                    peek.hide()
+                    cell.addWidget(peek)
+                    self._centred(cell, self._link("Show", lambda _=False, p=peek: p.setVisible(not p.isVisible())))
+                else:
+                    cell.addWidget(label(html.escape(w.hanzi), 52, family=self.hanzi_font, align=Qt.AlignCenter, wrap=False))
+                    if w.same_hanzi and w.pos:
+                        cell.addWidget(label(html.escape(pos_text(w.pos)), 9.5, MUTED, align=Qt.AlignCenter))
                 cell.addStretch(1)
                 grid.addLayout(cell, i, 0)
                 boxes = self._answer_boxes if i < len(words) else self._filled_boxes
@@ -151,12 +170,16 @@ class ReadingWritingMixin:
                     for box in meanings:
                         stack.addWidget(box)
                     grid.addLayout(stack, i, 2, Qt.AlignTop)
+            if audio_only:
+                self.audio_refs = [("word", w.id) for w in words]
             row = QHBoxLayout()
             row.addStretch(1)
             row.addLayout(grid)
             row.addStretch(1)
             lay.addLayout(row)
             lay.addSpacing(6)
+        if audio_only and not self.quiet and words:
+            self.speech.play("word", words[0].id)
         fields = self._fields()
         self._chain_tabs(fields)
         if any(pinyin is not None for pinyin, _ in self.inputs):
@@ -164,7 +187,9 @@ class ReadingWritingMixin:
         lay.addStretch(3)
         self.primary = self._enter_on_test
         self._set_footer([self._check_button()])
-        self._first_to_type(fields).setFocus()
+        first = self._first_to_type(fields)
+        first.show()
+        first.setFocus()
 
     def _can_write(self, words: list[Word]) -> bool:
         if self._pad() is None:
@@ -254,7 +279,9 @@ class ReadingWritingMixin:
         if prompt != "meaning":
             self._autoplay_tested("play_writing_tests")
         if fields:
-            self._first_to_type(fields).setFocus()
+            first = self._first_to_type(fields)
+            first.show()
+            first.setFocus()
 
     # ------------------------------------------------------------ answer boxes & navigation
     @staticmethod
@@ -386,10 +413,15 @@ class ReadingWritingMixin:
                 pinyin.after = next((m for m in meanings if not m.isReadOnly()), None)
 
     def _meaning_boxes(self, w: Word, width: int, least: int | None = None) -> list[QLineEdit]:
-        return [
-            self._answer_box(MEANING_BOXES[min(k, len(MEANING_BOXES) - 1)], width, least)
-            for k in range(self.store.uses_required(w))
-        ]
+        n = self.store.uses_required(w)
+        pos_parts = [p.strip() for p in pos_text(w.pos).split(",") if p.strip()] if (n >= 2 and w.pos) else []
+        out = []
+        for k in range(n):
+            hint = MEANING_BOXES[min(k, len(MEANING_BOXES) - 1)]
+            if len(pos_parts) >= n and k < len(pos_parts):
+                hint = f"{hint} ({pos_parts[k]})"
+            out.append(self._answer_box(hint, width, least))
+        return out
 
     def _answer_box(self, placeholder: str, width: int = 400, least: int | None = None) -> QLineEdit:
         box = AnswerBox(width, least or width)
@@ -419,9 +451,9 @@ class ReadingWritingMixin:
     def _enter_on_writing(self) -> None:
         self._enter_on_test()
 
-    def _check_button(self, fn=None, text: str = CHECK, track: bool = True) -> QPushButton:
+    def _check_button(self, fn=None, text: str = CHECK, track: bool = True, primary: bool = True) -> QPushButton:
         """Primary check/done button disabled for `TEST_PAUSE` while untouched."""
-        b = self._button(text, fn or self._check_by_hand, primary=True)
+        b = self._button(text, fn or self._check_by_hand, primary=primary)
         self.check_button = b if track else None
         self._pause_button = b
         b.setEnabled(False)
@@ -447,7 +479,7 @@ class ReadingWritingMixin:
 
     def _has_input(self) -> bool:
         """Whether the learner has entered any answer on the current test or Copy page."""
-        if self.sentence is not None and self.sentence_box is not None:
+        if (self.sentence is not None or self.news_item is not None) and self.sentence_box is not None:
             return bool(self.sentence_box.text().strip())
         if self.copying:
             return self._pad_has_input()
@@ -507,12 +539,23 @@ class ReadingWritingMixin:
 
     def _unfinished(self) -> bool:
         found = False
-        for w, (box, _meaning) in zip(self.tested, self.inputs):
-            if isinstance(box, PinyinBoxes) and self.settings.test_tones:
-                if self._single_neutral_ok(w, box):
-                    box.unmark()
-                else:
-                    found = box.mark_missing(w.pinyin) or found
+        for w, (box, meanings) in zip(self.tested, self.inputs):
+            if isinstance(box, PinyinBoxes):
+                if self.direction == "write" and box.blank():
+                    box.setProperty("unfinished", True)
+                    for b in box.entries():
+                        _mark_box(b, True)
+                    found = True
+                elif self.settings.test_tones:
+                    if self._single_neutral_ok(w, box):
+                        box.unmark()
+                    else:
+                        found = box.mark_missing(w.pinyin) or found
+            if self.direction == "write":
+                for m in meanings:
+                    blank = not m.isReadOnly() and not m.text().strip()
+                    _mark_box(m, blank)
+                    found = found or blank
         if (self.direction == "write" or self.gaps_written) and self.pad is not None and self.pad.mark_unfinished():
             found = True
         if self.direction == "speak" and any(heard is None for heard in self.spoken):
@@ -524,14 +567,34 @@ class ReadingWritingMixin:
     def _warn(self) -> None:
         self.warned = True
         self._check_label(CHECK_ANYWAY)
-        box = next((b for b, _ in self.inputs if isinstance(b, PinyinBoxes) and b.property("unfinished")), None)
-        if box is not None:
-            box.focus_marked()
+        for box, meanings in self.inputs:
+            if isinstance(box, PinyinBoxes) and box.property("unfinished"):
+                if box.blank():
+                    box.setFocus()
+                else:
+                    box.focus_marked()
+                return
+            blank_m = next((m for m in meanings if m.property("unfinished")), None)
+            if blank_m is not None:
+                blank_m.setFocus()
+                return
 
     def _unwarn(self, box: QWidget | None = None) -> None:
         self.warned = False
         if isinstance(box, PinyinBoxes):
             box.unmark()
+            for b in box.syllables:
+                _mark_box(b, False)
+        elif isinstance(box, QLineEdit):
+            _mark_box(box, False)
+        elif box is None:
+            for pb, meanings in self.inputs:
+                if isinstance(pb, PinyinBoxes):
+                    pb.unmark()
+                    for b in pb.syllables:
+                        _mark_box(b, False)
+                for m in meanings:
+                    _mark_box(m, False)
         self._check_label(CHECK)
 
     def _check_label(self, text: str) -> None:
@@ -569,9 +632,10 @@ class ReadingWritingMixin:
                 for w, d, (pinyin, meanings) in zip(self.tested, drawings, boxes)
             ]
             if self.pad is not None:
+                pad_chars = {b.char.ch for b in self.pad.boxes if b.char is not None}
                 k = 0
                 for r in self.results:
-                    r.mixed = self._mixed_up(r.drawing, self.pad.boxes[k:k + len(r.word.hanzi)])
+                    r.mixed = self._mixed_up(r.drawing, self.pad.boxes[k:k + len(r.word.hanzi)], pad_chars=pad_chars)
                     k += len(r.word.hanzi)
             self.inputs = []
             if self.pad is not None:
@@ -582,6 +646,7 @@ class ReadingWritingMixin:
             if not self.inputs:
                 return
             self.results = self._matched(ms)
+            self._detect_reading_lookalikes(self.results)
             self.inputs = []
         self._render_result()
         self._autoplay_tested("play_answers")
@@ -590,12 +655,18 @@ class ReadingWritingMixin:
                        meaning_boxes: list[QLineEdit], ms: int) -> Answer:
         typed = pinyin_box.text().strip() if pinyin_box is not None else ""
         res = py.check(w.pinyin, typed, self.settings.test_tones, hanzi=w.hanzi) if typed else None
-        boxes = self._grade_meanings(w, [box.text().strip() for box in meaning_boxes])
+        raw_meanings = [box.text().strip() for box in meaning_boxes]
+        boxes = self._grade_meanings(w, raw_meanings)
+        swapped = False
+        # Swapped-input guard: flag if the user typed the word's pinyin into a meaning-only box.
+        if self.prompt == "pinyin" and boxes and mean_mark(boxes, 0.0) == 0.0:
+            if any(t_m and py.check(w.pinyin, t_m, False, hanzi=w.hanzi).sounds_ok for t_m in raw_meanings):
+                swapped = True
         return Answer(
             word=w, pinyin=typed, check=res, pinyin_ok=bool(res and res.all_ok),
             pinyin_half=bool(res and res.sounds_ok and not res.all_ok),
             meaning_asked=bool(boxes), meaning=typed_meanings(boxes), meaning_ok=mean_mark(boxes, 0.0),
-            ms=ms, drawing=drawing, direction="write", prompt=self.prompt, boxes=boxes,
+            ms=ms, drawing=drawing, direction="write", swapped=swapped, prompt=self.prompt, boxes=boxes,
         )
 
     def _matched(self, ms: int) -> list[Answer]:
@@ -843,6 +914,13 @@ class ReadingWritingMixin:
                     for ch, score in d.char_scores
                 ]
                 rows.append(("Characters", None, "&nbsp;&nbsp;&nbsp;&nbsp;".join(each)))
+        if r.looked_like:
+            lh, lp = r.looked_like
+            rows.append((
+                "Looked like", None,
+                f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{html.escape(lh)}</span>"
+                f"&nbsp;&nbsp;{pinyin_html(lp)}",
+            ))
         if r.direction == "write" and r.prompt != "both":
             rows.append(("Score", r.score, ""))
         if r.drawing and parts:
@@ -970,8 +1048,40 @@ class ReadingWritingMixin:
     def _misread(r: Answer) -> bool:
         return bool(r.drawing and r.drawing.misread and not r.drawing.accepted)
 
-    def _mixed_up(self, drawing: DrawingResult | None, boxes: list) -> tuple[tuple[str, str], ...]:
-        """Detect whole-drawn characters that were written as another learned character, matching by index."""
+    def _detect_reading_lookalikes(self, results: list[Answer]) -> None:
+        """Detect when a failed single-character reading test unambiguously matches a look-alike
+        character in content/lookalikes.toml (both pinyin and meaning match the other character)."""
+        learned_ids = self.store._learned()
+        groups = [g for g in self.store.similar_groups() if g.kind == "shape" and g.id.startswith("shape-")]
+        for r in results:
+            if (r.pinyin_ok or r.meaning_ok > 0 or len(r.word.hanzi) != 1
+                    or not r.pinyin or not any(b.text for b in r.boxes)):
+                continue
+            ch = r.word.hanzi
+            peers = {o for g in groups if ch in g.chars for o in g.chars if o != ch}
+            if not peers:
+                continue
+            typed_m = [b.text for b in r.boxes if b.text]
+            for other in sorted(peers):
+                matched = False
+                for wid in self.store.alone(other):
+                    if wid not in learned_ids:
+                        continue
+                    ow = self.store.word(wid)
+                    if (py.check(ow.pinyin, r.pinyin, self.settings.test_tones, hanzi=ow.hanzi).all_ok
+                            and any(mn.grade_box(ow.answers(), t_m, ow.uses) >= 1 for t_m in typed_m)):
+                        r.looked_like = (ow.hanzi, ow.pinyin)
+                        self.store.mixup_group(ch, ow.hanzi, self.session.day)
+                        matched = True
+                        break
+                if matched:
+                    break
+
+    def _mixed_up(self, drawing: DrawingResult | None, boxes: list,
+                  pad_chars: set[str] | None = None) -> tuple[tuple[str, str], ...]:
+        """Detect whole-drawn characters that were written as another learned character, matching by
+        index. Excludes characters belonging to another box on the current pad so same-word box
+        slips (e.g. 大道 or 在现) do not create bogus mix-ups."""
         if drawing is None or drawing.accepted or not drawing.misread:
             return ()
         known = self.store.learned_chars()
@@ -982,6 +1092,8 @@ class ReadingWritingMixin:
             if reading is None or not reading.misread or not reading.likeliest:
                 continue
             asked, (written, likely) = box.char.ch, reading.likeliest[0]
+            if pad_chars is not None and written != asked and written in pad_chars:
+                continue
             other = self.store.strokes(written) if written != asked else None
             if (other is None or likely < MIXUP_LEAST or not {asked, written} <= known
                     or right(own_score, True)):
@@ -1046,6 +1158,9 @@ class ReadingWritingMixin:
             return
         if self.page not in ("lesson", "news"):
             return
+        if r is None and self.direction == "similar" and self.gaps_checked and self.gaps_written:
+            self._accept_gap_writing()
+            return
         if r is None and self.sentence_try is not None:
             if self.news_item is not None:
                 self._accept_news()
@@ -1086,12 +1201,18 @@ class ReadingWritingMixin:
         results = self.results
         if results is None:
             return
+        if isinstance(self.hearing, microphone.Hearing):
+            for r in results:
+                if r.direction == "speak" and r.hear_id is not None:
+                    self.hearing.log_answer(r.hear_id, accepted=r.accepted)
         self.results = None
         for r in results:
             if r.drawing and r.drawing.whole:
                 mixed = {asked for asked, _ in r.mixed}
-                for ch, score in r.drawing.char_scores:
-                    if ch in r.drawing.whole and not right(score, True) and ch not in mixed:
+                whole_idx = set(r.drawing.whole_indices) if r.drawing.whole_indices is not None else None
+                for idx, (ch, score) in enumerate(r.drawing.char_scores):
+                    is_whole = (idx in whole_idx) if whole_idx is not None else (ch in r.drawing.whole)
+                    if is_whole and not right(score, True) and ch not in mixed:
                         if ch not in r.whole_missed:
                             row = self.store.db.execute("SELECT day FROM whole_misses WHERE ch=?", (ch,)).fetchone()
                             r.whole_missed[ch] = row[0] if row else None
@@ -1155,6 +1276,11 @@ class ReadingWritingMixin:
                                family=self.hanzi_font, align=Qt.AlignCenter))
             cl.addWidget(label(pinyin_html(reading), 18, align=Qt.AlignCenter))
             cl.addWidget(label(html.escape("; ".join(meanings[:2])), 13, MUTED, align=Qt.AlignCenter))
+            ch_strokes = self.store.strokes(ch)
+            if ch_strokes is not None:
+                anim = StrokeAnimation(ch_strokes, size=88 if len(chars) == 1 else 72)
+                self._centred(cl, anim)
+                self._centred(cl, self._link("▶ Watch stroke order", anim.replay))
             info = self.store.char(ch)
             parts, origin = self._parts_html(info, size=20) if info else ("", "")
             if parts or origin:

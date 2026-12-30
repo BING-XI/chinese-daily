@@ -27,6 +27,33 @@ GENERIC = frozenset(
 # ("for counting vehicles", "measure word for vehicles", "MW for vehicles"): `words` makes the words
 # before what is counted one word, MW. Such a gloss is right only for an answer naming a measure word
 # (`_matches`).
+# Light modifiers/auxiliaries/function words that are too vague to match a 2-word sense alone via
+# the half-content rule (e.g. "right" must not match "right now", "what" must not match "in what way").
+LIGHT = frozenset(
+    "all right what way how not no have has had do does did go goes went come came "
+    "make get take give put set keep let would could should will shall may might can "
+    "there here very too so just only about like feel".split()
+)
+# Word-bounded contractions expanded in words() so "don't have" matches "to not have" and
+# "do not" matches "don't", while keeping "'s" (possessive on 的) and "sb's" intact.
+WORD_CONTRACTIONS = (
+    (re.compile(r"\bcan't\b"), "can not"),
+    (re.compile(r"\bcannot\b"), "can not"),
+    (re.compile(r"\bwon't\b"), "will not"),
+    (re.compile(r"\bshan't\b"), "shall not"),
+    (re.compile(r"\blet's\b"), "let us"),
+    (re.compile(r"\bthere's\b"), "there is"),
+    (re.compile(r"\bit's\b"), "it is"),
+    (re.compile(r"\bthat's\b"), "that is"),
+    (re.compile(r"\bwhat's\b"), "what is"),
+    (re.compile(r"(?<=[a-z])n't\b"), " not"),
+    (re.compile(r"(?<=[a-z])'m\b"), " am"),
+    (re.compile(r"(?<=[a-z])'re\b"), " are"),
+    (re.compile(r"(?<=[a-z])'ve\b"), " have"),
+    (re.compile(r"(?<=[a-z])'ll\b"), " will"),
+    (re.compile(r"(?<=[a-z])'d\b"), " would"),
+)
+STRAY_SEMI = re.compile(r"(?<=[a-z])';(?=[a-z])")
 MW = "mw"
 MW_LEADS = (("classifier", "for"), ("measure", "word", "for"), ("measure", "words", "for"), ("counter", "for"),
             ("mw", "for"), ("for", "counting"), ("counting",))
@@ -334,6 +361,9 @@ def words(text: str) -> tuple[str, ...]:
     if stripped in ("?", "？"):
         return ("?",)
     text = THOUSANDS.sub("", stripped.lower().replace("’", "'"))
+    text = STRAY_SEMI.sub("'", text)
+    for pattern, full in WORD_CONTRACTIONS:
+        text = pattern.sub(full, text)
     ws = [w.strip("'") for w in re.findall(r"[0-9]+%|[a-z0-9']+", text)]
     ws = [w for w in ws if w]
     for i in range(len(ws)):
@@ -511,6 +541,10 @@ def _matches(sense: tuple[str, ...], typed: tuple[str, ...]) -> bool:
         if not is_mw or not (MW in typed or typed[:1] == ("for",)):
             return False
         sense, typed = _without_mw(sense), _without_mw(typed)
+    # Require matching negation polarity: "have" must not match "to not have", and "not eat" must
+    # not match "to eat".
+    if any(w in NEGATIONS for w in sense) != any(w in NEGATIONS for w in typed):
+        return False
     # Require exact numeric equality (in words or figures) so partial numbers like "ten" or
     # "thousand" cannot pass for "ten thousand", while "hundred million" matches "100 million".
     numbers, s_num = _parse_numbers(sense)
@@ -527,9 +561,20 @@ def _matches(sense: tuple[str, ...], typed: tuple[str, ...]) -> bool:
     if numbers and all(c in s_num_words for c in hit) and not all(c in s_num_words for c in content):
         return False  # "ten" for "ten cents" (毛)
     extra = [t for t in typed_content if not (numbers and t in t_num_words) and not any(same_word(t, s) for s in sense)]
+    # A multi-word sense whose only content word is a negation (e.g. "isn't it" -> "is not it")
+    # must match another word of the sense too, so bare "not" does not pass it.
+    if len(content) == 1 and content[0] in NEGATIONS and len(sense) > 1:
+        if not any(same_word(s, t) for s in sense if s != content[0] for t in typed):
+            return False
     if not extra and hit and 2 * len(hit) >= len(content):
+        if len(hit) < len(content) and all(w in LIGHT for w in hit):
+            return False
         return True
-    return len(hit) == len(content) and len(extra) <= 1 and not any(t in NEGATIONS for t in extra)
+    if len(hit) == len(content) and len(extra) <= 1 and not any(t in NEGATIONS for t in extra):
+        if len(content) == 1 and content[0] in ("not", "no") and extra:
+            return False
+        return True
+    return False
 
 
 def _partly(sense: tuple[str, ...], typed: tuple[str, ...]) -> bool:
@@ -667,9 +712,10 @@ def grade_box(meanings: list[str], typed: str, uses: list[list[str]] = (), parts
     separated by semicolons or commas, are right if they name more uses than there are wrong
     meanings among them, so a list of guesses doesn't pass; with as many wrong as uses named,
     they are nearly right if one of them is at least that."""
-    pieces = [p for p in PIECES.split(typed) if words(p)]
+    cleaned = STRAY_SEMI.sub("'", typed.replace("’", "'"))
+    pieces = [p for p in PIECES.split(cleaned) if words(p)]
     if len(pieces) < 2:
-        return grade(meanings, typed, parts)
+        return grade(meanings, cleaned, parts)
     marks = [grade(meanings, p, parts) for p in pieces]
     named = sum(_own(uses, [p for p, m in zip(pieces, marks) if m >= 1])) - sum(m == 0 for m in marks)
     if named > 0:

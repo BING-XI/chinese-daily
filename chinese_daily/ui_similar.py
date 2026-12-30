@@ -186,6 +186,13 @@ class SimilarMixin:
                 cl.addLayout(chips)
             if group.uses.get(c.id):
                 cl.addWidget(label(self._note_html(group.uses[c.id]), 12.5))
+            info = self.store.char(c.hanzi)
+            if info:
+                parts_line, hint_line = self._parts_html(info)
+                if parts_line:
+                    cl.addWidget(label(f"<span style='color:{MUTED}'>= </span>{parts_line}", 11.5))
+                if hint_line:
+                    cl.addWidget(label(f"<span style='color:{MUTED}'><i>{hint_line}</i></span>", 11))
             for w in words:
                 cl.addWidget(label(
                     f"<span style='font-family:\"{self.hanzi_font}\";font-size:20pt'>"
@@ -316,7 +323,7 @@ class SimilarMixin:
             chars, [1] * len(chars), font=self.pad_font,
             labels=[self._gap_label(g) for g in self.gaps],
             short_labels=[self._gap_label(g, short=True) for g in self.gaps],
-            whole=[True] * len(chars),
+            whole=[self._drawn_whole(c.ch) for c in chars],
         )
         if not self.quiet:
             pad.show_on(self._pen_display())
@@ -351,6 +358,21 @@ class SimilarMixin:
         self.gap_ms = int((time.monotonic() - self.shown_at) * 1000)
         if self.gaps_written and self.pad is not None:
             self._judge_gaps()
+        clips = self._render_gap_results()
+        if not self.quiet and self.settings.play_answers:
+            self.speech.play_all(clips)
+
+    def _accept_gap_writing(self) -> None:
+        """Accept failed pad-written gaps on a comparison result page (shortcut A)."""
+        if not (self.gaps_checked and self.gaps_written and any(not g.right for g in self.gaps)):
+            return
+        for g in self.gaps:
+            if not g.right:
+                g.accepted = True
+                g.picked = g.fits[0]
+        self._render_gap_results()
+
+    def _render_gap_results(self) -> list[tuple[str, str]]:
         step = self.session.group()[0]
         group = self.store.similar_group(step.ref)
         score = self._gaps_score()
@@ -370,7 +392,9 @@ class SimilarMixin:
             bl.addLayout(row)
             bl.addWidget(label(pin, 11))
             bl.addWidget(label(html.escape(gap.example.en), 11.5, MUTED))
-            if not gap.right and gap.drawing is not None:
+            if gap.accepted:
+                bl.addWidget(label(f"<span style='color:{MUTED}'>Writing accepted</span>", 11))
+            elif not gap.right and gap.drawing is not None:
                 d = gap.drawing
                 name, answer = (
                     ("Read as", f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(gap.read_as)}</span>")
@@ -404,10 +428,13 @@ class SimilarMixin:
             lay.addWidget(self._uses_box(group, [w.id for w in self.choices]))
         lay.addStretch(1)
         self.audio_refs = clips
-        if not self.quiet and self.settings.play_answers:
-            self.speech.play_all(clips)
         self.primary = self._next_gaps
-        self._set_footer([self._button("Next  ⏎", self._next_gaps, primary=True)])
+        buttons = []
+        if self.gaps_written and any(not g.right for g in self.gaps):
+            buttons.append(self._button("Accept my writing  ·  A", self._accept_gap_writing))
+        buttons.append(self._button("Next  ⏎", self._next_gaps, primary=True))
+        self._set_footer(buttons)
+        return clips
 
     def _next_gaps(self) -> None:
         if not self.gaps_checked:

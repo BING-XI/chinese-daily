@@ -11,13 +11,15 @@ import threading
 from typing import Callable
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QSlider, QVBoxLayout, QWidget
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtMultimedia import QMediaDevices
+from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget
 
 from . import autostart
 from . import theme as t
 from . import translation
 from .audio import outputs
-from .microphone import inputs
+from .microphone import Microphone, inputs
 from .settings import Settings
 
 VOICES = [
@@ -74,6 +76,21 @@ def parse_reminder_times(text: str) -> tuple[list[str], list[str]]:
     return sorted(set(valid)), invalid
 
 
+def parse_feed_urls(text: str) -> tuple[list[str], list[str]]:
+    """Parse comma-separated RSS feed URLs and return (valid_http_urls, invalid_tokens)."""
+    valid: list[str] = []
+    invalid: list[str] = []
+    for raw in text.split(","):
+        tok = raw.strip()
+        if not tok:
+            continue
+        if tok.startswith(("http://", "https://")) and len(tok) > 10 and " " not in tok:
+            valid.append(tok)
+        else:
+            invalid.append(tok)
+    return valid, invalid
+
+
 class SettingsForm(QWidget):
     """Every setting but the tests, changed here and kept by `apply`. `preview(voice, output,
     volume)` plays a sample with the sound settings as they stand on the form."""
@@ -85,7 +102,9 @@ class SettingsForm(QWidget):
         self.preview = preview
         self.font_size = font_size
         self._fetch_seq = 0
+        self._test_mic: Microphone | None = None
         self._models_loaded.connect(self._on_models_loaded)
+        self.destroyed.connect(self._stop_mic_test)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -97,20 +116,33 @@ class SettingsForm(QWidget):
         self._row(grid, "New words per day", self.new)
         self.sentences = t.Stepper(0, 50, settings.sentences_per_day, font_size)
         self._row(grid, "Sentences to read per day", self.sentences)
+        self.day_start = t.Stepper(0, 23, settings.day_starts_hour, font_size)
+        self._row(grid, "Study day starts (hour)", self.day_start)
         self.news_in_rounds = t.toggle("Include fetched news in daily sentences", settings.news_in_rounds)
         self._row(grid, "News reading", self.news_in_rounds)
         self.news_feeds = QLineEdit(", ".join(settings.news_feeds))
         self.news_feeds.setObjectName("field")
         self.news_feeds.setFont(t.font(font_size))
-        self.news_feeds.setPlaceholderText("Comma-separated RSS feed URLs")
+        self.news_feeds.setPlaceholderText("Comma-separated RSS feed URLs (https://…)")
         self.news_feeds.setMinimumWidth(260)
+        self.news_feeds.textChanged.connect(self._validate_feeds)
         self._row(grid, "News RSS feeds", self.news_feeds)
+        self.feeds_warning = t.label("", 9.5, t.ACCENT)
+        self.feeds_warning.hide()
+        grid.addWidget(self.feeds_warning, grid.rowCount(), 1)
 
         grid = self._section(lay, "Display")
         self.font = self._combo(FONTS, settings.hanzi_font)
         self._row(grid, "Font", self.font)
         self.pad_style = self._combo(PAD_STYLES, settings.pad_style)
         self._row(grid, "Writing pad", self.pad_style)
+        screens = [("", "Auto-detect")]
+        for sc in QGuiApplication.screens():
+            desc = " ".join(x for x in (sc.manufacturer(), sc.model()) if x).strip()
+            label_s = f"{sc.name()} ({desc})" if desc else sc.name()
+            screens.append((sc.name(), label_s))
+        self.pen_display = self._combo(screens, settings.pen_display, "not connected")
+        self._row(grid, "Pen display", self.pen_display)
 
         grid = self._section(lay, "Sound")
         self.voice = self._combo(VOICES, settings.voice)
@@ -120,7 +152,24 @@ class SettingsForm(QWidget):
         self._row(grid, "Output", self.output)
         self.microphone = self._combo([("", "System default"), *((n, d) for n, d in inputs())],
                                       settings.microphone)
+        self.microphone.currentIndexChanged.connect(self._restart_mic_test_if_active)
         self._row(grid, "Microphone", self.microphone)
+        mic_row = QHBoxLayout()
+        mic_row.setSpacing(10)
+        self.mic_meter = QProgressBar()
+        self.mic_meter.setRange(0, 100)
+        self.mic_meter.setValue(0)
+        self.mic_meter.setTextVisible(False)
+        self.mic_meter.setFixedHeight(8)
+        self.mic_meter.setMinimumWidth(140)
+        self.mic_test_btn = t.toggle("Test mic", False)
+        self.mic_test_btn.clicked.connect(self._toggle_mic_test)
+        mic_row.addWidget(self.mic_meter, 1, Qt.AlignVCenter)
+        mic_row.addWidget(self.mic_test_btn)
+        self._row(grid, "Mic level", mic_row)
+        self._media_devices = QMediaDevices(self)
+        self._media_devices.audioOutputsChanged.connect(self._refresh_audio_devices)
+        self._media_devices.audioInputsChanged.connect(self._refresh_audio_devices)
         volume = QHBoxLayout()
         volume.setSpacing(12)
         self.volume = QSlider(Qt.Horizontal, minimum=0, maximum=100, value=settings.volume)
@@ -147,8 +196,23 @@ class SettingsForm(QWidget):
         self.server.setPlaceholderText(Settings.grading_server)
         self.server.setMinimumWidth(260)
         self.server.installEventFilter(self)
-        self.model = self._combo([("", "NLI model")], settings.grading_model, "not on the server")
         self._row(grid, "llama.cpp server", self.server)
+        status_row = QHBoxLayout()
+        status_row.setSpacing(10)
+        self.server_status = t.label("Checking server…", 9.5, t.MUTED)
+        self.refresh_models_btn = QPushButton("Refresh")
+        self.refresh_models_btn.setObjectName("link")
+        self.refresh_models_btn.setFont(t.font(9.5))
+        self.refresh_models_btn.setCursor(Qt.PointingHandCursor)
+        self.refresh_models_btn.setFocusPolicy(Qt.NoFocus)
+        self.refresh_models_btn.clicked.connect(self._server_changed)
+        status_row.addWidget(self.server_status, 1, Qt.AlignVCenter)
+        status_row.addWidget(self.refresh_models_btn, 0, Qt.AlignVCenter)
+        grid.addLayout(status_row, grid.rowCount(), 1)
+        self.model = self._combo(
+            [("", "NLI model"), (translation.AUTO_MODEL, "Auto (use loaded model)")],
+            settings.grading_model, "not on the server",
+        )
         self._row(grid, "Model", self.model)
         self.server.editingFinished.connect(self._server_changed)
         self.server.returnPressed.connect(self._server_changed)
@@ -242,6 +306,58 @@ class SettingsForm(QWidget):
                 return True
         return super().eventFilter(watched, event)
 
+    def hideEvent(self, event) -> None:
+        self._stop_mic_test()
+        super().hideEvent(event)
+
+    def _refresh_audio_devices(self) -> None:
+        self._fill(self.output, [("", "System default"), *((n, d) for n, d in outputs())],
+                   self.output.currentData() or "", "not connected")
+        self._fill(self.microphone, [("", "System default"), *((n, d) for n, d in inputs())],
+                   self.microphone.currentData() or "", "not connected")
+
+    def _toggle_mic_test(self, on: bool) -> None:
+        if not on:
+            self._stop_mic_test()
+            return
+        self._stop_mic_test()
+        try:
+            mic = Microphone(self.microphone.currentData() or "")
+            mic.level.connect(self._on_mic_level)
+            if mic.start():
+                self._test_mic = mic
+                self.mic_test_btn.setText("Stop test")
+            else:
+                self.mic_test_btn.setChecked(False)
+                self.mic_meter.setValue(0)
+        except Exception:
+            self.mic_test_btn.setChecked(False)
+            self.mic_meter.setValue(0)
+
+    def _restart_mic_test_if_active(self) -> None:
+        if self._test_mic is not None:
+            self._toggle_mic_test(True)
+
+    def _on_mic_level(self, level: float, _speaking: bool) -> None:
+        try:
+            self.mic_meter.setValue(min(100, int(level * 100)))
+        except RuntimeError:
+            self._stop_mic_test()
+
+    def _stop_mic_test(self) -> None:
+        mic, self._test_mic = self._test_mic, None
+        if mic is not None:
+            try:
+                mic.stop()
+            except Exception:
+                pass
+        try:
+            self.mic_meter.setValue(0)
+            self.mic_test_btn.setChecked(False)
+            self.mic_test_btn.setText("Test mic")
+        except RuntimeError:
+            pass
+
     def _server(self) -> str:
         return translation.server_url(self.server.text()) or Settings.grading_server
 
@@ -249,6 +365,11 @@ class SettingsForm(QWidget):
         """Fetch models from `server` off the GUI thread so Settings never blocks."""
         self._fetch_seq += 1
         seq = self._fetch_seq
+        try:
+            self.server_status.setText("Checking server…")
+            self.server_status.setStyleSheet(f"color: {t.MUTED};")
+        except RuntimeError:
+            pass
 
         def fetch() -> None:
             names = translation.server_models(server)
@@ -262,12 +383,29 @@ class SettingsForm(QWidget):
     def _on_models_loaded(self, seq: int, names: list[str]) -> None:
         if seq != self._fetch_seq:
             return
-        items = [("", "NLI model"), *((name, name) for name in names)]
+        items = [("", "NLI model"), (translation.AUTO_MODEL, "Auto (use loaded model)"), *((name, name) for name in names)]
         self._fill(self.model, items, self.model.currentData(), "not on the server")
+        if names:
+            self.server_status.setText(f"Connected · {len(names)} model{'s' * (len(names) != 1)} available")
+            self.server_status.setStyleSheet("color: #2c9a4a;")
+        else:
+            self.server_status.setText("Server unreachable or no models listed (NLI fallback active)")
+            self.server_status.setStyleSheet(f"color: {t.MUTED};")
 
     def _server_changed(self) -> None:
         """Another server address typed: refresh the models on that server asynchronously."""
         self._refresh_models(self._server())
+
+    def _validate_feeds(self, text: str | None = None) -> bool:
+        _, invalid = parse_feed_urls(self.news_feeds.text() if text is None else text)
+        if invalid:
+            bad = html.escape(", ".join(invalid[:3]))
+            self.feeds_warning.setText(f"Invalid feed URL: {bad} (must start with http:// or https://)")
+            self.feeds_warning.show()
+            return False
+        self.feeds_warning.clear()
+        self.feeds_warning.hide()
+        return True
 
     def _validate_times(self, text: str | None = None) -> bool:
         _, invalid = parse_reminder_times(self.times.text() if text is None else text)
@@ -282,6 +420,9 @@ class SettingsForm(QWidget):
 
     def valid(self) -> bool:
         """Whether all form fields are valid to save."""
+        if not self._validate_feeds():
+            self.news_feeds.setFocus()
+            return False
         if not self._validate_times():
             self.times.setFocus()
             return False
@@ -292,17 +433,20 @@ class SettingsForm(QWidget):
 
     def apply(self, s: Settings) -> None:
         """Put what the form says into the settings `s` (and the autostart entry)."""
+        self._stop_mic_test()
         s.words_per_day = self.words.value()
         s.new_per_day = self.new.value()
         s.sentences_per_day = self.sentences.value()
+        s.day_starts_hour = self.day_start.value()
         s.news_in_rounds = self.news_in_rounds.isChecked()
-        feeds = [u.strip() for u in self.news_feeds.text().split(",") if u.strip()]
+        feeds, _ = parse_feed_urls(self.news_feeds.text())
         if feeds:
             s.news_feeds = feeds
         valid_times, _ = parse_reminder_times(self.times.text())
         s.reminder_times = valid_times
         s.hanzi_font = self.font.currentData()
         s.pad_style = self.pad_style.currentData()
+        s.pen_display = self.pen_display.currentData() or ""
         s.voice = self.voice.currentData()
         s.audio_output = self.output.currentData()
         s.microphone = self.microphone.currentData()

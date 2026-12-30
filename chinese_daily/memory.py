@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-THRESHOLD = 0.8
+THRESHOLD = 0.65
 RIGHT = 0.9  # a reading try scoring this or more is right
 WRITE_RIGHT = 0.75  # a writing try scoring this or more is right: a few wrong strokes, or one stroke
 # shown after two misses in a character of eight strokes or more
@@ -27,7 +27,7 @@ LAPSE = 0.25  # what a day scoring 0 multiplies the half-life by
 MISS_COST = 1.0  # days a day scoring 0 takes off, unless halving them takes off more
 LATER = 0.1  # each try of a day weighs this much of the one before in the day's grade
 SPREAD = 4.0  # how many times shorter or longer the true half-life may be after one day of tests
-KNOWN = THRESHOLD  # writing consolidation from which a character counts as written well (two right days)
+KNOWN = 0.8  # consolidation from which a character counts as known (two right days: 81.6%)
 # The gaps after which a word learned today is read again that day, each from its last reading try.
 FOLLOW_UPS = (timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=3))
 
@@ -190,11 +190,19 @@ class Memory:
         self.days = mean
         self.last_day = day
 
-    def move(self, start: Start, grade: float) -> None:
-        """Set the memory to `start` moved by a later day's grade."""
+    def move(self, start: Start, grade: float, *, failed: bool = False, writing: bool = False) -> None:
+        """Set the memory to `start` moved by a later day's grade. When `failed` is True (the day's
+        first unassisted try did not pass), rescale `grade` below the pass mark into [0, 0.5] so
+        partial credit makes the lapse gentler than a 0% blank without ever inflating half_life or
+        days."""
         spacing = start.spacing()
-        growth = _step(grade, math.log2(GROWTH), -math.log2(LAPSE))
-        gain = _step(grade, 1.0, max(MISS_COST, start.days / 2))
+        pass_mark = WRITE_RIGHT if writing else RIGHT
+        eff = min(0.5, 0.5 * max(0.0, grade) / pass_mark) if failed else grade
+        growth = _step(eff, math.log2(GROWTH), -math.log2(LAPSE))
+        gain = _step(eff, 1.0, max(MISS_COST, start.days / 2))
+        if failed:
+            growth = min(0.0, growth)
+            gain = min(0.0, gain)
         if growth > 0:
             growth *= spacing
             gain *= spacing
@@ -222,13 +230,16 @@ def inherit(mem: Memory, hanzi: str, others: list[tuple[str, Memory]], day: date
     return Memory(mem.word_id, mem.introduced_on, weakest.half_life, weakest.last_day, weakest.days)
 
 
-def passes(scores: list[float], learned_before: bool, writing: bool = False) -> bool:
-    """Whether the day's tries so far pass the word: a word learned before passes on a right try
-    while every try has been right, and any word once the tries since its last miss add up to 2
-    (a right one counting 1 and any other its score), ending with a right one. `writing`: the
-    tries are writing or speaking tries, right from WRITE_RIGHT."""
+def passes(scores: list[float], learned_before: bool, writing: bool = False, one_try: bool = False) -> bool:
+    """Whether the day's tries so far pass the word: a word learned before (or newly backfilled
+    with a solid first try >= 0.80 when `one_try` is True) passes on a right try while every try
+    has been right, and any word once the tries since its last miss add up to 2 (a right one
+    counting 1 and any other its score), ending with a right one. `writing`: the tries are writing
+    or speaking tries, right from WRITE_RIGHT."""
     if not scores or not right(scores[-1], writing):
         return False
+    if one_try and len(scores) == 1 and scores[0] >= 0.80:
+        return True
     need = 1 if learned_before and all(right(s, writing) for s in scores) else 2
     run = 0.0
     for s in reversed(scores):
@@ -239,7 +250,7 @@ def passes(scores: list[float], learned_before: bool, writing: bool = False) -> 
 
 
 def update(mem: Memory, earlier: list[tuple[float, bool]], score: float, day: date,
-           practice: bool = False, writing: bool = False) -> bool:
+           practice: bool = False, writing: bool = False, one_try: bool = False) -> bool:
     """Change the memory for a try scoring `score`, after the day's `earlier` tries in the same
     direction ((score, practice) each, in order); whether the tries of its kind (lesson or
     practice) now pass the word. `writing`: they are writing or speaking tries."""
@@ -247,13 +258,15 @@ def update(mem: Memory, earlier: list[tuple[float, bool]], score: float, day: da
         mem.start = Start(day, mem.half_life, mem.days, mem.last_day)
     tries = earlier + [(score, practice)]
     scores = [s for s, _ in tries]
-    passed = passes([s for s, p in tries if p == practice], mem.start.learned or practice, writing)
+    passed = passes([s for s, p in tries if p == practice], mem.start.learned or practice, writing,
+                    one_try=one_try and not mem.start.learned and not practice)
     if not mem.start.learned:
         # Learning: a lesson has to pass the word; after that every try of the day counts.
         if mem.learned or (passed and not practice):
             mem.learn(scores, day)
         return passed
-    mem.move(mem.start, day_grade(scores))
+    first_failed = not right(scores[0], writing)
+    mem.move(mem.start, day_grade(scores), failed=first_failed, writing=writing)
     if passed:
         mem.last_day = day
     return passed

@@ -107,12 +107,13 @@ def no_family_tests(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_grading_process(tmp_path, monkeypatch):
-    """Disable the external sentence-grading worker, llama-server HTTP, and NLI model in tests."""
-    from chinese_daily import translation
+    """Disable the external sentence-grading worker, llama-server HTTP, NLI model, and remote news fetch in tests."""
+    from chinese_daily import news, translation
 
     def no_nli():
         raise RuntimeError("no NLI model in the tests")
 
+    monkeypatch.setattr(news, "AUTO_FETCH", False)
     monkeypatch.setattr(translation, "ENABLED", False)
     monkeypatch.setattr(translation, "CACHE_FILE", tmp_path / "translation_grades.sqlite")
 

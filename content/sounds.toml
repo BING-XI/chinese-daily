@@ -497,6 +497,62 @@ differ = "ui starts with a brief u, lips rounded, before the ei."
 sounds = ["er", "e"]
 differ = "For e the tongue stays still. For er the tip curls up and back while the vowel is said."
 
+[[pair]]
+sounds = ["iao", "ao"]
+differ = "iao starts with a brief i glide before ao."
+
+[[pair]]
+sounds = ["ia", "a"]
+differ = "ia starts with a brief i glide before a."
+
+[[pair]]
+sounds = ["iong", "ong"]
+differ = "iong starts with a rounded ü glide before ong."
+
+[[pair]]
+sounds = ["ua", "a"]
+differ = "ua starts with a brief rounded u glide before a."
+
+[[pair]]
+sounds = ["uai", "ai"]
+differ = "uai starts with a brief rounded u glide before ai."
+
+[[pair]]
+sounds = ["un", "en"]
+differ = "un starts with a brief rounded u glide before en (written un after an initial and wen on its own)."
+
+[[pair]]
+sounds = ["zh", "r"]
+differ = "Both curl the tongue tip up and back with flat lips. zh closes against the roof and releases without voice; r never touches the roof and turns the voice on."
+
+[[pair]]
+sounds = ["z", "r"]
+differ = "z closes the tongue tip behind the upper teeth with no voice; r curls the tip up and back without touching and turns the voice on."
+
+[[pair]]
+sounds = ["ch", "sh"]
+differ = "Both curl the tongue tip up and back with flat lips. ch closes first and releases with a strong puff of air; sh hisses continuously without closing."
+
+[[pair]]
+sounds = ["e", "ve"]
+differ = "e keeps the tongue pulled back with spread lips; üe starts with rounded lips and the tongue forward for ü before opening to the e of ‘bed’."
+
+[[pair]]
+sounds = ["ao", "ai"]
+differ = "Both start from a. ao glides back towards rounded o; ai glides forward towards spread i."
+
+[[pair]]
+sounds = ["t", "j"]
+differ = "t taps the tongue tip behind the upper teeth and releases cleanly with a puff of air; j keeps the tip down behind the lower teeth and hisses with the flat of the tongue."
+
+[[pair]]
+sounds = ["t", "q"]
+differ = "t releases the tongue tip from behind the upper teeth as a dry puff (avoid sliding into a hiss before i); q keeps the tip down and releases the flat of the tongue into a sharp hiss."
+
+[[pair]]
+sounds = ["ian", "van"]
+differ = "ian starts with spread lips on i before ‘en’; üan starts with tightly rounded lips on ü before ‘en’."
+
 # ---------------------------------------------------------------- tones taken for one another
 [[pair]]
 sounds = ["2", "3"]

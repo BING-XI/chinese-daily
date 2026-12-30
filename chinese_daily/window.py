@@ -185,6 +185,10 @@ class LessonWindow(
         self.hearing = hearing
         self.marker = marker
         self.deaf = False
+        self._deaf_reason = ""
+        self._news_auto_fetched_day: date | None = None
+        self._news_fetch_btn: QPushButton | None = None
+        self._news_glossed_holder: QVBoxLayout | None = None
         self.spoken: list = []
         self.utterances: list = []
         self.asking: int | None = None
@@ -229,6 +233,8 @@ class LessonWindow(
         self.sentence_try: SentenceTry | None = None
         self.sentence_box: QLineEdit | None = None
         self._sentence_needs_redraw = False
+        self.listen_first = False
+        self._sentence_peeked = False
         self.news_item = None
         self.news_tokens: list = []
         self.news_standalone = False
@@ -240,6 +246,12 @@ class LessonWindow(
         self._news_fetched.connect(self._on_news_fetched)
         self._news_enriched.connect(self._on_news_enriched)
         self._poem = None
+        self._poem_revisit = False
+        self._home_links: QWidget | None = None
+        self._sidebar_timer = QTimer(self)
+        self._sidebar_timer.setSingleShot(True)
+        self._sidebar_timer.setInterval(0)
+        self._sidebar_timer.timeout.connect(self._refresh_sidebar)
         self.course_dosed = False
         self.course_unit = None
         self.course_run: CourseRun | None = None
@@ -264,6 +276,8 @@ class LessonWindow(
             finished.connect(self._on_speech_finished)
         if marker is not None:
             marker.graded.connect(self._sentence_graded)
+            if hasattr(marker, "enriched"):
+                marker.enriched.connect(self._on_news_enriched)
         self.session: Session | None = None
         self.revealed = False
         self.shown_at = 0.0
@@ -400,7 +414,7 @@ class LessonWindow(
             QShortcut(QKeySequence(key), self, activated=self._enter, autoRepeat=False)
         QShortcut(QKeySequence("Space"), self, activated=self._space, autoRepeat=False)
         QShortcut(QKeySequence("R"), self, activated=self.replay)
-        QShortcut(QKeySequence("Escape"), self, activated=self.hide)
+        QShortcut(QKeySequence("Escape"), self, activated=self._escape)
         QShortcut(QKeySequence("A"), self, activated=lambda: self.accept_meaning())
         QShortcut(QKeySequence("Shift+A"), self, activated=lambda: self.add_meaning())
         QShortcut(QKeySequence("P"), self, activated=self.play_mine)
@@ -445,9 +459,9 @@ class LessonWindow(
         if page != "settings":
             self._discard_settings_saved()
         self.page = page
-        if page not in ("lesson", "sound", "course-say"):
+        if page not in ("lesson", "sound", "course-say", "settings"):
             self.drill = self.drill_answer = self.drill_lay = self.drill_meter = self.drill_focus = None
-        if page not in ("lesson", "hearing-run"):
+        if page not in ("lesson", "hearing-run", "settings"):
             self.tone = None
             self.hear_run = None
         self._sync_sidebar_visibility()
@@ -486,6 +500,11 @@ class LessonWindow(
 
     # ------------------------------------------------------------ writing pad & audio
     def _pen_display(self):
+        preferred = getattr(self.settings, "pen_display", "")
+        if preferred:
+            for sc in QApplication.screens():
+                if sc.name() == preferred:
+                    return sc
         return pen_display()
 
     def _strokes_to_give(self, char: Character) -> set[int]:
@@ -526,6 +545,9 @@ class LessonWindow(
             whole=[self._drawn_whole(c) for w in words for c in w.hanzi],
             short_labels=[self._pad_label(w, short=True) for w in words], filled=filled,
         )
+        if filled and all(filled):
+            self._hide_pad()
+            return True
         if not self.quiet:
             pad.show_on(self._pen_display())
         return True
@@ -618,10 +640,20 @@ class LessonWindow(
             if self.gaps_written:
                 self._check()
             return
-        if (
-            self.page == "lesson" and self.results is None and self.direction == "write"
-            and all(f.text().strip() for f in self._fields())
-        ):
+        if self.page == "lesson" and self.results is None and self.direction == "write":
+            fields = self._fields()
+            first_blank = next((f for f in fields if self._blank(f)), None)
+            if first_blank is not None:
+                if self.pad is not None and hasattr(self.pad, "show_notice"):
+                    notice = (
+                        "Type meaning in lesson window" if self.prompt == "pinyin"
+                        else "Type pinyin in lesson window" if self.prompt == "meaning"
+                        else "Finish typing in lesson window"
+                    )
+                    self.pad.show_notice(notice)
+                self.activateWindow()
+                first_blank.setFocus()
+                return
             if not self.warned and self._unfinished():
                 self._warn()
                 return
@@ -691,7 +723,7 @@ class LessonWindow(
                 self._enter()
             return
         if key == Qt.Key_Escape:
-            self.hide()
+            self._escape()
             return
         if key == Qt.Key_F1:
             if not self.ahead:
@@ -774,6 +806,7 @@ class LessonWindow(
     # ------------------------------------------------------------ session & open
     def prepare(self) -> None:
         self._ensure_session()
+        self._maybe_auto_fetch_news()
         if self.started:
             self.render()
         else:
@@ -850,7 +883,10 @@ class LessonWindow(
         if self._needs_prepare():
             self.prepare()
         elif not self.ahead and not self.quiet:
-            if self._writing() and self.pad is not None and not self.pad.isVisible():
+            if (
+                self._writing() and self.pad is not None and not self.pad.isVisible()
+                and not (self.pad.boxes and all(b.filled for b in self.pad.boxes))
+            ):
                 screen = self._pen_display()
                 if screen is not None:
                     self.pad.show_on(screen)
@@ -924,6 +960,12 @@ class LessonWindow(
         self.sidebar.setVisible(show)
         self.sidebar_btn.setVisible(not on_setup)
         self.settings_btn.setVisible(self.page not in ("setup", "settings"))
+        links_w = getattr(self, "_home_links", None)
+        if links_w is not None:
+            try:
+                links_w.setVisible(not show)
+            except RuntimeError:
+                self._home_links = None
 
     def _toggle_sidebar(self) -> None:
         self._sidebar_user = not self.sidebar.isVisible()
@@ -956,6 +998,8 @@ class LessonWindow(
         listening = self._listening() or self.drill_on
         if not self.settings.speech:
             mic_html = f"<span style='color:{MUTED}'>Off</span> · {html.escape(mic_desc)}"
+        elif self.deaf:
+            mic_html = f"<span style='color:#c87018'>!</span> Paused (speech error) · {html.escape(mic_desc)}"
         elif listening:
             mic_html = f"<span style='color:#2c9a4a'>●</span> {html.escape(mic_desc)}"
         elif mic_ok:
@@ -982,8 +1026,9 @@ class LessonWindow(
         out_desc = audio.active_output_description(self.settings.audio_output)
         audio_html = f"{html.escape(out_desc)} · {self.settings.volume}%"
         grader_html = (
-            f"LLM · {html.escape(self.settings.grading_model)}"
-            if self.settings.grading_model else "Local DeBERTa NLI"
+            "LLM · Auto (loaded model)" if self.settings.grading_model == translation.AUTO_MODEL
+            else f"LLM · {html.escape(self.settings.grading_model)}" if self.settings.grading_model
+            else "Local DeBERTa NLI"
         )
         return {
             "mic": mic_html,
@@ -1006,23 +1051,26 @@ class LessonWindow(
                 return True
         return False
 
+    def _schedule_sidebar_refresh(self) -> None:
+        if hasattr(self, "_sidebar_timer"):
+            self._sidebar_timer.start()
+
     def _refresh_sidebar(self) -> None:
         if not hasattr(self, "sidebar"):
             return
         try:
             day = self.store.study_day()
-            status = self.store.status(
-                self.settings.new_per_day, self.writing_possible(), self.speaking_possible(),
-                goal=self.settings.words_per_day,
-            )
             totals = self.store.totals()
+            streak = self.store.streak(day)
             first_right, tested = self.store.first_tries(day)
-            tomorrow = len(self.store.due_ids(
-                day + timedelta(days=1), self.writing_possible(), self.speaking_possible(),
-            ))
             unseen_news, _total_news = self.store.news_counts()
             sent_done = self.store.sentences_done(day)
             s = self.session
+            # Lightweight due-tomorrow count (only reading/write/speak due_ids without full status()/similar scan).
+            tomorrow = len(self.store.due_ids(
+                day + timedelta(days=1), self.writing_possible(), self.speaking_possible(),
+            ))
+            done_now = self.store.is_done(day) and (s is None or not s.queue)
 
             if self.page in ("home", "done", "lesson"):
                 active = "round"
@@ -1055,7 +1103,7 @@ class LessonWindow(
                 round_badge = ""
                 round_summary = "Loading session…"
                 prog = 0.0
-            elif status.done and not s.queue:
+            elif done_now:
                 round_badge = "Done ✓"
                 round_summary = "Round complete ✓"
                 prog = 1.0
@@ -1091,7 +1139,7 @@ class LessonWindow(
             acc_text = f"First-try today: <b>{first_right}/{tested}</b>{pct}" if tested else "First-try today: —"
             hw = self._hardware_lines()
             self.sidebar.refresh({
-                "day_text": f"{status.day:%a} {status.day.day} {status.day:%b} · {plural(status.streak, 'day')} streak",
+                "day_text": f"{day:%a} {day.day} {day:%b} · {plural(streak, 'day')} streak",
                 "active": active,
                 "disabled": disabled,
                 "badges": badges,
@@ -1232,7 +1280,7 @@ class LessonWindow(
         self.page_header = (self.title.text(), self.count.text(), self.progress.value())
         self.page_audio = list(self.audio_refs)
         self.page_step = self._step_shown()
-        self._refresh_sidebar()
+        self._schedule_sidebar_refresh()
 
     def _fill_footer(self, buttons: list[QWidget]) -> None:
         while self.footer_layout.count():
@@ -1282,6 +1330,10 @@ class LessonWindow(
         lay.addLayout(row)
 
     def _page_links(self, lay: QVBoxLayout, explainer: bool = False) -> None:
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(6)
         first = [
             self._link("Word list  ·  W", self.show_word_list),
             self._link("News  ·  N", self.show_news_reader),
@@ -1290,10 +1342,13 @@ class LessonWindow(
         ]
         guide = self._link("Guide  ·  G", self.show_guide)
         if explainer:
-            self._centred(lay, *first, spacing=24)
-            self._centred(lay, guide, self._link("Pinyin explainer  ·  F1", self.show_pinyin_help), spacing=24)
+            self._centred(hl, *first, spacing=24)
+            self._centred(hl, guide, self._link("Pinyin explainer  ·  F1", self.show_pinyin_help), spacing=24)
         else:
-            self._centred(lay, *first, guide, spacing=24)
+            self._centred(hl, *first, guide, spacing=24)
+        self._home_links = holder
+        holder.setVisible(not (hasattr(self, "sidebar") and self.sidebar.isVisible()))
+        lay.addWidget(holder)
 
     def _pronunciation_from(self) -> str | None:
         if self.page in ("home", "done"):
@@ -1303,6 +1358,7 @@ class LessonWindow(
             return "round"
         return {
             "course": self.course_back,
+            "unit": self.course_back,
             "hearing": self.hearing_back,
             "sounds": self.sounds_back,
             "sound": self.sounds_back,
@@ -1339,10 +1395,23 @@ class LessonWindow(
         if self.primary:
             self.primary()
 
+    def _escape(self) -> None:
+        if self.page == "settings":
+            self._leave_settings(saved=False)
+            return
+        if self.page == "words" and self.list_search_box is not None and self.focusWidget() is self.list_search_box:
+            if self.list_search_box.text():
+                self.list_search_box.clear()
+            else:
+                self.list_search_box.clearFocus()
+            return
+        self.hide()
+
     def _space(self) -> None:
         if QApplication.activePopupWidget() is not None:
             return
-        if self.page == "words" and not self.ahead:
+        scrollable = ("words", "word", "settings", "sounds", "sound", "hearing", "tones", "course", "unit")
+        if self.page in scrollable and not self.ahead:
             bar = self.scroll.verticalScrollBar()
             bar.setValue(bar.value() + max(1, bar.pageStep()))
             return
@@ -1351,6 +1420,12 @@ class LessonWindow(
     def _play_audio(self, kind: str, ref) -> None:
         """Play a reference clip, pausing any live drill microphone first so speakers never echo."""
         if self.drill_on:
+            if self.page == "course-say":
+                was_active = self._pause_mic_for_audio()
+                self.speech.play(kind, ref)
+                if was_active and not getattr(self, "_speech_has_finished", False):
+                    self._resume_mic_from_audio()
+                return
             self._stop_listening()
             self._show_drill()
         self.speech.play(kind, ref)
@@ -1364,6 +1439,15 @@ class LessonWindow(
                 self._listen_in_speaking(w.id)
             return
         if self.drill_on:
+            if self.page == "course-say":
+                was_active = self._pause_mic_for_audio()
+                if len(self.audio_refs) == 1:
+                    self.speech.play(*self.audio_refs[0])
+                elif self.audio_refs:
+                    self.speech.play_all(self.audio_refs)
+                if was_active and not getattr(self, "_speech_has_finished", False):
+                    self._resume_mic_from_audio()
+                return
             self._stop_listening()
             self._show_drill()
         if len(self.audio_refs) == 1:
@@ -1456,13 +1540,11 @@ class LessonWindow(
         if s.similar_left:
             tiles.addWidget(self._tile(str(s.similar_left), "comparison" + "s" * (s.similar_left != 1)
                                        + " of similar words"))
-        available_sentences = len(self.store.readable_sentence_ids())
+        want_sent = max(0, self.settings.sentences_per_day - self.store.sentences_done(s.day))
+        available_sentences = self.store.count_readable_sentences(want_sent, max_unknown=1) if want_sent else 0
         if self.settings.news_in_rounds:
             available_sentences += self.store.news_counts()[0]
-        sentences = min(
-            max(0, self.settings.sentences_per_day - self.store.sentences_done(s.day)),
-            available_sentences,
-        )
+        sentences = min(want_sent, available_sentences)
         if sentences:
             tiles.addWidget(self._tile(str(sentences), "sentence" + "s" * (sentences != 1) + " to read"))
         if tiles.count():
@@ -1489,55 +1571,41 @@ class LessonWindow(
             bits.append(f"<b>Total steps:</b> {len(s.queue)}")
             bdl.addWidget(label("&nbsp;&nbsp;·&nbsp;&nbsp;".join(bits), 10, INK))
             rl.addWidget(bd)
-        totals = self.store.totals()
-        first_right, tested = self.store.first_tries(status.day)
-        tomorrow = len(self.store.due_ids(
-            status.day + timedelta(days=1), self.writing_possible(), self.speaking_possible(),
-        ))
-        unseen_news, total_news = self.store.news_counts()
-        sent_done = self.store.sentences_done(status.day)
 
-        ov_box, ov = t.frame("tint", margins=(16, 12, 16, 12), spacing=6)
-        ov.addWidget(t.section("Study overview"))
-        pct = f" ({round(100 * first_right / tested)}%)" if tested else ""
-        ov_grid = QGridLayout()
-        ov_grid.setHorizontalSpacing(18)
-        ov_grid.setVerticalSpacing(5)
-        ov_rows = [
-            ("Streak", f"<b>{plural(status.streak, 'day')}</b>"),
-            ("Vocabulary", f"<b>{totals['words']}</b> words · <b>{totals['chars']}</b> characters"),
-            ("First-try today", f"<b>{first_right}/{tested}</b>{pct}" if tested else "No tests yet today"),
-            ("Sentences", f"<b>{sent_done}/{self.settings.sentences_per_day}</b> today · <b>{totals['sentences']}</b> total"),
-            ("Due tomorrow", f"<b>{tomorrow}</b> words (rounds of {self.settings.words_per_day})"),
-            ("AI news reader", f"<b>{unseen_news}</b> unread of {total_news} fetched"),
-        ]
-        for row_i, (k_txt, v_txt) in enumerate(ov_rows):
-            ov_grid.addWidget(label(k_txt, 9.5, MUTED, wrap=False), row_i, 0, Qt.AlignTop)
-            ov_grid.addWidget(label(v_txt, 9.5, INK), row_i, 1, Qt.AlignTop)
-        ov_grid.setColumnStretch(1, 1)
-        ov.addLayout(ov_grid)
-        rl.addWidget(ov_box)
+        # Preview words queued in today's round (clickable to inspect) + weak/leech highlights
+        preview_ids = list(dict.fromkeys(
+            st.ref for st in s.queue if st.kind in ("test", "intro") and st.direction != "similar"
+        ))[:10]
+        if preview_ids:
+            pv_box, pvl = t.frame("tint", margins=(16, 12, 16, 12), spacing=6)
+            pvl.addWidget(t.section("Up next in this round"))
+            chip_flow = t.Flow(6)
+            leeches = self.store.leech_ids(status.day)
+            for wid in preview_ids:
+                w = self.store.word(wid)
+                tag = f"{w.hanzi} ·" if wid in leeches else w.hanzi
+                btn = pill_button(tag, lambda wid=wid: self.render_word(wid, back=self.render_home))
+                btn.setFont(t.font(12, family=self.hanzi_font))
+                btn.setToolTip(f"{w.pinyin} — {'; '.join(w.meanings[:2])}")
+                chip_flow.addWidget(btn)
+            pvl.addLayout(chip_flow)
+            rl.addWidget(pv_box)
 
-        hw = self._hardware_lines()
-        hw_box, hwl = t.frame("tint", margins=(16, 12, 16, 12), spacing=6)
-        hw_head = QHBoxLayout()
-        hw_head.addWidget(t.section("Hardware & engine"), 1, Qt.AlignVCenter)
-        hw_head.addWidget(pill_button("Configure  ·  S", self.open_settings), 0, Qt.AlignVCenter)
-        hwl.addLayout(hw_head)
-        hw_grid = QGridLayout()
-        hw_grid.setHorizontalSpacing(18)
-        hw_grid.setVerticalSpacing(5)
-        for row_i, (k_txt, v_txt) in enumerate((
-            ("Microphone", hw["mic"]),
-            ("Pen display", hw["pen"]),
-            ("Audio output", hw["audio"]),
-            ("Grader", hw["grader"]),
-        )):
-            hw_grid.addWidget(label(k_txt, 9.5, MUTED, wrap=False), row_i, 0, Qt.AlignTop)
-            hw_grid.addWidget(label(v_txt, 9.5, INK), row_i, 1, Qt.AlignTop)
-        hw_grid.setColumnStretch(1, 1)
-        hwl.addLayout(hw_grid)
-        rl.addWidget(hw_box)
+        # Latest unread AI news teaser (non-duplicated desktop value)
+        unseen_news, _total_news = self.store.news_counts()
+        news_preview = self.store.choose_news_sentences(1) if unseen_news else []
+        if news_preview:
+            item = news_preview[0]
+            nb, nbl = t.frame("tint", margins=(16, 12, 16, 12), spacing=5)
+            nhead = QHBoxLayout()
+            nhead.addWidget(t.section("AI news reader"), 1, Qt.AlignVCenter)
+            nhead.addWidget(pill_button(f"Open ({unseen_news} unread)  ·  N", self.show_news_reader), 0, Qt.AlignVCenter)
+            nbl.addLayout(nhead)
+            snippet = item.zh if len(item.zh) <= 28 else item.zh[:27] + "…"
+            nbl.addWidget(label(html.escape(snippet), 13.5, INK, family=self.hanzi_font))
+            if item.source:
+                nbl.addWidget(label(html.escape(item.source), 9, MUTED))
+            rl.addWidget(nb)
 
         passed_n, total_n, nxt = self._course_summary()
         crs_box, crsl = t.frame("tint", margins=(16, 12, 16, 12), spacing=5)
@@ -1649,8 +1717,16 @@ class LessonWindow(
         poems = self.store.unlocked_poems()
         if poems:
             lay.addSpacing(8)
-            names = "  ·  ".join(html.escape(p.title) for p in poems)
-            lay.addWidget(label(f"Poems you can read: {names}", 12, family=self.hanzi_font, align=Qt.AlignCenter))
+            prow = QHBoxLayout()
+            prow.setSpacing(8)
+            prow.addStretch(1)
+            prow.addWidget(label("Poems you can read:", 10.5, MUTED, wrap=False), 0, Qt.AlignVCenter)
+            for p in poems:
+                btn = pill_button(p.title, lambda pid=p.id: self._revisit_poem(pid))
+                btn.setFont(t.font(11.5, family=self.hanzi_font))
+                prow.addWidget(btn)
+            prow.addStretch(1)
+            lay.addLayout(prow)
         lay.addSpacing(30)
         lay.addLayout(self._test_toggles())
         lay.addSpacing(10)
@@ -1683,8 +1759,12 @@ class LessonWindow(
         return row
 
     def _screens_changed(self, _screen=None) -> None:
+        if self.pad is not None and self.pad.isVisible() and self._pen_display() is None:
+            self._hide_pad()
         if self.page in ("home", "done") and self.isVisible() and not self.ahead:
             self.prepare()
+        else:
+            self._schedule_sidebar_refresh()
 
     def _switch_test(self, key: str, on: bool) -> None:
         setattr(self.settings, key, on)
@@ -1760,15 +1840,30 @@ class LessonWindow(
 
         form = SettingsForm(self.settings, self._preview_sound)
         lay.addWidget(form)
+        rebuild_warn = label(
+            "Changing round settings will rebuild today's queue on Save (recorded answers are kept).",
+            9.5, ACCENT,
+        )
+        rebuild_warn.hide()
+        lay.addSpacing(4)
+        lay.addWidget(rebuild_warn)
         lay.addStretch(1)
 
+        before_round = tuple(getattr(self.settings, k) for k in ROUND_SETTINGS)
+        mid_lesson = (self.settings_back == "lesson" and self.session is not None and bool(self.session.queue))
+
+        def _would_rebuild() -> bool:
+            probe = Settings(**{k: getattr(self.settings, k) for k in self.settings.__dataclass_fields__})
+            probe.words_per_day = form.words.value()
+            probe.new_per_day = form.new.value()
+            probe.sentences_per_day = form.sentences.value()
+            probe.day_starts_hour = form.day_start.value()
+            probe.news_in_rounds = form.news_in_rounds.isChecked()
+            return tuple(getattr(probe, k) for k in ROUND_SETTINGS) != before_round
+
         def save():
-            if self.focusWidget() is form.server:
-                form._server_changed()
-                return
             if not form.valid():
                 return
-            before_round = tuple(getattr(self.settings, k) for k in ROUND_SETTINGS)
             before_display = (self.settings.hanzi_font, self.settings.pad_style)
             form.apply(self.settings)
             round_changed = tuple(getattr(self.settings, k) for k in ROUND_SETTINGS) != before_round
@@ -1777,10 +1872,22 @@ class LessonWindow(
             self._leave_settings(saved=True, round_changed=round_changed, display_changed=display_changed)
             self.status_changed.emit()
 
+        save_btn = self._button("Save  ⏎", save, primary=True)
+
+        def _check_rebuild_notice(*_a) -> None:
+            warn = mid_lesson and _would_rebuild()
+            rebuild_warn.setVisible(warn)
+            save_btn.setText("Save & rebuild round  ⏎" if warn else "Save  ⏎")
+
+        if mid_lesson:
+            for ctrl in (form.words, form.new, form.sentences, form.day_start):
+                ctrl.changed.connect(_check_rebuild_notice)
+            form.news_in_rounds.toggled.connect(_check_rebuild_notice)
+
         self.primary = save
         self._set_footer([
             self._button("Cancel", lambda: self._leave_settings(saved=False)),
-            self._button("Save  ⏎", save, primary=True),
+            save_btn,
         ])
 
     def _leave_settings(self, *, saved: bool = False, round_changed: bool = False,
@@ -1807,13 +1914,17 @@ class LessonWindow(
             saved_page = self._settings_saved
             self._settings_saved = None
             self._restore_snapshot(saved_page)
-            if self._listening():
+            if self._audio_resumes_mic():
                 if self.mic is not None and not self.mic.listening and not self.quiet:
                     self._start_mic()
                 self._refresh_speaking_mic_bar()
-            if self._sentence_needs_redraw and self.page == "lesson" and self.sentence is not None:
-                self._sentence_needs_redraw = False
-                self._show_sentence(play=False)
+            if self._sentence_needs_redraw:
+                if self.page in ("lesson", "news") and self.news_item is not None:
+                    self._sentence_needs_redraw = False
+                    self._show_news(play=False)
+                elif self.page == "lesson" and self.sentence is not None:
+                    self._sentence_needs_redraw = False
+                    self._show_sentence(play=False)
             self._sync_sidebar_visibility()
             self._refresh_sidebar()
             return

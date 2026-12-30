@@ -103,11 +103,22 @@ def single_heard(listener, audio: np.ndarray, rate: int, pinyin: str,
     return ok, pitch.clean(voiced), len(voiced) / max(1, len(f0)), [said.tones]
 
 
+PAIR_SURE = 0.50  # minimum tone confidence on full tones in a verified two-syllable clip
+
+
 def pair_heard(listener, audio: np.ndarray, rate: int, pinyin: str, hanzi: str = "") -> tuple[bool, list]:
-    """Whether the judge hears every sound and tone of a word as its own, and how likely it found
-    each tone in each syllable."""
+    """Whether the judge hears every sound and tone of a word as its own (with >= PAIR_SURE
+    confidence on full tones), and how likely it found each tone in each syllable."""
     heard = listener.hear(audio, rate, pinyin, hanzi=hanzi)
-    ok = heard.found and all(s.sound_ok and s.tone_ok for s in heard.syllables)
+    word = ph.word_sounds(pinyin) or []
+    ok = (
+        heard.found
+        and len(word) == len(heard.syllables)
+        and all(
+            s.sound_ok and s.tone_ok and (own.tone == 5 or s.tone_p >= PAIR_SURE)
+            for own, s in zip(word, heard.syllables)
+        )
+    )
     return ok, [s.tones for s in heard.syllables] if heard.found else []
 
 

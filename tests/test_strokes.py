@@ -151,7 +151,8 @@ def test_a_dot_smaller_than_a_tap_across_is_a_tap_however_long_its_path(store):
            (274, 83), (274, 83), (274, 83), (275, 82), (276, 81), (277, 80), (278, 78), (280, 77), (282, 75)]
     w = Writing(store.strokes("他"))
     assert w.add(dot).tap and not w.strokes
-    assert not w.add([(275, 86), (275, 116)]).tap  # 30 units: too short for a stroke, but no tap
+    assert w.add([(275, 86), (275, 116)]).tap  # 30 units: below TAP=40, treated as accidental tap
+    assert not w.add([(275, 86), (275, 131)]).tap  # 45 units: too short for a stroke, but no tap
 
 
 def test_the_same_stroke_twice_is_already_written(store):
@@ -462,3 +463,65 @@ def test_hooked_single_stroke_drawn_first_is_not_falsely_split(store):
         w = Writing(char)
         v = w.add(written(char.medians[k]))
         assert v.ok and len(w.done) == 1, (ch, w.done)
+
+
+def test_open_stroke_resemblance_and_partial_turning_messy_completion(store):
+    """Open-stroke resemblance ensures already-written straight strokes do not lock out open
+    strokes, and messy() can finish a turning stroke whose first part already matched."""
+    from chinese_daily.strokes import segments
+
+    ch = store.strokes("又")
+    # Stroke 0 of 又 is a turning stroke (㇇); draw its first part cleanly, then a shifted second part
+    w = Writing(ch)
+    parts = segments(ch.medians[0])
+    assert len(parts) == 2
+    assert w.add(parts[0]).part
+    shifted_rest = [(x + 140, y + 120) for x, y in parts[1]]
+    assert not w.add(shifted_rest).ok
+    assert w.messy([shifted_rest]) == {0: [0]}
+
+
+def test_in_font_preserves_kai_medians(app, store):
+    from PySide6.QtGui import QFontDatabase
+    from chinese_daily.glyphs import in_font
+
+    if "Noto Serif CJK SC" not in QFontDatabase.families():
+        pytest.skip("Noto Serif CJK SC not installed")
+    base = store.strokes("吃")
+    adapted, _ = in_font(base, "Noto Serif CJK SC")
+    assert adapted.kai_medians is not None and len(adapted.kai_medians) == len(base.medians)
+
+
+def test_messy_relabels_shifted_parallel_strokes_in_jia(app, store):
+    """Regression for 家 (2026-12-29): when one of three parallel sweeps (strokes 4, 6, 7) fails
+    strict placement, the strict relabeller shifts strokes 4 and 6 down to 6 and 7, stranding
+    stroke 4 far above the rejected bottom sweep. messy() must shift the accepted strokes back
+    to 4 and 6 and recognise the rejected bottom sweep as messy stroke 7 (even with strict
+    junction checking)."""
+    from PySide6.QtGui import QFontDatabase
+    from chinese_daily.glyphs import in_font
+
+    base = store.strokes("家")
+    if "Noto Serif CJK SC" in QFontDatabase.families():
+        ch, _ = in_font(base, "Noto Serif CJK SC")
+    else:
+        ch = base
+    drawn = [
+        [(226, 128), (335, 117), (444, 137), (555, 136), (666, 132), (776, 125), (886, 128), (838, 183)],
+        [(237, 66), (226, 77), (216, 95), (206, 114), (196, 133), (187, 152), (177, 171), (168, 190)],
+        [(525, 35), (535, 47), (546, 59), (560, 67), (575, 74), (591, 79), (607, 83), (622, 89)],
+        [(136, 284), (244, 281), (352, 279), (460, 276), (569, 275), (678, 274), (786, 277), (892, 282)],
+        [(585, 266), (567, 347), (519, 427), (458, 495), (389, 557), (308, 601), (221, 629), (130, 644)],
+        [(519, 452), (609, 528), (686, 616), (732, 723), (680, 825), (572, 871), (455, 891), (337, 889)],
+        [(677, 634), (642, 672), (596, 700), (547, 722), (497, 740), (446, 756), (394, 771), (342, 782)],
+        [(580, 552), (556, 570), (520, 600), (482, 626), (441, 649), (398, 668), (353, 682), (307, 685)],
+        [(654, 551), (668, 539), (692, 520), (715, 501), (737, 481), (758, 458), (778, 436), (794, 412)],
+        [(736, 497), (759, 531), (781, 566), (812, 595), (844, 623), (881, 643), (922, 653), (964, 654)],
+    ]
+    w = Writing(ch)
+    wrong = [pts for pts in drawn if not w.add(pts).ok]
+    assert len(wrong) == 1
+    found = w.messy(wrong, relax_clash=False)
+    assert found == {0: [7]}
+    assert w.done | {7} == set(range(10))
+    assert 4 in w.done and 6 in w.done

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QKeySequence, QShortcut
+from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -91,7 +91,7 @@ class FittedButton(QPushButton):
 
 
 class InfoDialog(QDialog):
-    """Scrollable card dialog with a primary Close button and keyboard dismissal (Enter/Space/Esc)."""
+    """Scrollable card dialog with a primary Close button, Space to scroll, and Enter/Esc to dismiss."""
 
     def __init__(self, title: str, parent=None, size: tuple[int, int] = (780, 820)):
         super().__init__(parent)
@@ -101,10 +101,10 @@ class InfoDialog(QDialog):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        outer.addWidget(scroll, 1)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(self._scroll, 1)
 
         page = QWidget()
         page.setObjectName("page")
@@ -115,7 +115,7 @@ class InfoDialog(QDialog):
         row.addStretch(1)
         row.addWidget(card, 100)
         row.addStretch(1)
-        scroll.setWidget(page)
+        self._scroll.setWidget(page)
 
         footer = QHBoxLayout()
         footer.setContentsMargins(20, 6, 20, 16)
@@ -130,12 +130,13 @@ class InfoDialog(QDialog):
         footer.addStretch(1)
         outer.addLayout(footer)
 
-        for key in ("Return", "Enter", "Space", "Escape"):
+        for key in ("Return", "Enter", "Escape"):
             QShortcut(QKeySequence(key), self, activated=self.accept)
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Space and not event.modifiers():
-            self.accept()
+            bar = self._scroll.verticalScrollBar()
+            bar.setValue(bar.value() + max(1, bar.pageStep()))
             return
         super().keyPressEvent(event)
 
@@ -286,6 +287,7 @@ class GlossedSentence(QWidget):
         show_glosses: bool = True,
         show_pinyin: bool = False,
         hanzi_pt: float = 26,
+        on_token_click: Callable[[object], None] | None = None,
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
@@ -305,12 +307,18 @@ class GlossedSentence(QWidget):
         han_h = han_fm.height() + 6
 
         def make_cell(tok) -> QWidget:
-            cell = QWidget()
+            is_han = news.has_han(tok.text)
+            if is_han and on_token_click is not None:
+                cell: QWidget = ClickRow()
+                cell.setObjectName("glossedToken")
+                cell.setToolTip("Click to inspect word")
+                cell.clicked.connect(lambda tok=tok: on_token_click(tok))
+            else:
+                cell = QWidget()
             col = QVBoxLayout(cell)
             col.setContentsMargins(3, 0, 3, 0)
             col.setSpacing(3)
 
-            is_han = news.has_han(tok.text)
             han_w = han_fm.horizontalAdvance(tok.text) if is_han else QFontMetrics(latin_font).horizontalAdvance(tok.text)
 
             if show_pinyin:
@@ -375,6 +383,132 @@ class GlossedSentence(QWidget):
                 for tok in grp:
                     row.addWidget(make_cell(tok), 0, Qt.AlignTop)
                 flow.addWidget(holder)
+
+
+class StrokeAnimation(QWidget):
+    """Compact clickable stroke-order widget: displays faint stroke guides with numbered start
+    dots at rest, and animates each stroke smoothly in canonical order when clicked."""
+
+    def __init__(self, char, size: int = 84, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.medians: list[list[tuple[float, float]]] = list(char.medians) if char is not None else []
+        self._size = size
+        self.setFixedSize(size, size)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Click to animate stroke order")
+        self._playing = False
+        self._stroke_idx = len(self.medians)
+        self._frac = 1.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(30)
+        self._timer.timeout.connect(self._tick)
+
+    def replay(self) -> None:
+        if not self.medians:
+            return
+        self._playing = True
+        self._stroke_idx = 0
+        self._frac = 0.0
+        self._timer.start()
+        self.update()
+
+    def _tick(self) -> None:
+        self._frac += 0.14
+        if self._frac >= 1.0:
+            self._stroke_idx += 1
+            self._frac = 0.0
+            if self._stroke_idx >= len(self.medians):
+                self._playing = False
+                self._stroke_idx = len(self.medians)
+                self._frac = 1.0
+                self._timer.stop()
+        self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.replay()
+
+    def _pt(self, x: float, y: float) -> QPointF:
+        pad = 8.0
+        span = self._size - 2 * pad
+        return QPointF(pad + (x / 1024.0) * span, pad + (y / 1024.0) * span)
+
+    def _path_for(self, pts: list[tuple[float, float]], frac: float = 1.0) -> QPainterPath:
+        path = QPainterPath()
+        if not pts:
+            return path
+        if len(pts) == 1 or frac <= 0.0:
+            p0 = self._pt(*pts[0])
+            path.moveTo(p0)
+            path.lineTo(p0)
+            return path
+        segs = []
+        total = 0.0
+        for a, b in zip(pts, pts[1:]):
+            d = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+            segs.append((a, b, d))
+            total += d
+        target = total * min(1.0, frac)
+        path.moveTo(self._pt(*pts[0]))
+        walked = 0.0
+        for a, b, d in segs:
+            if walked + d <= target or d <= 1e-6:
+                path.lineTo(self._pt(*b))
+                walked += d
+            else:
+                r = (target - walked) / d
+                path.lineTo(self._pt(a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r))
+                break
+        return path
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        # Paper card background and faint crosshairs
+        p.setBrush(QColor("#fbf8f2"))
+        p.setPen(QPen(QColor(t.LINE), 1))
+        p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
+        mid = self._size / 2
+        dash = QPen(QColor("#e7dfd1"), 1, Qt.DashLine)
+        p.setPen(dash)
+        p.drawLine(QPointF(mid, 6), QPointF(mid, self._size - 6))
+        p.drawLine(QPointF(6, mid), QPointF(self._size - 6, mid))
+
+        stroke_w = max(2.2, self._size / 26.0)
+        # Faint full guide strokes
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#e2d9ca"), stroke_w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for m in self.medians:
+            p.drawPath(self._path_for(m, 1.0))
+
+        # Drawn strokes so far
+        ink_pen = QPen(QColor(t.INK), stroke_w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        acc_pen = QPen(QColor(t.ACCENT), stroke_w + 0.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        for i, m in enumerate(self.medians):
+            if i < self._stroke_idx:
+                p.setPen(ink_pen)
+                p.drawPath(self._path_for(m, 1.0))
+            elif self._playing and i == self._stroke_idx:
+                p.setPen(acc_pen)
+                p.drawPath(self._path_for(m, self._frac))
+
+        # Numbered stroke start dots (shown at rest or up to current animated stroke)
+        dot_font = t.font(max(6.0, self._size / 13.5), bold=True)
+        p.setFont(dot_font)
+        r = max(4.5, self._size / 18.0)
+        limit = self._stroke_idx + 1 if self._playing else len(self.medians)
+        for i, m in enumerate(self.medians[:limit]):
+            if not m:
+                continue
+            pt = self._pt(*m[0])
+            active = self._playing and i == self._stroke_idx
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(t.ACCENT if active else "#8c7f70"))
+            p.drawEllipse(pt, r, r)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(QRect(int(pt.x() - r), int(pt.y() - r), int(2 * r), int(2 * r)),
+                       Qt.AlignCenter, str(i + 1))
+        p.end()
 
 
 class DesktopSidebar(QFrame):

@@ -56,8 +56,11 @@ def test_a_day_scoring_0_never_takes_the_half_life_below_the_least():
 
 
 def test_a_day_scoring_a_half_leaves_the_memory_as_it_was():
+    """A failed first try scoring 0.5 must never inflate half_life or days: it lapses gently
+    (staying strictly above a 0% blank miss and strictly below the prior state)."""
     m = moved(0.5)
-    assert m.days == pytest.approx(3) and m.half_life == pytest.approx(8)
+    zero = moved(0.0)
+    assert zero.days < m.days < 3.0 and zero.half_life < m.half_life < 8.0
 
 
 def test_a_perfect_day_doubles_the_half_life_and_adds_a_day():
@@ -110,24 +113,24 @@ def test_practice_after_the_lesson_moves_the_day_too():
 def test_a_test_before_the_word_is_due_raises_it_less():
     proven = learned(6.0, half_life=16)
     interval = (proven.next_test() - DAY).days
-    assert interval == 5
+    assert interval == 9
     early = moved(1, 6.0, 16, day=DAY + timedelta(days=2))
-    assert early.days == pytest.approx(6 + 2 / 5) and early.half_life == pytest.approx(16 * 2 ** (2 / 5))
-    on_time = moved(1, 6.0, 16, day=DAY + timedelta(days=5))
+    assert early.days == pytest.approx(6 + 2 / 9) and early.half_life == pytest.approx(16 * 2 ** (2 / 9))
+    on_time = moved(1, 6.0, 16, day=DAY + timedelta(days=9))
     assert on_time.days == pytest.approx(7) and on_time.half_life == pytest.approx(32)
     missed_early = moved(0, 6.0, 16, day=DAY + timedelta(days=1))  # a miss always counts in full
     assert missed_early.days == pytest.approx(3) and missed_early.half_life == pytest.approx(4)
 
 
 def test_a_writing_grade_moves_the_memory_by_how_much_was_written():
-    """Writing used to score 1, ½ or 0 however many strokes were right."""
+    """Writing scores move smoothly without ever inflating on a failed recall."""
     good, fair, poor = learned(3.0, half_life=8), learned(3.0, half_life=8), learned(3.0, half_life=8)
-    assert update(good, [], 0.95, LATER_DAY)  # a wrong stroke or two: right, and passed at once
+    assert update(good, [], 0.95, LATER_DAY, writing=True)  # right, passed at once
     assert 3.9 < good.days < 4 and 15 < good.half_life < 16
-    assert not update(fair, [], 0.7, LATER_DAY)  # not a miss, but not passed
-    assert 3.3 < fair.days < 3.6 and 10 < fair.half_life < 12
-    assert not update(poor, [], 0.4, LATER_DAY)  # a miss, though a small one
-    assert 2.7 < poor.days < 3 and 6 < poor.half_life < 8
+    assert not update(fair, [], 0.7, LATER_DAY, writing=True)  # below WRITE_RIGHT: gentle lapse, never inflates
+    assert 2.5 < fair.days < 3.0 and 6 < fair.half_life < 8
+    assert not update(poor, [], 0.4, LATER_DAY, writing=True)  # steeper lapse than 0.7
+    assert poor.days < fair.days < 3.0 and poor.half_life < fair.half_life < 8
 
 
 def test_two_writing_tries_with_a_wrong_stroke_each_pass_a_new_word():

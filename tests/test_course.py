@@ -235,7 +235,8 @@ def test_the_check_has_you_say_the_word_with_the_most_sounds_not_yet_said(store)
     assert clip.word_id == CHANG4 and {u.id for u in new} == {"initial:ch", "final:ang"}
     clip, new = crs.check_next(store, record, avoid={CHANG4}, rng=random.Random(0))
     assert clip.word_id in ("L1-0046", "L1-0036", "L3-0697", "L1-0230", "L1-0115") and len(new) == 1
-    assert crs.check_next(store, {**record, ("initial", "ch"): snd.Tally(2, 1), ("final", "ang"): snd.Tally(3, 3)}) is None
+    assert crs.check_next(store, {**record, ("initial", "ch"): snd.Tally(crs.FAIL_TRIES, 1),
+                                  ("final", "ang"): snd.Tally(crs.FAIL_TRIES, 3)}) is None
 
 
 class TonedEar(Ear):
@@ -259,7 +260,8 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
 
     from chinese_daily import window as window_module
 
-    log = said_line("shū", "x", "v", False) * 3 + said_line("shū", "sh", "u", True)
+    log = (said_line("shū", "x", "v", False) * 3 + said_line("shú", "x", "v", False) * 2
+           + said_line("shū", "sh", "u", True))
     store, win, mic, _ = at_the_end(app, tmp_path, monkeypatch, [], log)
     ear = TonedEar()
     win = window_module.LessonWindow(store, win.settings, win.speech, mic, ear)
@@ -298,17 +300,16 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
     assert crs.progress(store, crs.Unit("tone", "1")).hearing_passed
     assert footer(win)[-1] == "Saying  ⏎"
 
-    win._enter()  # six words to say: two syllables in the first tone
+    win._enter()  # six words to say: two syllables in the first tone (mic auto-starts on each word)
     ear.wrong = {GAOFENG}
     for _ in range(crs.SAY_RUN):
         assert win.page == "course-say" and win.drill.id in (BINGXIANG, GAOFENG, GUANJI)
-        assert not mic.listening
-        win._backspace()
-        assert mic.listening
+        assert mic.listening and footer(win) == ["Stop"]
         mic.hear()
         settle(app)
         text = page_text(win)
         assert "This tone" in text and ("✗" in text) == (win.drill.id == GAOFENG)
+        assert "Say again  ·  ⌫" in footer(win)
         win._enter()
     said = store.course_marks("tone:1", "say")
     assert len(said) == crs.SAY_RUN and sum(said) == crs.SAY_RUN - 2  # 高峰 came up twice of the three words
@@ -317,7 +318,8 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
 
 
 def test_a_sound_units_page_says_what_is_said_in_its_place(app, tmp_path, monkeypatch):
-    log = said_line("shū", "x", "v", False) * 3 + said_line("shū", "sh", "u", True)
+    log = (said_line("shū", "x", "v", False) * 3 + said_line("shú", "x", "v", False) * 2
+           + said_line("shū", "sh", "u", True))
     store, win, mic, ear = at_the_end(app, tmp_path, monkeypatch, [], log, speech=False)  # no speaking tests
     write_clips(SINGLES)
     win.show_course()
@@ -333,10 +335,9 @@ def test_a_sound_units_page_says_what_is_said_in_its_place(app, tmp_path, monkey
     assert win.course_ask.given == q.choices[wrong].key
     assert store.course_marks("initial:sh", "hear") == [False]
     win.render_unit(crs.Unit("initial", "sh"))
-    win._backspace()  # the course listens with Speech off
-    assert win.page == "course-say" and snd.has(win.drill.pinyin, "initial", "sh")
+    win._backspace()  # the course listens with Speech off (auto-starts listening immediately)
+    assert win.page == "course-say" and snd.has(win.drill.pinyin, "initial", "sh") and mic.listening
     ear.mishear = {win.drill.id: ("x", "v")}
-    win._backspace()
     mic.hear()
     settle(app)
     assert "heard as x" in page_text(win) and store.course_marks("initial:sh", "say") == [False]
@@ -410,7 +411,8 @@ def test_the_lesson_that_ends_the_round_asks_one_run_and_goes_on(app, tmp_path):
     win.session.answer_group([Attempt(1.0)] * len(win.session.group()))
     win.render()
     assert win.page == "unit" and win.course_step and win.course_unit.id == "tone:1"
-    assert footer(win) == ["Skip", "Saying  ·  ⌫", "Hearing  ⏎"]
+    assert footer(win) == ["Saying  ·  ⌫", "Hearing  ⏎"]
+    assert "Skip" not in footer(win)
     win._enter()
     for _ in range(crs.RUN):
         assert win.page == "course-hear"

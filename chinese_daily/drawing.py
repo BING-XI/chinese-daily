@@ -24,7 +24,7 @@ from . import theme as t
 from .memory import WRITE_RIGHT
 from .paths import DATA
 from .glyphs import in_font, svg_path  # noqa: F401 (svg_path for the tests)
-from .strokes import Character, Point, Writing, _cut, _length, is_tap
+from .strokes import Character, Point, Verdict, Writing, _cut, _length, is_tap
 
 HINT_AFTER = 2  # misses in a row before the pad shows a stroke
 MISTAKE_COST = 0.25  # strokes' worth of the score each wrong stroke takes off
@@ -36,6 +36,7 @@ PART_CORNER = 60  # how far round a corner, in box units, a part's share of the 
 PART_LANE = 260  # the width, in box units, of the band along a part's line that its share of the printed stroke lies in
 MESSAGE_MS = 1800
 STROKE_LOG = DATA / "strokes.jsonl"
+STROKE_LOG_MAX = 20 * 1024 * 1024  # rotate strokes.jsonl above 20 MB (keeping 1 .1 backup)
 GAP, WORD_GAP, ROW_GAP = 16, 64, 20  # between a word's boxes, between words, between rows
 SIDE_GAP = 24  # between a column of labels and the boxes
 MESSAGE_BAND = 40  # room at the top for what the pad says about a stroke
@@ -109,6 +110,7 @@ class DrawingResult:
     whole: tuple[str, ...] = ()  # the characters drawn whole, in order
     filled: tuple[str, ...] = ()  # the characters filled in on a re-test (_Box.filled), in order: none in `chars`
     misread_indices: tuple[int, ...] | None = None  # indices into `chars` of characters read as another
+    whole_indices: tuple[int, ...] | None = None  # indices into `chars` of characters drawn whole
 
     @property
     def complete(self) -> bool:
@@ -191,14 +193,24 @@ class _Box:
     @property
     def recalled(self) -> float:
         """What the strokes drawn without being shown count for: each right one by how close it came
-        (stroke_worth), and each messy one MESSY_WORTH for each printed stroke it is taken as."""
+        (stroke_worth), and each messy one MESSY_WORTH for the uncovered share of each printed
+        stroke it is taken as (so completing a partial turning stroke never exceeds 1.0)."""
         if not self.writing:
             return 0.0
         w = self.writing  # a part of a turning stroke counts for its share of the stroke
-        return float(sum(stroke_worth(x) * share for k, x, share in zip(w.owners(), w.closeness(), w.shares())
-                         if k not in self.hinted and k not in self.given)
-                     + MESSY_WORTH * sum(sum(1 for k in ks if k not in self.hinted and k not in self.given)
-                                         for ks in self.messy.values()))
+        by_stroke: dict[int, float] = {}
+        for k, x, share in zip(w.owners(), w.closeness(), w.shares()):
+            if k not in self.hinted and k not in self.given:
+                by_stroke[k] = min(1.0, by_stroke.get(k, 0.0) + stroke_worth(x) * share)
+        messy_total = 0.0
+        messy_done: set[int] = set()
+        for ks in self.messy.values():
+            for k in ks:
+                if k not in self.hinted and k not in self.given and k not in messy_done:
+                    messy_done.add(k)
+                    rem = max(0.0, 1.0 - by_stroke.get(k, 0.0))
+                    messy_total += MESSY_WORTH * rem
+        return float(sum(by_stroke.values()) + messy_total)
 
     @property
     def own_score(self) -> float:
@@ -396,6 +408,7 @@ class DrawingPad(QWidget):
                 misread=tuple((b.char.ch, b.reading.read_as) for b in boxes if b.char and b.reading
                               and b.reading.misread),
                 misread_indices=tuple(idx for idx, b in enumerate(scored) if b.reading and b.reading.misread),
+                whole_indices=tuple(idx for idx, b in enumerate(scored) if b.whole),
                 untidy=tuple(b.char.ch for b in boxes if b.char and b.untidy),
                 filled=tuple(b.char.ch for b in boxes if b.char and b.filled)))
         return out
@@ -458,7 +471,10 @@ class DrawingPad(QWidget):
                 box.reading = self.reader.read(box.inked, box.char.ch) if box.inked and not box.checked else None
                 if box.wrong_ink and not (box.reading is not None and box.reading.misread):
                     since = len(box.writing.stray)
-                    box.messy = box.writing.messy(box.wrong_ink)
+                    ocr_strong = (
+                        box.reading is not None and box.reading.own >= 0.95 and len(box.inked) == box.total
+                    )
+                    box.messy = box.writing.messy(box.wrong_ink, relax_clash=ocr_strong)
                     self._count_stray(box, since, keep_wrong=True)  # after the messy ones, whose places they keep
                 box.judged = True
                 if box.reading is not None:
@@ -480,6 +496,8 @@ class DrawingPad(QWidget):
                 continue
             if verdict is not None:
                 self._log(box, verdict, drawn, whole=True)
+            else:
+                self._log(box, Verdict(False, reason="Extra stroke"), drawn, whole=True)
             if verdict is None or not verdict.ok:
                 box.wrong += 1
                 if keep_wrong:
@@ -514,6 +532,7 @@ class DrawingPad(QWidget):
             else:
                 untouched = not box.inked and not has_written
                 had_inked = bool(box.inked)
+                before_drawn = len(box.drawn)
                 self._check_inked(box, keep_wrong=False)
                 box.inked = []
                 box.whole = False
@@ -521,6 +540,11 @@ class DrawingPad(QWidget):
                 if untouched and box.offered:  # switched back before a stroke: the strokes drawn for you return
                     box.given = set(box.offered)
                     box.writing = Writing(box.char, given=frozenset(box.given))
+                elif had_inked:
+                    matched = len(box.drawn) - before_drawn
+                    self.message = f"Autocorrect: {matched} stroke{'s' * (matched != 1)} matched ({len(box.drawn)}/{box.total})"
+                    self.message_nearly = True
+                    self.message_timer.start(MESSAGE_MS)
                 if box.complete and not self._open(self.current):
                     self.current = self._next_open(i)
             self.undone = []
@@ -870,9 +894,89 @@ class DrawingPad(QWidget):
         """Where a point of the character square lies on the pad, in the box at `rect` (_to_char undone)."""
         return QPointF(rect.x() + p[0] / 1024 * rect.width(), rect.y() + p[1] / 1024 * rect.height())
 
+    def clear_freehand(self, word: int | None = None) -> bool:
+        """Clear all inked strokes on unjudged freehand boxes (in `word` if given, else all)."""
+        changed = False
+        targets = set(self._word_boxes(word)) if word is not None else set(range(len(self.boxes)))
+        for i in targets:
+            if i < len(self.boxes) and self.boxes[i].whole and not self.boxes[i].judged and self.boxes[i].inked:
+                self.boxes[i].inked.clear()
+                changed = True
+        if changed:
+            self.inked_order = [i for i in self.inked_order if i not in targets]
+            self.undone = []
+            self.update()
+        return changed
+
+    def show_hint(self) -> bool:
+        """Illuminate the next open stroke on the current Autocorrect box."""
+        i = self.current if 0 <= self.current < len(self.boxes) and self._open(self.current) else self._next_open(-1)
+        if not (0 <= i < len(self.boxes)):
+            return False
+        box = self.boxes[i]
+        if box.whole or box.complete or box.char is None:
+            return False
+        k = box.next_stroke
+        if k < box.total:
+            box.hinted.add(k)
+            self.update()
+            return True
+        return False
+
+    @staticmethod
+    def _nearest_open_stroke(box: _Box, drawn: list[Point]) -> int:
+        """Choose the open printed stroke closest to `drawn` (order-independent hinting)."""
+        open_ks = [k for k in range(box.total) if k not in box.drawn]
+        if not open_ks:
+            return box.next_stroke
+        if not drawn or box.writing is None:
+            return open_ks[0]
+        from .strokes import POINTS, _resample, undo_frame
+        import numpy as np
+
+        pts = undo_frame(np.array(_resample(drawn, POINTS), dtype=float), box.writing.frame)
+        best_k = open_ks[0]
+        best_d = float("inf")
+        for k in open_ks:
+            target = box.writing._printed[k]
+            d = min(float(np.linalg.norm(pts - target, axis=1).mean()),
+                    float(np.linalg.norm(pts[::-1] - target, axis=1).mean()))
+            if d < best_d:
+                best_d, best_k = d, k
+        return best_k
+
+    def _pad_bar_buttons(self) -> list[tuple[str, QRectF, Callable[[], None]]]:
+        """Ergonomic bottom toolbar buttons kept separate from per-word `_buttons()`."""
+        if not self.boxes or self.height() < 160:
+            return []
+        y = float(self.height() - SKIP_HEIGHT - 10)
+        bar: list[tuple[str, QRectF, Callable[[], None]]] = []
+        if self.mode == "answer":
+            if self.keys_to is not None and hasattr(self.keys_to, "_enter"):
+                r = QRectF(self.width() - 130.0, y, 114.0, float(SKIP_HEIGHT))
+                bar.append(("Next  ⏎", r, self.keys_to._enter))
+            return bar
+        # Write mode: bottom-left Clear (freehand with ink) or Hint (autocorrect), bottom-right single-word Skip
+        left_x = 16.0
+        has_freehand_ink = any(b.whole and not b.judged and b.inked for b in self.boxes)
+        if has_freehand_ink:
+            bar.append(("Clear", QRectF(left_x, y, 86.0, float(SKIP_HEIGHT)), self.clear_freehand))
+            left_x += 94.0
+        cur_open = self.current if 0 <= self.current < len(self.boxes) and self._open(self.current) else self._next_open(-1)
+        if 0 <= cur_open < len(self.boxes) and not self.boxes[cur_open].whole and not self.copy:
+            bar.append(("Hint", QRectF(left_x, y, 82.0, float(SKIP_HEIGHT)), self.show_hint))
+        if len(self.words) == 1 and not self.copy and 0 not in self.skipped and not self._written(0):
+            bar.append(("Skip", QRectF(self.width() - 102.0, y, 86.0, float(SKIP_HEIGHT)), lambda: self.skip(0)))
+        return bar
+
     # ------------------------------------------------------------ input
     def _control_at(self, pos: QPointF) -> tuple[Callable[[], None], QRectF] | None:
         """The half of a switch or the button under the pen, as (what it does, its place)."""
+        for _name, rect, action in self._pad_bar_buttons():
+            if rect.contains(pos):
+                return action, rect
+        if self.mode == "answer":
+            return None
         for i, name, rect in self._mode_rects():
             if rect.contains(pos):
                 return (lambda: self.set_freehand(i, name == MODES[1])), rect
@@ -882,7 +986,7 @@ class DrawingPad(QWidget):
         return None
 
     @staticmethod
-    def _within(rect: QRectF, points: list[QPointF]) -> bool:
+    def _within(rect: QPointF | QRectF, points: list[QPointF]) -> bool:
         """Whether the pen has stayed on a switch or button it touched (within TAP_SLACK of it)."""
         near = rect.adjusted(-TAP_SLACK, -TAP_SLACK, TAP_SLACK, TAP_SLACK)
         return all(near.contains(p) for p in points)
@@ -890,9 +994,11 @@ class DrawingPad(QWidget):
     def _begin(self, pos: QPointF, pressure: float) -> None:
         """The pen touches down: a stroke begins, or, on a switch or button, what may be a tap
         on it, which acts when the pen lifts without having moved off it (_end)."""
-        if self.mode == "answer":
-            return
         self.pressed = self._control_at(pos)
+        if self.mode == "answer":
+            if self.pressed is not None:
+                self.points, self.widths = [pos], [pressure]
+            return
         if self.done and self.pressed is None:
             return
         self.points, self.widths = [pos], [pressure]
@@ -960,7 +1066,7 @@ class DrawingPad(QWidget):
             box.wrong += 1
             box.misses += 1
             if box.misses >= HINT_AFTER:
-                box.hinted.add(box.next_stroke)
+                box.hinted.add(self._nearest_open_stroke(box, drawn))
             self._fade(points, at)
         self.update()
         self.unfinished = {i for i in self.unfinished if self._open(i)}
@@ -1026,10 +1132,20 @@ class DrawingPad(QWidget):
         if self.keys_to is not None and hasattr(self.keys_to, "pad_key"):
             self.keys_to.pad_key(event)
 
+    @staticmethod
+    def _rotate_stroke_log() -> None:
+        try:
+            if STROKE_LOG.exists() and STROKE_LOG.stat().st_size >= STROKE_LOG_MAX:
+                backup = STROKE_LOG.with_suffix(".jsonl.1")
+                STROKE_LOG.replace(backup)
+        except OSError:
+            pass
+
     def _log(self, box: _Box, verdict, drawn: list[Point], whole: bool = False) -> None:
         w = box.writing
         try:
             STROKE_LOG.parent.mkdir(parents=True, exist_ok=True)
+            self._rotate_stroke_log()
             with open(STROKE_LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps({
                     "at": datetime.now().isoformat(timespec="seconds"),
@@ -1063,6 +1179,13 @@ class DrawingPad(QWidget):
     # ------------------------------------------------------------ timers
     def _clear_failed(self) -> None:
         self.failed = []
+        self.update()
+
+    def show_notice(self, text: str) -> None:
+        """Display a persistent hint banner at the top of the pad (e.g. to finish typing in the lesson window)."""
+        self.message_timer.stop()
+        self.message = text
+        self.message_nearly = True
         self.update()
 
     def _clear_message(self) -> None:
@@ -1100,7 +1223,8 @@ class DrawingPad(QWidget):
             p.scale(rect.width() / 1024, rect.height() / 1024)  # printed strokes fill the box, however you write
             p.setPen(Qt.NoPen)
             shown = [n for n in range(box.total) if n not in box.drawn and (
-                self.mode == "answer" or (self._open(i) and not box.whole and n == box.next_stroke and n in box.hinted))]
+                self.mode == "answer" or box.judged
+                or (self._open(i) and not box.whole and n == box.next_stroke and n in box.hinted))]
             # a character drawn whole that reads as another: your strokes as drawn, over the printed ones in pale red
             misread = box.judged and box.reading is not None and box.reading.misread
             written = QColor(t.MUTED) if skipped or box.filled else hint if misread else ink
@@ -1146,17 +1270,31 @@ class DrawingPad(QWidget):
                 p.setPen(QPen(ink, base * (0.6 + 0.8 * w), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 p.drawLine(a, b)
         if self.mode == "write":
-            for name, rect, _word in self._buttons():
+            for name, rect, word in self._buttons():
+                undo_empty = name == "Undo" and not any(
+                    self.boxes[b].whole and self.boxes[b].inked for b in self._word_boxes(word)
+                )
                 p.setBrush(QColor(t.BG))
-                p.setPen(QPen(QColor(t.ACCENT if name == "Done" else t.LINE), 2))
+                border = "#d9d2c7" if undo_empty else (t.ACCENT if name == "Done" else t.LINE)
+                p.setPen(QPen(QColor(border), 2))
                 p.drawRoundedRect(rect, 12, 12)
                 font = t.font(13)
                 wide = QFontMetricsF(font).horizontalAdvance(name)
                 if wide > rect.width() - 8:
                     font.setPointSizeF(max(1.0, font.pointSizeF() * max(0.0, rect.width() - 8) / wide))
                 p.setFont(font)
-                p.setPen(QColor(t.ACCENT if name == "Done" else t.MUTED))
+                text_c = "#bdb4a6" if undo_empty else (t.ACCENT if name == "Done" else t.MUTED)
+                p.setPen(QColor(text_c))
                 p.drawText(rect, Qt.AlignCenter, name)
+        for name, rect, _action in self._pad_bar_buttons():
+            primary = name.startswith("Next")
+            p.setBrush(QColor(t.BG))
+            p.setPen(QPen(QColor(t.ACCENT if primary else t.LINE), 2))
+            p.drawRoundedRect(rect, 10, 10)
+            p.setFont(t.font(12, bold=primary))
+            p.setPen(QColor(t.ACCENT if primary else t.MUTED))
+            p.drawText(rect, Qt.AlignCenter, name)
+        if self.mode == "write":
             switches: dict[int, list[tuple[str, QRectF]]] = {}
             for i, name, rect in self._mode_rects():
                 switches.setdefault(i, []).append((name, rect))

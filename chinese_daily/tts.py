@@ -68,31 +68,34 @@ def readings_for(hanzi: str, pinyin: str) -> list[str] | None:
     return readings if len(readings) == len(hanzi) else None
 
 
-PUNCTUATION = ".,?!;:\"“”‘’()…—"
+PUNCTUATION = ".,?!;:\"“”‘’()…—。，？！、：；（）《》【】「」『』·～"
+_PUNCT_SPLIT = f"[{''.join(chr(92) + c if c in ']-\\\\^' else c for c in PUNCTUATION)}]+"
 
 
 def sentence_words(zh: str, pinyin: str) -> list[tuple[str, list[str]]] | None:
     """The words of a sentence as its pinyin divides them, each with one marked syllable per
     character, or None if the pinyin and the characters don't line up."""
+    import re
+
     hanzi = "".join(c for c in zh if "\u4e00" <= c <= "\u9fff")
     out, pos = [], 0
-    for token in pinyin.split():
-        token = token.strip(PUNCTUATION)
-        if not token:
-            continue
-        try:
-            sylls = py.split_marked(token)
-        except ValueError:
-            return None
-        size = len(sylls)
-        if hanzi[pos + size : pos + size + 1] == "儿" and sylls[-1].plain != sylls[-1].base:  # erhua: zhèr 这儿
-            size += 1
-        word = hanzi[pos : pos + size]
-        readings = readings_for(word, token) if len(word) == size else None
-        if not readings:
-            return None
-        out.append((word, readings))
-        pos += size
+    for chunk in pinyin.split():
+        for token in re.split(_PUNCT_SPLIT, chunk):
+            if not token:
+                continue
+            try:
+                sylls = py.split_marked(token)
+            except ValueError:
+                return None
+            size = len(sylls)
+            if hanzi[pos + size : pos + size + 1] == "儿" and sylls[-1].plain != sylls[-1].base:  # erhua: zhèr 这儿
+                size += 1
+            word = hanzi[pos : pos + size]
+            readings = readings_for(word, token) if len(word) == size else None
+            if not readings:
+                return None
+            out.append((word, readings))
+            pos += size
     return out if pos == len(hanzi) else None
 
 
@@ -115,9 +118,12 @@ def _is_cuda_oom(exc: BaseException, torch_mod) -> bool:
         return True
     if isinstance(exc, RuntimeError):
         msg = str(exc).lower()
-        return ("out of memory" in msg or "cudaerrormemoryallocation" in msg or "alloc_failed" in msg) and (
+        if ("out of memory" in msg or "cudaerrormemoryallocation" in msg or "alloc_failed" in msg) and (
             "cuda" in msg or "cublas" in msg or "cudnn" in msg
-        )
+        ):
+            return True
+        if "cudnn" in msg and ("unable to find an engine" in msg or "execution failed" in msg or "status_alloc" in msg):
+            return True
     return False
 
 
@@ -253,18 +259,15 @@ class Speaker:
         return audio[a:b]
 
     def _tone_example(self, ref: str) -> "object":
-        """Kokoro says lone syllables with blurred tones (its 麻 má and 马 mǎ both dip and rise),
-        so tones 1-4 are one level 妈 mā reshaped to the textbook pitch shapes."""
+        """Kokoro says lone syllables with blurred tones (its 麻 má and 马 mǎ both dip and rise, and
+        lone 吗 ma stretches nearly a second with an 8-st dip-rise), so tones 1-5 are one level
+        妈 mā reshaped to the textbook pitch shapes (neutral tone short, light, mid-low)."""
         import numpy as np
 
         from . import pitch
 
         if ref not in TONE_EXAMPLES:
             raise KeyError(ref)
-        if ref == "5":
-            hanzi, pin, _meaning = TONE_EXAMPLES[ref]
-            with self._forced_words([(hanzi, [pin])]):
-                return self._speak_word(hanzi)
         with self._forced_words([("妈", ["mā"])]):
             base = np.asarray(self._speak_word("妈"), dtype=np.float64)
         if len(base) == 0:
@@ -274,6 +277,10 @@ class Speaker:
         if not len(voiced):
             return base.astype(np.float32)
         high = float(np.median(voiced)) * 1.07
+        if ref == "5":
+            out = pitch.reshape(base, SAMPLE_RATE, pitch.chao([(0, 3.0), (1, 2.7)], high * 0.63, high), 0.45)
+            gain = 0.65 * float(np.abs(base).max())
+            return (out / max(1e-9, float(np.abs(out).max())) * gain).astype(np.float32)
         shape, stretch = TONE_SHAPES[ref]
         out = pitch.reshape(base, SAMPLE_RATE, pitch.chao(shape, high * 0.63, high), stretch)
         return (out / max(1e-9, float(np.abs(out).max())) * float(np.abs(base).max())).astype(np.float32)
@@ -308,12 +315,14 @@ class Speaker:
         elif kind == "tone":
             audio = self._tone_example(ref)
         elif kind == "sentence":
-            row = self.db.execute("SELECT zh FROM sentences WHERE id=?", (int(ref),)).fetchone()
+            row = self.db.execute("SELECT zh, pinyin FROM sentences WHERE id=?", (int(ref),)).fetchone()
             if not row:
                 raise KeyError(ref)
-            audio = self._speak(row[0], SENTENCE_SPEED)
+            zh, pin = row
+            with self._forced_words(sentence_words(zh, pin or "") or []):
+                audio = self._speak(zh, SENTENCE_SPEED)
         elif kind == "news":
-            pdb = sqlite3.connect(PROGRESS_DB, timeout=5)
+            pdb = sqlite3.connect(f"file:{PROGRESS_DB}?mode=ro", uri=True, timeout=5)
             try:
                 row = pdb.execute("SELECT zh FROM news_sentences WHERE id=?", (int(ref),)).fetchone()
             finally:
@@ -356,7 +365,7 @@ def prefetch_list(settings: Settings, upcoming: int, store=None) -> list[tuple[s
     store = store or Store(day_start_hour=settings.day_starts_hour)
     day = store.study_day()
     due = store.due_ids(day)
-    ids = due + store.new_ids(day, len(due), settings.new_per_day)
+    ids = due + store.new_ids(day, len(due), settings.new_per_day, readonly=True)
     ids += store.next_new(upcoming)
     seen, out = set(), []
     for i in ids:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import math
 import re
+import unicodedata
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
@@ -32,7 +33,27 @@ from .session import Step
 from .store import CharInfo, Word
 from .strokes import Character, part_strokes
 from .theme import ADDED, INK, MUTED, label
-from .widgets import column_heading, list_row
+from .widgets import StrokeAnimation, column_heading, list_row, pill_button
+
+LIST_FILTERS = (
+    ("all", "All"),
+    ("due", "Due"),
+    ("leech", "Weak / Leeches"),
+    ("hsk1", "HSK 1"),
+    ("hsk2", "HSK 2"),
+    ("hsk3", "HSK 3+"),
+    ("poly", "Polyphones"),
+)
+
+# Concise everyday collocations for high-frequency function and measure words.
+COLLOCATIONS: dict[str, tuple[str, ...]] = {
+    "着": ("看着 kànzhe · looking", "坐着 zuòzhe · sitting", "拿着 názhe · holding"),
+    "过": ("去过 qùguo · have been to", "吃过 chīguo · have eaten", "看过 kànguo · have seen"),
+    "就": ("就是 jiùshì · precisely", "就来 jiù lái · coming right away", "就好了 jiù hǎo le · then it's fine"),
+    "个": ("一个人 yī gè rén · one person", "这个 zhège · this one", "三个小时 sān gè xiǎoshí · 3 hours"),
+    "间": ("一间教室 yī jiān jiàoshì · a classroom", "房间 fángjiān · room", "时间 shíjiān · time"),
+    "次": ("一次 yī cì · once", "下次 xià cì · next time", "第一次 dì-yī cì · first time"),
+}
 
 
 class WordsMixin:
@@ -143,11 +164,25 @@ class WordsMixin:
                     f"&nbsp; <span style='color:{MUTED}'>{html.escape(en)}</span>"
                 )
             grid.addWidget(label(text, 12.5), i, 1)
-        for i, m in enumerate(w.added, len(w.meanings)):
-            num = label(str(i + 1), 11, ADDED, align=Qt.AlignRight | Qt.AlignTop, wrap=False)
+        for offset, m in enumerate(w.added):
+            row_idx = len(w.meanings) + offset
+            core_idx += 1
+            num = label(str(core_idx), 11, ADDED, align=Qt.AlignRight | Qt.AlignTop, wrap=False)
             num.setFixedWidth(18)
-            grid.addWidget(num, i, 0, Qt.AlignTop)
-            grid.addWidget(label(html.escape(m), 12.5, ADDED), i, 1)
+            grid.addWidget(num, row_idx, 0, Qt.AlignTop)
+            if self.page == "word":
+                m_row = QHBoxLayout()
+                m_row.setContentsMargins(0, 0, 0, 0)
+                m_row.setSpacing(8)
+                m_row.addWidget(label(html.escape(m), 12.5, ADDED), 1)
+                rm = self._link("×", lambda _=False, wid=w.id, txt=m: self._remove_added_meaning(wid, txt))
+                rm.setToolTip("Remove added meaning")
+                m_row.addWidget(rm, 0, Qt.AlignTop)
+                holder = QWidget()
+                holder.setLayout(m_row)
+                grid.addWidget(holder, row_idx, 1)
+            else:
+                grid.addWidget(label(html.escape(m), 12.5, ADDED), row_idx, 1)
         grid.setColumnStretch(1, 1)
         ll.addLayout(grid)
         alike = [self.store.word(o) for o in self.store.same_written(w.id)] if family else []
@@ -156,10 +191,19 @@ class WordsMixin:
             ll.addWidget(t.section("Written the same way"))
             for o in alike:
                 told = " · ".join(html.escape(x) for x in (pos_text(o.pos), o.meanings[0] if o.meanings else "") if x)
-                ll.addWidget(label(
-                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{hanzi_html(o.hanzi, o.pinyin)}</span>"
-                    f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{told}</span>", 11.5
-                ))
+                if self.page == "word":
+                    row_w = QHBoxLayout()
+                    row_w.setSpacing(10)
+                    lnk = self._link(o.hanzi, lambda _=False, oid=o.id: self.render_word(oid))
+                    lnk.setFont(t.font(15, family=self.hanzi_font))
+                    row_w.addWidget(lnk, 0, Qt.AlignVCenter)
+                    row_w.addWidget(label(f"<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{told}</span>", 11.5), 1)
+                    ll.addLayout(row_w)
+                else:
+                    ll.addWidget(label(
+                        f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{hanzi_html(o.hanzi, o.pinyin)}</span>"
+                        f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{told}</span>", 11.5
+                    ))
         fams = self.store.families(w) if family else []
         if fams:
             ll.addSpacing(8)
@@ -168,15 +212,27 @@ class WordsMixin:
             rows.setHorizontalSpacing(14)
             rows.setVerticalSpacing(6)
             for i, (ch, words) in enumerate(fams):
-                shown = "&nbsp;&nbsp;&nbsp; ".join(
-                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{hanzi_html(o.hanzi, o.pinyin)}</span>"
-                    f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{html.escape(o.meanings[0] if o.meanings else '')}</span>"
-                    for o in words
-                )
-                big, line = t.on_baseline([label(html.escape(ch), 22, family=self.hanzi_font, wrap=False),
-                                           label(shown, 11.5)])
-                rows.addWidget(big, i, 0, Qt.AlignTop)
-                rows.addWidget(line, i, 1)
+                if self.page == "word":
+                    flow_holder = QWidget()
+                    fl = t.Flow(10)
+                    flow_holder.setLayout(fl)
+                    for o in words:
+                        btn = pill_button(f"{o.hanzi}  {o.pinyin}", lambda oid=o.id: self.render_word(oid))
+                        btn.setFont(t.font(10.5, family=self.hanzi_font))
+                        btn.setToolTip(o.meanings[0] if o.meanings else "")
+                        fl.addWidget(btn)
+                    rows.addWidget(label(html.escape(ch), 22, family=self.hanzi_font, wrap=False), i, 0, Qt.AlignTop)
+                    rows.addWidget(flow_holder, i, 1)
+                else:
+                    shown = "&nbsp;&nbsp;&nbsp; ".join(
+                        f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt'>{hanzi_html(o.hanzi, o.pinyin)}</span>"
+                        f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{html.escape(o.meanings[0] if o.meanings else '')}</span>"
+                        for o in words
+                    )
+                    big, line = t.on_baseline([label(html.escape(ch), 22, family=self.hanzi_font, wrap=False),
+                                               label(shown, 11.5)])
+                    rows.addWidget(big, i, 0, Qt.AlignTop)
+                    rows.addWidget(line, i, 1)
             rows.setColumnStretch(1, 1)
             ll.addLayout(rows)
         for group, ids in self.store.similar_to(w.id):
@@ -186,13 +242,29 @@ class WordsMixin:
             else:
                 ll.addWidget(t.section(f"Similar words: {group.shared}"))
                 ll.addWidget(self._uses_box(group, ids))
+        if w.hanzi in COLLOCATIONS:
+            ll.addSpacing(8)
+            ll.addWidget(t.section("Common phrases"))
+            cbox, cbl = t.frame("tint", margins=(16, 10, 16, 10), spacing=4)
+            cbl.addWidget(label(
+                "&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;".join(
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:14pt'>{html.escape(c.split(' ')[0])}</span>"
+                    f"&nbsp;<span style='color:{MUTED}'>{html.escape(' '.join(c.split(' ')[1:]))}</span>"
+                    for c in COLLOCATIONS[w.hanzi]
+                ), 11,
+            ))
+            ll.addWidget(cbox)
         if show_example:
             ex = self.store.example_sentence(w.id)
             if ex:
                 ll.addSpacing(8)
                 ll.addWidget(t.section("Example"))
                 box, bl = t.frame("tint", margins=(18, 12, 18, 14), spacing=3)
-                bl.addWidget(label(html.escape(ex.zh), 19, family=self.hanzi_font, selectable=True))
+                ex_head = QHBoxLayout()
+                ex_head.setSpacing(10)
+                ex_head.addWidget(label(html.escape(ex.zh), 19, family=self.hanzi_font, selectable=True), 1)
+                ex_head.addWidget(self._audio_button("sentence", ex.id, shortcut=False), 0, Qt.AlignVCenter)
+                bl.addLayout(ex_head)
                 bl.addWidget(label(pinyin_html(ex.pinyin), 11))
                 bl.addWidget(label(html.escape(ex.en), 11.5, MUTED))
                 ll.addWidget(box)
@@ -282,9 +354,19 @@ class WordsMixin:
         info = self.store.char(ch)
         row = QHBoxLayout()
         row.setSpacing(16)
-        big = label(html.escape(ch), 34, family=self.hanzi_font, wrap=False, align=Qt.AlignCenter)
-        big.setFixedWidth(58)
-        row.addWidget(big, 0, Qt.AlignTop)
+        char_strokes = self.store.strokes(ch)
+        if char_strokes is not None:
+            left_col = QVBoxLayout()
+            left_col.setSpacing(4)
+            anim = StrokeAnimation(char_strokes, size=72)
+            left_col.addWidget(anim, 0, Qt.AlignHCenter)
+            replay_btn = self._link("▶ Strokes", anim.replay)
+            left_col.addWidget(replay_btn, 0, Qt.AlignHCenter)
+            row.addLayout(left_col)
+        else:
+            big = label(html.escape(ch), 34, family=self.hanzi_font, wrap=False, align=Qt.AlignCenter)
+            big.setFixedWidth(58)
+            row.addWidget(big, 0, Qt.AlignTop)
         if info is None:
             row.addWidget(label("—", 10.5, MUTED), 1)
             return row
@@ -394,6 +476,10 @@ class WordsMixin:
             if self.revealed:
                 return lambda: self._show_sentence(play=False)
             return None if self.settings.test_meaning else self.render
+        if kind == "news":
+            if self.revealed:
+                return lambda: self._show_news(play=False)
+            return None if self.settings.test_meaning else self.render
         if kind == "poem":
             if self.revealed:
                 return lambda: self._show_poem(play=False)
@@ -436,7 +522,27 @@ class WordsMixin:
             orders[key] = t.toggle(name, self.list_order == key)
             controls.addWidget(orders[key])
         lay.addLayout(controls)
-        lay.addSpacing(8)
+        if not hasattr(self, "list_filter"):
+            self.list_filter = "all"
+        filter_row = t.Flow(6)
+        filters: dict[str, QPushButton] = {}
+
+        def set_filter(key: str) -> None:
+            self.list_filter = key
+            for k, btn in filters.items():
+                btn.setChecked(k == key)
+            self._fill_word_list()
+
+        for key, name in LIST_FILTERS:
+            btn = t.toggle(name, self.list_filter == key)
+            btn.clicked.connect(lambda _checked=False, key=key: set_filter(key))
+            filters[key] = btn
+            filter_row.addWidget(btn)
+        self._practice_list_btn = pill_button("Practice these", self._practice_filtered_words)
+        filter_row.addWidget(self._practice_list_btn)
+        lay.addSpacing(4)
+        lay.addLayout(filter_row)
+        lay.addSpacing(6)
         holder = QWidget()
         self.list_holder = QVBoxLayout(holder)
         self.list_holder.setContentsMargins(0, 0, 0, 0)
@@ -486,18 +592,45 @@ class WordsMixin:
             scroll = self.list_scroll
             QTimer.singleShot(50, lambda: self.scroll.verticalScrollBar().setValue(scroll))
 
+    @staticmethod
+    def _norm_search(text: str) -> str:
+        """NFD-normalise Latin/pinyin text so ü/u/v and tone marks match cleanly."""
+        s = unicodedata.normalize("NFD", text.lower())
+        s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+        return s.replace("v", "u").replace(" ", "")
+
     def _list_words(self) -> list[Memory]:
         day = self.store.study_day()
         mems = self.store.all_memory()
+        filt = getattr(self, "list_filter", "all")
+        if filt == "due":
+            due_ids = set(self.store.due_ids(day, self.writing_possible(), self.speaking_possible()))
+            mems = [m for m in mems if m.word_id in due_ids]
+        elif filt == "leech":
+            leeches = self.store.leech_ids(day)
+            mems = [m for m in mems if m.word_id in leeches or (m.learned and m.days < 1.2)]
+        elif filt == "hsk1":
+            mems = [m for m in mems if self.store.word(m.word_id).level == 1]
+        elif filt == "hsk2":
+            mems = [m for m in mems if self.store.word(m.word_id).level == 2]
+        elif filt == "hsk3":
+            mems = [m for m in mems if self.store.word(m.word_id).level >= 3]
+        elif filt == "poly":
+            mems = [m for m in mems if self.store.word(m.word_id).same_hanzi]
         query = self.list_search.strip().lower()
         if query:
+            q_raw = query.replace(" ", "")
+            q_norm = self._norm_search(query)
+
             def has(m) -> bool:
                 w = self.store.word(m.word_id)
                 numbered = py.to_numbered(w.pinyin).lower()
                 plain = re.sub(r"[\d\s']", "", numbered)
                 texts = [w.hanzi, w.pinyin.lower(), numbered.replace(" ", ""), plain,
                          *(x.lower() for x in w.meanings + w.added)]
-                return any(query.replace(" ", "") in text.replace(" ", "") for text in texts)
+                if any(q_raw in text.replace(" ", "") for text in texts):
+                    return True
+                return bool(q_norm) and any(q_norm in self._norm_search(text) for text in texts)
 
             mems = [m for m in mems if has(m)]
         if self.list_order == "score":
@@ -610,6 +743,25 @@ class WordsMixin:
             except RuntimeError:
                 self.list_search_box = None
 
+    def _remove_added_meaning(self, word_id: str, text: str) -> None:
+        self.store.remove_meaning(word_id, text)
+        self.render_word(word_id, back=getattr(self, "_word_back_fn", None))
+
+    def _practice_words(self, word_ids: list[str]) -> None:
+        """Start a focused practice session on the chosen words (up to 15)."""
+        ids = [wid for wid in word_ids if self.store.memory(wid) is not None][:15]
+        if not ids:
+            return
+        self._ensure_session()
+        self.session.queue = [Step("test", wid, practice=True, direction="read") for wid in ids]
+        self.session._group = []
+        self.session.tail_built = True
+        self.started = True
+        self.render()
+
+    def _practice_filtered_words(self) -> None:
+        self._practice_words(list(self.list_found))
+
     def render_word(self, word_id: str, back=None, *, title: str | None = None,
                     count: str | None = None, from_round: bool | None = None) -> None:
         """A single word's page, from the word list or another list (`back`)."""
@@ -619,6 +771,7 @@ class WordsMixin:
         if back is not None and from_round is None:
             in_round = False
         back_fn = back or self.render_word_list
+        self._word_back_fn = back
         self._enter_page("word")
         w = self.store.word(word_id)
         hdr_title = title if title is not None else ("Word list" if back is None else "Word")
@@ -628,4 +781,8 @@ class WordsMixin:
         self._word_details(lay, w, show_example=True)
         lay.addStretch(1)
         self.primary = back_fn
-        self._set_footer([self._button("Back to the list  ⏎", back_fn, primary=True)])
+        buttons = []
+        if self.store.memory(word_id) is not None and not in_round:
+            buttons.append(self._button("Practice word", lambda _=False, wid=word_id: self._practice_words([wid])))
+        buttons.append(self._button("Back to the list  ⏎", back_fn, primary=True))
+        self._set_footer(buttons)

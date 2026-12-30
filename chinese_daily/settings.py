@@ -33,6 +33,7 @@ class Settings:
     # (glyphs.py), falling back to Make Me a Hanzi's brush outlines where a split fails; "brush"
     # always draws Make Me a Hanzi's Kai outlines.
     pad_style: str = "font"
+    pen_display: str = ""  # Qt screen name for manual pen-display override; empty = auto-detect
     drawing: bool = True  # writing tests on the pen display, when one is connected ("Characters" in Settings)
     # what reading tests ask for: the meaning, the pinyin, and the pinyin's tones (at least one of
     # the first two; tones also decide the tone explainers and questions)
@@ -88,6 +89,8 @@ class Settings:
         s.news_in_rounds = bool(s.news_in_rounds)
         if s.pad_style not in PAD_STYLES:
             s.pad_style = "font"
+        if not isinstance(s.pen_display, str):
+            s.pen_display = ""
         if not isinstance(s.grading_server, str) or not s.grading_server.strip():
             s.grading_server = cls.grading_server
         if not (s.test_meaning or s.test_pinyin):  # a reading test has to ask for something

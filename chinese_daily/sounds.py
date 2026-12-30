@@ -154,6 +154,9 @@ def alien_tips(pinyins: list[str]) -> list[tuple[str, str]]:
     return out
 
 
+MAX_PER_WORD_DAY = 3  # cap retries per word per study day so retry storms cannot dominate tallies
+
+
 @dataclass
 class Tally:
     """How one sound or tone has fared in what was said."""
@@ -162,6 +165,7 @@ class Tally:
     right: int = 0
     sure: float = 0.0  # the sum of how likely the judge found it each time
     heard: Counter = field(default_factory=Counter)  # what was heard in its place, by label
+    words: set[str] = field(default_factory=set)  # distinct words contributing to this tally
 
     @property
     def sureness(self) -> float:
@@ -186,14 +190,26 @@ def _study_day(at: str, day_start_hour: int = 4) -> date | None:
     return (dt - timedelta(hours=day_start_hour)).date()
 
 
+_TALLY_CACHE: dict[tuple[str, date | None, int], tuple[int, int, dict[tuple[str, str], Tally]]] = {}
+
+
 def tally(log: Path, since: date | None = None, day_start_hour: int = 4) -> dict[tuple[str, str], Tally]:
     """How each sound and tone fared in the utterances logged (data/speech.jsonl, see
     microphone.Hearing), from the study day `since` on: for (kind, label), how often it was to be
-    said, how often it was heard right, and what was heard in its place. A tone counts only where
-    its syllable's final was heard right, as in the tests."""
+    said, how often it was heard right, and what was heard in its place. Skips accepted overrides,
+    caps each word to at most MAX_PER_WORD_DAY latest tries per study day, and counts tones only
+    where the syllable's final was heard right. Cached by file (mtime_ns, size)."""
+    cache_key = (str(log), since, day_start_hour)
+    try:
+        st = log.stat()
+    except OSError:
+        return {}
+    cached = _TALLY_CACHE.get(cache_key)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
     out: dict[tuple[str, str], Tally] = {}
 
-    def note(kind: str, label: str, ok: bool, sure: float | None, heard: str) -> None:
+    def note(kind: str, label: str, ok: bool, sure: float | None, heard: str, word_key: str) -> None:
         entry = out.setdefault((kind, label), Tally())
         entry.tries += 1
         entry.right += ok
@@ -201,28 +217,47 @@ def tally(log: Path, since: date | None = None, day_start_hour: int = 4) -> dict
         entry.sure += float(ok) if sure is None or (sure >= 1 and not ok) else sure
         if not ok:
             entry.heard[heard] += 1
+        if word_key:
+            entry.words.add(word_key)
 
     try:
         lines = log.read_text(encoding="utf-8").splitlines()
     except OSError:
         return out
+    parsed: list[tuple[str, date | None, speaking.Heard, list]] = []
     for line in lines:
         try:
             row = json.loads(line)
-            if since is not None:
-                day = _study_day(row["at"], day_start_hour)
-                if day is None or day < since:
-                    continue
+            if row.get("accepted"):
+                continue
+            day = _study_day(row["at"], day_start_hour)
+            if since is not None and (day is None or day < since):
+                continue
             heard = speaking.Heard.from_json(row["heard"])
         except (ValueError, KeyError, TypeError):
             continue
         word = ph.word_sounds(heard.pinyin) or []
         if not heard.found or len(word) != len(heard.syllables):
             continue
+        word_key = f"{row.get('word') or ''}:{heard.pinyin}"
+        parsed.append((word_key, day, heard, word))
+    # Keep at most the latest MAX_PER_WORD_DAY tries per (word, study day) so retry storms do not skew tallies.
+    buckets: dict[tuple[str, date | None], list[int]] = {}
+    for idx, (word_key, day, _heard, _word) in enumerate(parsed):
+        buckets.setdefault((word_key, day), []).append(idx)
+    kept_indices: set[int] = set()
+    for idxs in buckets.values():
+        kept_indices.update(idxs[-MAX_PER_WORD_DAY:])
+    for idx in sorted(kept_indices):
+        word_key, _day, heard, word = parsed[idx]
         for own, said in zip(word, heard.syllables):
             if own.initial:
-                note("initial", own.initial, said.initial_ok, said.initial_p, said.initial or "")
-            note("final", own.finals[-1], said.final_ok, said.final_p, said.final)
+                note("initial", own.initial, said.initial_ok, said.initial_p, said.initial or "", word_key)
+            note("final", own.finals[-1], said.final_ok, said.final_p, said.final, word_key)
             if said.final_ok:
-                note("tone", str(own.tone), said.tone_ok, said.tone_p, str(said.tone))
+                tp = said.tone_p
+                if (tp is None or (tp >= 1 and not said.tone_ok)) and len(said.tones) == 5:
+                    tp = said.tones[own.tone - 1]
+                note("tone", str(own.tone), said.tone_ok, tp, str(said.tone), word_key)
+    _TALLY_CACHE[cache_key] = (st.st_mtime_ns, st.st_size, out)
     return out

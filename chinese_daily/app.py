@@ -9,9 +9,10 @@ import logging
 import logging.handlers
 import os
 import sys
+import threading
 from datetime import datetime
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QLockFile, QTimer
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -72,6 +73,8 @@ class TrayApp:
 
         self.timer = QTimer(interval=60_000, timeout=self.tick)
         self.timer.start()
+        self._shutting_down = False
+        self.app.aboutToQuit.connect(self._shutdown_workers)
         QTimer.singleShot(20_000, self._remind)  # logging in after a reminder time nags soon after
         self.refresh()
         if show_window:
@@ -89,19 +92,35 @@ class TrayApp:
         self.window.open()
         self.window.render_settings()
 
-    def quit(self) -> None:
+    def _shutdown_workers(self) -> None:
+        if self._shutting_down:
+            return
+        self._shutting_down = True
         if IS_MAIN_DATA:
             badge.set_count(0)
-        self.speech.shutdown()
-        self.mic.stop()
-        self.hearing.shutdown()
-        self.marker.shutdown()
+        try:
+            self.mic.stop()
+        except Exception:
+            pass
+        # Shut down worker subprocesses in parallel so quit never hangs serially.
+        threads = [
+            threading.Thread(target=fn, daemon=True)
+            for fn in (self.speech.shutdown, self.hearing.shutdown, self.marker.shutdown)
+        ]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(timeout=3.5)
+
+    def quit(self) -> None:
+        self._shutdown_workers()
         self.tray.hide()
         self.app.quit()
 
     def _on_activated(self, reason) -> None:
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
-            if self.window.isVisible() and self.window.isActiveWindow():
+            # On Wayland, clicking the tray steals focus before this fires, so check visibility/minimised instead.
+            if self.window.isVisible() and not self.window.isMinimized():
                 self.window.hide()
             else:
                 self.open_window()
@@ -194,7 +213,8 @@ class TrayApp:
 
     def _remind(self) -> None:
         day = self.store.study_day()
-        if self.store.is_done(day):
+        follow_due = self.store.follow_ups_due(day)
+        if self.store.is_done(day) and not follow_due:
             return
         now = datetime.now()
         start_hour = self.settings.day_starts_hour
@@ -219,10 +239,11 @@ class TrayApp:
         slots = [slot for _, slot in passed]
         for slot in slots[:-1]:
             self.store.claim_reminder(day, slot)  # missed earlier slots stay quiet
-        if self.store.claim_reminder(day, slots[-1]) and not self.window.isVisible():
+        unseen = not self.window.isVisible() or self.window.isMinimized()
+        if self.store.claim_reminder(day, slots[-1]) and unseen:
             st = self.store.status(self.settings.new_per_day, self.window.writing_possible(),
                                    self.window.speaking_possible(), self.settings.words_per_day)
-            if not st.waiting:  # the day's round has come back with no word left to test
+            if not (st.waiting or st.follow):  # nothing waiting to test
                 return
             todo = self._todo(st)
             body = todo[:1].upper() + todo[1:] if todo else "Today's reading"
@@ -294,18 +315,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.grab:
         return _grab(os.path.abspath(args.grab))
 
-    # Already running? Ask that instance to show its window (or nothing, for --tray) and exit.
-    sock = QLocalSocket()
-    sock.connectToServer(SOCKET_NAME)
-    if sock.waitForConnected(300):
-        sock.write(b"tray" if args.tray else b"show")
-        sock.waitForBytesWritten(500)
-        sock.disconnectFromServer()
+    # Use a per-instance lock file so concurrent launches cannot race and unlink each other's socket.
+    lock = QLockFile(str(DATA / f"{SOCKET_NAME}.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(100):
+        sock = QLocalSocket()
+        sock.connectToServer(SOCKET_NAME)
+        if sock.waitForConnected(500):
+            sock.write(b"tray" if args.tray else b"show")
+            sock.waitForBytesWritten(500)
+            sock.disconnectFromServer()
         return 0
 
     tray_app = TrayApp(app, show_window=not args.tray)  # noqa: F841 (kept alive by the event loop)
     log.info("started on %s", app.platformName())
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        lock.unlock()
 
 
 if __name__ == "__main__":

@@ -34,47 +34,62 @@ POINTS = 16  # the points of a syllable's pitch kept for drawing
 SPAN = 14.0  # the semitones from the bottom of a voice to its top, until the voice is known
 LEAST_SPAN = 8.0  # and the least they are ever taken to be
 VOICE_KNOWN = 5  # utterances from which a voice's range is trusted
-VOICE_MEMORY = 40  # each new utterance moves the range by at least one part in this many
+VOICE_MEMORY = 60  # rolling history of recent utterances used to estimate across-utterance pitch range
 TONE_MODEL = Path(__file__).with_name("tone_model.json")
 POSITIONS = ("alone", "last", "inside")  # a word of one syllable, a longer word's last syllable, one before it
 
 
 @dataclass
 class Voice:
-    """The pitch a voice speaks in: the low and the high it reaches in Hz, learned from what it has
-    said (the 5th and 95th percentile of each utterance's voiced pitch, averaged over the
-    utterances, the latest VOICE_MEMORY counting most). A syllable's pitch is drawn between them."""
+    """The pitch a voice speaks in: the low and high it reaches in Hz across utterances, learned
+    from the rolling 10th percentile of utterance lows (p5) and 90th percentile of utterance highs
+    (p95) over the last VOICE_MEMORY utterances. A syllable's pitch is drawn between them."""
 
     low: float = 0.0
     high: float = 0.0
     said: int = 0  # the utterances it was learned from
+    recent: list[list[float]] = field(default_factory=list)  # [[u_low, u_high], ...]
 
     @property
     def known(self) -> bool:
         return self.said >= VOICE_KNOWN and self.high > self.low > 0
 
     def learn(self, hz: np.ndarray) -> None:
-        """Take an utterance's voiced pitch into the range."""
+        """Take an utterance's voiced pitch into the across-utterance range."""
         hz = np.asarray(hz, dtype=float)
         hz = hz[np.isfinite(hz) & (hz > 0)]
         if len(hz) < 10:
             return
-        low, high = float(np.percentile(hz, 5)), float(np.percentile(hz, 95))
-        if low <= 0 or high <= 0:
+        u_low, u_high = float(np.percentile(hz, 5)), float(np.percentile(hz, 95))
+        if u_low <= 0 or u_high <= 0:
             return
-        if self.said > 0 and self.low > 0 and self.high > 0:  # in semitones, so the average is of what is heard
-            share = 1 / min(self.said + 1, VOICE_MEMORY)
-            low = self.low * (low / self.low) ** share
-            high = self.high * (high / self.high) ** share
-            self.said += 1
-        else:
+        if self.low <= 0 or self.high <= 0 or self.high <= self.low:
+            self.recent = [[round(u_low, 1), round(u_high, 1)]]
             self.said = 1
-        self.low, self.high = float(low), float(high)
+            self.low, self.high = float(u_low), float(u_high)
+            return
+        self.recent.append([round(u_low, 1), round(u_high, 1)])
+        if len(self.recent) > VOICE_MEMORY:
+            del self.recent[:-VOICE_MEMORY]
+        self.said += 1
+        if len(self.recent) >= 2:
+            lows = [r[0] for r in self.recent]
+            highs = [r[1] for r in self.recent]
+            self.low = float(np.percentile(lows, 10))
+            self.high = float(np.percentile(highs, 90))
+        else:
+            self.low, self.high = float(u_low), float(u_high)
 
     @classmethod
     def load(cls, path: Path) -> "Voice":
         try:
-            return cls(**json.loads(path.read_text(encoding="utf-8")))
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            return cls(
+                low=float(raw.get("low", 0.0)),
+                high=float(raw.get("high", 0.0)),
+                said=int(raw.get("said", 0)),
+                recent=[[float(a), float(b)] for a, b in raw.get("recent", []) if a > 0 and b > 0][-VOICE_MEMORY:],
+            )
         except (OSError, ValueError, TypeError):
             return cls()
 
@@ -150,10 +165,11 @@ class Heard:
     found: bool = False  # whether anything was said
     low: float = -SPAN / 2  # the bottom and the top of the voice, in the semitones `Said.pitch` is in
     high: float = SPAN / 2
+    reason: str = ""  # short reason when found is False ("too quiet", "too long", "not recognised")
 
     @classmethod
-    def nothing(cls, pinyin: str) -> "Heard":
-        return cls(pinyin)
+    def nothing(cls, pinyin: str, reason: str = "") -> "Heard":
+        return cls(pinyin, reason=reason)
 
     def right(self, tones: bool = True) -> bool:
         """Whether every sound and tone of the word was heard as the word's."""
@@ -256,12 +272,16 @@ class Heard:
         return f"{self.pinyin}: heard {said}, score {self.score():.0%}  (tones {tones})"
 
     def to_json(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        if not self.reason:
+            data.pop("reason", None)
+        return data
 
     @classmethod
     def from_json(cls, data: dict) -> "Heard":
         return cls(data["pinyin"], [Said(**s) for s in data.get("syllables", [])], bool(data.get("found")),
-                   float(data.get("low", -SPAN / 2)), float(data.get("high", SPAN / 2)))
+                   float(data.get("low", -SPAN / 2)), float(data.get("high", SPAN / 2)),
+                   str(data.get("reason", "")))
 
 
 # ---------------------------------------------------------------- tones
@@ -355,17 +375,17 @@ def assess(logp: np.ndarray, audio: np.ndarray, pinyin: str, voice: Voice | None
     `hanzi`: optional characters for accurate 一/不 tone-sandhi rules."""
     word = ph.word_sounds(pinyin)
     if word is None:
-        return Heard.nothing(pinyin)
+        return Heard.nothing(pinyin, "not recognised")
     expected = py.split_marked(pinyin)
     p = np.exp(logp)
     speech = int((p[:, ph.SIL_ID] < SPEECH).sum()) * ph.FRAME_S
     if speech < LEAST_FRAMES * ph.FRAME_S:
-        return Heard.nothing(pinyin)
+        return Heard.nothing(pinyin, "too quiet")
     if speech > LONGEST_S + PER_SYLLABLE_S * len(word) or ph.syllables_heard(logp) > len(word) + SPARE:
-        return Heard.nothing(pinyin)  # more than the word: a video talking, or someone else
+        return Heard.nothing(pinyin, "background noise or too long")  # more than the word: a video talking, or someone else
     segments = ph.align(logp, word)
     if segments is None:
-        return Heard.nothing(pinyin)
+        return Heard.nothing(pinyin, "not recognised")
     f0 = pitch.follow(audio)
     f0 = np.append(f0, np.full(max(0, len(p) - len(f0)), np.nan))[: len(p)]
     voiced = pitch.clean(f0[~np.isnan(f0)])
@@ -404,9 +424,15 @@ def assess(logp: np.ndarray, audio: np.ndarray, pinyin: str, voice: Voice | None
             else:
                 erhua_ok = False
         likely = tone_probabilities(tone_evidence(p, a, b, _position(k, len(word))), tones)
-        own = max((t for t in ph.TONES if py.tone_accepted(expected, k, t, hanzi=hanzi)), key=lambda t: likely[t - 1])
-        tone_ok = bool(likely[own - 1] >= (TONE_OK / 2 if sounds.tone == py.NEUTRAL else TONE_OK))
-        tone = sounds.tone if tone_ok else int(likely.argmax()) + 1
+        if len(word) == 1 and sounds.tone == py.NEUTRAL:
+            # Standalone neutral particles have no preceding syllable to anchor pitch.
+            own = py.NEUTRAL
+            tone_ok = True
+            tone = py.NEUTRAL
+        else:
+            own = max((t for t in ph.TONES if py.tone_accepted(expected, k, t, hanzi=hanzi)), key=lambda t: likely[t - 1])
+            tone_ok = bool(likely[own - 1] >= (TONE_OK / 2 if sounds.tone == py.NEUTRAL else TONE_OK))
+            tone = sounds.tone if tone_ok else int(likely.argmax()) + 1
         hz = pitch.clean(f0[a:b][~np.isnan(f0[a:b])])
         drawn = (12 * np.log2(pitch.resample(hz, POINTS) / middle)).round(2).tolist() if len(hz) >= 2 and middle else []
         out.append(Said(initial, final, tone, initial_ok, final_ok, tone_ok,

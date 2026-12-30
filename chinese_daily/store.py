@@ -23,7 +23,7 @@ from . import tones
 from .memory import FIRST_HALF_LIFE, Memory, Start, follow_up, inherit, lower_mark, right, update
 from .paths import CONTENT_DB, CONTENT_DIR, PROGRESS_DB
 
-MEMORY_RULES = 2  # database user_version matching the current memory.py scoring and decay rules
+MEMORY_RULES = 3  # database user_version matching the current memory.py scoring and decay rules
 START_COLS = ("start_day TEXT", "start_half_life REAL", "start_days REAL", "start_last_day TEXT")
 
 SCHEMA = """
@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS news_sentences(
 CREATE TABLE IF NOT EXISTS news_tries(
     id INTEGER PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, news_id INTEGER NOT NULL, typed TEXT NOT NULL,
     mark REAL NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, score REAL, grader TEXT);
+CREATE TABLE IF NOT EXISTS queued_words(
+    word_id TEXT PRIMARY KEY, added_at TEXT NOT NULL);
 """
 # sentence_tries holds the English typed for each sentence read (LessonWindow.render_sentence): its
 # mark (1 right, ½ nearly right, 0 wrong), its score from 0 to 1, the grader that gave them
@@ -112,7 +114,8 @@ CREATE TABLE IF NOT EXISTS news_tries(
 # or with `kind` of "change" come from older versions. `choices` holds the two
 # tones a question of the first stage offered ("14"), and is empty where all five were offered.
 
-POEM_UNLOCK_SHARE = 0.75  # a poem unlocks when you know this share of its characters
+POEM_UNLOCK_SHARE = 0.50  # a poem unlocks when you know this share of its characters
+WESTERN_NAMES = ("汤姆", "玛丽", "约翰", "苏珊", "杰克", "彼特")  # Tatoeba translationese names to downrank
 COMBINED_REACH = 1  # a combined word may come from this many HSK levels beyond the next word in order
 COMPANIONS = 3  # other words with a compound's new character that come with it (Store.companions_of)
 TABLES = {"read": "memory", "write": "writing", "speak": "speaking", "similar": "similar"}  # each direction's memories
@@ -127,8 +130,11 @@ TONE_MISTAKE_DAYS = 7  # the tone mistakes listed are those of this many study d
 ROUND_GAP = timedelta(hours=3)
 GAP = re.compile(r"\[([^\]]+)\]")  # the gap in a similar-words example: 我们几点[到]北京？
 FAMILY_MOST = 6  # the words begun listed for each character of a word (Store.families)
-MIN_USES = 2  # uses a word's meaning test asks for initially, if it has that many
-USES_AT = (6,)  # the right days of reading a word at which its test asks for one use more (a third)
+MIN_USES = 1  # uses a word's meaning test asks for initially, if it has that many
+USES_AT = (4, 8)  # right days of reading a word at which its test asks for one more use (2nd at 4, 3rd at 8)
+BACKFILL_PER_DAY = 3  # max newly-enabled writing/speaking backfill words introduced per direction per day
+MAX_SIMILAR_PER_ROUND = 2  # max similar/look-alike groups placed into one round alongside words
+MIXUP_RETIRE_DAYS = 3  # right days at which an ad-hoc mixup-* group retires from due_similar()
 
 
 @dataclass
@@ -432,7 +438,10 @@ class Store:
         self._chars: dict[str, CharInfo | None] = {}
         self._char_readings: dict[str, dict[str, list[str]]] = {}
         self._hsk_rows: list[tuple[str, str, str]] | None = None
+        self._hsk_by_char: dict[str, list[tuple[str, str, str]]] | None = None
         self._course_hanzi: set[str] | None = None
+        self._gaps_cache: dict[tuple[str, int], bool] = {}
+        self._gaps_learned_key: int = 0
         self._alone: dict[str, list[list[str]]] = {}  # written_alone, by character
         self._built: dict[tuple[str, str], str] | None = None  # content/built_on.toml, by (word, character)
         self._similar: list[SimilarGroup] | None = None
@@ -479,6 +488,9 @@ class Store:
             "CREATE TABLE IF NOT EXISTS news_tries("
             "id INTEGER PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, news_id INTEGER NOT NULL, typed TEXT NOT NULL,"
             " mark REAL NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, score REAL, grader TEXT)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS queued_words(word_id TEXT PRIMARY KEY, added_at TEXT NOT NULL)"
         )
         tone_cols = {r[1] for r in self.db.execute("PRAGMA table_info(tone_tries)")}
         if "voice" not in tone_cols:
@@ -756,6 +768,23 @@ class Store:
                         (word_id, text, self.study_day().isoformat()))
         self._words.pop(word_id, None)
 
+    def remove_meaning(self, word_id: str, text: str) -> None:
+        """Remove a user-added meaning from `added_meanings`."""
+        self.db.execute("DELETE FROM added_meanings WHERE word_id=? AND text=?", (word_id, text))
+        self._words.pop(word_id, None)
+
+    def leech_ids(self, day: date, window_days: int = 30) -> set[str]:
+        """Begun words with >= 3 failed lesson attempts in the last `window_days` and < 50%
+        pass rate in that window."""
+        since = (day - timedelta(days=window_days)).isoformat()
+        rows = self.db.execute(
+            "SELECT word_id, sum(CASE WHEN right=0 THEN 1 ELSE 0 END) AS fails, count(*) AS total"
+            " FROM attempts WHERE day >= ? AND practice=0 AND via IS NULL AND direction <> 'similar'"
+            " GROUP BY word_id HAVING fails >= 3 AND fails * 2 > total",
+            (since,),
+        ).fetchall()
+        return {wid for wid, _fails, _total in rows}
+
     def uses_required(self, w: Word) -> int:
         """How many of the word's core (non-optional) uses its meaning test asks for: MIN_USES,
         then one more at each threshold in USES_AT right days of reading it, capped at the core
@@ -904,6 +933,11 @@ class Store:
         return dict(self.db.execute("SELECT item, count(*) FROM course_tries WHERE unit=? AND part=? GROUP BY item",
                                     (unit, part)))
 
+    def last_course_unit(self) -> str | None:
+        """The unit id of the most recent course try, or None if the course has never been tried."""
+        row = self.db.execute("SELECT unit FROM course_tries ORDER BY id DESC LIMIT 1").fetchone()
+        return row[0] if row else None
+
     def course_tried(self, day: date) -> bool:
         """Whether a question of the course was answered, or a word said in it, on `day`."""
         return self.db.execute("SELECT 1 FROM course_tries WHERE day=? LIMIT 1", (day.isoformat(),)).fetchone() is not None
@@ -1014,7 +1048,10 @@ class Store:
                 others = [(self.hanzi(w), m) for (w, d), m in mems.items() if d == "write"]
                 mem = mems[(wid, direction)] = inherit(mem, self.hanzi(wid), others, on)
             tries = earlier.setdefault((wid, day, direction), [])
-            update(mem, list(tries), score, on, bool(practice), lower_mark(direction))
+            read_mem = mems.get((wid, "read"))
+            one_try = (direction == "speak" and not mem.learned and read_mem is not None
+                       and read_mem.learned and not read_mem.learned_on(on))
+            update(mem, list(tries), score, on, bool(practice), lower_mark(direction), one_try=one_try)
             tries.append((score, bool(practice)))
         for (wid, direction), mem in mems.items():
             if direction == "read" and (wid not in stored or (stored[wid].learned and not mem.learned)):
@@ -1206,7 +1243,33 @@ class Store:
         self.db.execute(
             "INSERT OR IGNORE INTO memory(word_id, introduced_on) VALUES (?,?)", (word_id, day.isoformat())
         )
+        self.db.execute("DELETE FROM queued_words WHERE word_id=?", (word_id,))
         return self.memory(word_id)
+
+    def queue_word(self, word_id: str) -> bool:
+        """Queue an unbegun course word to be introduced next in `next_new()`."""
+        if self.memory(word_id) is not None or self.word(word_id) is None:
+            return False
+        self.db.execute(
+            "INSERT OR IGNORE INTO queued_words(word_id, added_at) VALUES (?,?)",
+            (word_id, self.now().isoformat()),
+        )
+        return True
+
+    def unqueue_word(self, word_id: str) -> None:
+        self.db.execute("DELETE FROM queued_words WHERE word_id=?", (word_id,))
+
+    def is_queued(self, word_id: str) -> bool:
+        return self.db.execute("SELECT 1 FROM queued_words WHERE word_id=?", (word_id,)).fetchone() is not None
+
+    def pending_words(self) -> list[str]:
+        return [
+            wid for (wid,) in self.db.execute(
+                "SELECT p.word_id FROM queued_words p JOIN c.words w ON w.id = p.word_id"
+                " WHERE p.word_id NOT IN (SELECT word_id FROM memory)"
+                " ORDER BY p.added_at, p.rowid"
+            )
+        ]
 
     def learn(self, word_id: str, day: date, half_life: float = FIRST_HALF_LIFE, days: float = 1.0,
               direction: str = "read") -> None:
@@ -1380,9 +1443,12 @@ class Store:
         return reading.learned and self.writable(reading.word_id)
 
     def speakable(self, word_id: str) -> bool:
-        """Whether the speech model has labels for every sound of the word (not for hm, ng, m, n)."""
+        """Whether the speech model has labels for every sound of the word (excluding hm/ng/m/n
+        and standalone single-syllable neutral particles such as 的/了/吗, which have no pitch
+        anchor in isolation and are tested inside multi-syllable words instead)."""
         if word_id not in self._speakable:
-            self._speakable[word_id] = phones.word_sounds(self.word(word_id).pinyin) is not None
+            sounds = phones.word_sounds(self.word(word_id).pinyin)
+            self._speakable[word_id] = sounds is not None and not (len(sounds) == 1 and sounds[0].tone == py.NEUTRAL)
         return self._speakable[word_id]
 
     def speaking_counts(self, reading: Memory) -> bool:
@@ -1390,20 +1456,73 @@ class Store:
         it can be judged when said."""
         return reading.learned and self.speakable(reading.word_id)
 
-    def due(self, day: date, writing: bool = False, speaking: bool = False) -> list[tuple[str, str]]:
+    def due(self, day: date, writing: bool = False, speaking: bool = False,
+            backfill: int | None = None, backlog_goal: int | None = None) -> list[tuple[str, str]]:
         """(word, direction) of each test due on `day`: reading for a word not yet passed or with a
         reading score under the threshold, and, when `writing` or `speaking` is possible, writing
-        or speaking likewise."""
+        or speaking likewise. When `backfill` is set, unlearned writing/speaking words whose
+        reading was learned on an earlier day are drip-introduced at most `backfill` per direction
+        per day (highest reading consolidation first); if `backlog_goal` is also given and existing
+        learned due words exceed `2 * backlog_goal`, new backfill pauses until the backlog shrinks."""
         reading = self.all_memory()
         out = [(m.word_id, "read") for m in reading if m.due(day)]
-        if writing:
-            written = {m.word_id: m for m in self.all_memory("write")}
-            out += [(m.word_id, "write") for m in reading
-                    if self.writing_counts(m) and written[m.word_id].due(day)]
-        if speaking:
-            spoken = {m.word_id: m for m in self.all_memory("speak")}
-            out += [(m.word_id, "speak") for m in reading
-                    if self.speaking_counts(m) and spoken[m.word_id].due(day)]
+        eff_backfill = backfill
+        if backfill is not None and backlog_goal is not None:
+            learned_due = {m.word_id for m in reading if m.learned and m.due(day)}
+            for enabled, direction, counts in (
+                (writing, "write", self.writing_counts),
+                (speaking, "speak", self.speaking_counts),
+            ):
+                if enabled:
+                    mems_check = {m.word_id: m for m in self.all_memory(direction)}
+                    learned_due |= {
+                        m.word_id for m in reading
+                        if counts(m) and mems_check[m.word_id].learned and mems_check[m.word_id].due(day)
+                    }
+            if len(learned_due) > 2 * backlog_goal:
+                eff_backfill = 0
+            elif len(learned_due) > backlog_goal:
+                eff_backfill = min(1, backfill)
+        for enabled, direction, counts in (
+            (writing, "write", self.writing_counts),
+            (speaking, "speak", self.speaking_counts),
+        ):
+            if not enabled:
+                continue
+            mems = {m.word_id: m for m in self.all_memory(direction)}
+            if eff_backfill is None:
+                out += [(m.word_id, direction) for m in reading
+                        if counts(m) and mems[m.word_id].due(day)]
+                continue
+            tried_today = {
+                wid for (wid,) in self.db.execute(
+                    "SELECT DISTINCT word_id FROM attempts WHERE day=? AND direction=? AND via IS NULL",
+                    (day.isoformat(), direction),
+                )
+            }
+            # Count previously-read words whose backfill in this direction started today (tried or passed).
+            started_backfill = sum(
+                1 for m in reading
+                if counts(m) and not m.learned_on(day) and (
+                    mems[m.word_id].learned_on(day)
+                    or (not mems[m.word_id].learned and m.word_id in tried_today)
+                )
+            )
+            pending: list[tuple[float, str]] = []
+            for m in reading:
+                if not counts(m):
+                    continue
+                md = mems[m.word_id]
+                if not md.due(day):
+                    continue
+                if md.learned or m.learned_on(day) or m.word_id in tried_today:
+                    out.append((m.word_id, direction))
+                else:
+                    pending.append((-m.consolidation, m.word_id))
+            room = max(0, eff_backfill - started_backfill)
+            if room and pending:
+                pending.sort()
+                out += [(wid, direction) for _, wid in pending[:room]]
         return out
 
     def clear_from(self, word_id: str, shown: str, meanings: list[str] | None = None) -> bool:
@@ -1543,6 +1662,25 @@ class Store:
         return next((g.id for g in self.similar_groups() if g.kind == "shape" and {asked, written} <= set(g.chars)
                      and not g.id.startswith(MIXUP_PREFIX)), MIXUP_PREFIX + chars)
 
+    def mixup_recurring(self, group_id: str) -> bool:
+        """Whether a `mixup-*` group warrants recurring SRS tests: either the pair was mixed up at
+        least twice, or their stroke counts are close (difference <= 3). A one-off slip between
+        structurally unrelated characters gets a side-by-side reminder page without creating a
+        permanent recurring track."""
+        if not group_id.startswith(MIXUP_PREFIX):
+            return True
+        chars = group_id[len(MIXUP_PREFIX):]
+        row = self.db.execute("SELECT times FROM mixups WHERE chars=?", (chars,)).fetchone()
+        if row is None:
+            return False
+        if row[0] >= 2:
+            return True
+        if len(chars) == 2:
+            a, b = self.strokes(chars[0]), self.strokes(chars[1])
+            if a is not None and b is not None:
+                return abs(len(a.medians) - len(b.medians)) <= 3
+        return False
+
     def mixed_up(self, group: SimilarGroup) -> bool:
         """Whether two of a look-alike group's characters were mixed up in a writing test
         (mixup_group), so that its test is written on the pad (LessonWindow.render_similar_test)."""
@@ -1587,14 +1725,19 @@ class Store:
             self._hsk_rows = self.db.execute(
                 "SELECT id, hanzi, pinyin FROM c.words WHERE source='hsk' ORDER BY ord").fetchall()
             self._course_hanzi = {hz for _, hz, _ in self._hsk_rows}
-        rows = self._hsk_rows
+            by_ch: dict[str, list[tuple[str, str, str]]] = {}
+            for row in self._hsk_rows:
+                for c in set(row[1]):
+                    by_ch.setdefault(c, []).append(row)
+            self._hsk_by_char = by_ch
         course = self._course_hanzi
         twins, sound_twins = self._twins(), self._sound_twins()
-        ordered = [r for r in rows if r[0] in learned] + [r for r in rows if r[0] not in learned]
         out = []
         for member, ch in zip(g.words, g.chars):
             said = char_of(member)[1]  # the group's reading, for a group read alike
             others = [o for o in g.chars if o != ch]
+            ch_rows = self._hsk_by_char.get(ch, ())
+            ordered = [r for r in ch_rows if r[0] in learned] + [r for r in ch_rows if r[0] not in learned]
             found = []
             for wid, hz, pin in ordered:
                 if len(found) == SHAPE_EXAMPLES:
@@ -1633,7 +1776,7 @@ class Store:
             elif not said and not any(e.word in learned for e in found):
                 # When not learned in any longer word, fall back to the standalone learned word so
                 # the test does not ask for a character inside an unlearned compound.
-                for wid, hz, pin in rows:
+                for wid, hz, pin in ch_rows:
                     if hz == ch and wid in learned and (meanings := self.word(wid).meanings):
                         found.append(Example(f"[{ch}]", f"[{pin}]", meanings[0], wid))
                         break
@@ -1698,21 +1841,34 @@ class Store:
 
     def _group_has_gaps(self, g: SimilarGroup, learned: set[str], ids: list[str]) -> bool:
         """Whether the group actually has at least one testable gap for the words learned."""
+        lkey = hash(frozenset(learned))
+        if lkey != self._gaps_learned_key:
+            self._gaps_cache.clear()
+            self._gaps_learned_key = lkey
+        ckey = (g.id, hash(tuple(ids)))
+        if ckey in self._gaps_cache:
+            return self._gaps_cache[ckey]
         hanzi = {self.word(w).hanzi: w for w in ids}
         examples = self.shape_examples(g) if g.kind == "shape" else g.examples
         if not examples:
+            self._gaps_cache[ckey] = False
             return False
         if g.kind != "shape":
-            return any(any(h in hanzi for h in ex.parts()[1]) for ex in examples)
+            ok = any(any(h in hanzi for h in ex.parts()[1]) for ex in examples)
+            self._gaps_cache[ckey] = ok
+            return ok
         known = set("".join(self.hanzi(w) for w in learned))
         for ex in examples:
             fits = [hanzi[h] for h in ex.parts()[1] if h in hanzi]
             if not fits:
                 continue
             if ex.word and ex.word in learned:
+                self._gaps_cache[ckey] = True
                 return True
             if ex.en and set(ex.filled(ex.parts()[1][0])[0]) <= known:
+                self._gaps_cache[ckey] = True
                 return True
+        self._gaps_cache[ckey] = False
         return False
 
     def due_similar(self, day: date) -> list[str]:
@@ -1739,8 +1895,13 @@ class Store:
             if r is None or not r[9]:
                 if not g.id.startswith(MIXUP_PREFIX):
                     new[kind[g.id]].append(g.id)
-            elif r[9].split() != ids or (g.testable and self._memory(r).due(day) and self._group_has_gaps(g, learned, ids)):
-                due.append(g.id)
+            else:
+                if g.id.startswith(MIXUP_PREFIX):
+                    mem = self._memory(r)
+                    if not self.mixup_recurring(g.id) or (mem.learned and mem.days >= MIXUP_RETIRE_DAYS):
+                        continue
+                if r[9].split() != ids or (g.testable and self._memory(r).due(day) and self._group_has_gaps(g, learned, ids)):
+                    due.append(g.id)
         return due + [g for k, most in NEW_GROUPS.items() for g in new[k][:max(0, most - taught_today[k])]]
 
     def due_ids(self, day: date, writing: bool = False, speaking: bool = False) -> list[str]:
@@ -1759,9 +1920,14 @@ class Store:
 
     def most_urgent(self, day: date, ways: dict[str, list[str]], groups: list[str],
                     n: int) -> tuple[list[str], list[str]]:
-        """The `n` most urgent of the words due (`ways`: each word's directions due) and the groups
-        of similar words due (`groups`), the lowest score first (a word's lowest way), each as one
-        item: (words, groups)."""
+        """Select up to `n` items from due words (`ways`) and due similar groups (`groups`).
+        Caps similar groups to MAX_SIMILAR_PER_ROUND when words are waiting so comparisons never
+        crowd out vocabulary reviews. During a backlog (> n items), fills ~70% of word slots with
+        the highest-retrievability due words (score >= 0.35, descending, keeping yesterday's
+        1-day reviews on schedule and rescuing words before they lapse) and ~30% with the deepest
+        overdue words (score < 0.35, ascending)."""
+        if n <= 0:
+            return [], []
         dirs = {d for ds in ways.values() for d in ds}
         mems: dict[str, dict[str, Memory]] = {}
         for d in dirs:
@@ -1769,15 +1935,34 @@ class Store:
         if groups:
             mems["similar"] = {r[0]: self._memory(r) for r in self.db.execute(f"SELECT {self._MEMORY_COLS} FROM similar")}
 
-        def score(item: tuple[str, str]) -> float:
-            kind, ref = item
-            if kind == "group":
-                m = mems["similar"].get(ref)
-                return m.score(day) if m else 0.0
+        def word_score(ref: str) -> float:
             return min((mems[d][ref].score(day) if ref in mems[d] else 0.0) for d in ways[ref])
 
-        items = sorted([("word", w) for w in ways] + [("group", g) for g in groups], key=score)[:n]
-        return [ref for kind, ref in items if kind == "word"], [ref for kind, ref in items if kind == "group"]
+        def group_score(ref: str) -> float:
+            m = mems["similar"].get(ref)
+            return m.score(day) if m else 0.0
+
+        sorted_groups = sorted(groups, key=group_score)
+        if not ways:
+            return [], sorted_groups[:n]
+        if len(ways) + len(sorted_groups) <= n:
+            return list(ways), sorted_groups[:MAX_SIMILAR_PER_ROUND]
+
+        group_cap = min(1 if len(ways) > n else MAX_SIMILAR_PER_ROUND, len(sorted_groups), n)
+        chosen_groups = sorted_groups[:group_cap]
+        word_slots = max(0, n - len(chosen_groups))
+        scored = [(word_score(w), w) for w in ways]
+        rescuable = sorted([(sc, w) for sc, w in scored if sc >= 0.35], key=lambda x: -x[0])
+        deep = sorted([(sc, w) for sc, w in scored if sc < 0.35], key=lambda x: x[0])
+        rescue_quota = round(word_slots * 0.70)
+        picked_rescue = [w for _, w in rescuable[:rescue_quota]]
+        deep_slots = word_slots - len(picked_rescue)
+        picked_deep = [w for _, w in deep[:deep_slots]]
+        picked_words = picked_rescue + picked_deep
+        if len(picked_words) < word_slots:
+            extra = [w for _, w in rescuable[len(picked_rescue):]]
+            picked_words += extra[: word_slots - len(picked_words)]
+        return picked_words, chosen_groups
 
     def round_words(self, day: date, since: datetime | None = None) -> set[str]:
         """The words and groups of similar words tested in rounds on `day`, or only from `since` on
@@ -1863,6 +2048,8 @@ class Store:
         picked: list[str] = list(dict.fromkeys(owed))[:n]
         if len(picked) < n:
             picked += [wid for wid in self.other_readings() if wid not in picked][:n - len(picked)]
+        if len(picked) < n:
+            picked += [wid for wid in self.pending_words() if wid not in picked][:n - len(picked)]
         taken: set[str] = set(picked)
         if picked:
             combined = len(self.hanzi(picked[-1])) > 1
@@ -1965,20 +2152,57 @@ class Store:
         ).fetchone()
         return Sentence(r[0], r[1], r[2], r[3], json.loads(r[4]))
 
-    def readable_sentence_ids(self) -> list[tuple[int, int]]:
-        """(id, number of characters) of unseen sentences built only from words you have met."""
+    def count_readable_sentences(self, limit: int = 50, max_unknown: int = 1) -> int:
+        """Fast bounded count of unseen readable sentences (avoids scanning all 34k rows on Home)."""
+        if limit <= 0:
+            return 0
+        if max_unknown <= 0:
+            return self.db.execute(
+                "SELECT count(*) FROM (SELECT 1 FROM c.sentences s"
+                " WHERE s.id NOT IN (SELECT sentence_id FROM seen_sentences)"
+                " AND NOT EXISTS (SELECT 1 FROM c.sentence_need n WHERE n.sentence_id = s.id"
+                "   AND n.word_id NOT IN (SELECT word_id FROM memory)) LIMIT ?)",
+                (limit,),
+            ).fetchone()[0]
+        return self.db.execute(
+            "SELECT count(*) FROM (SELECT 1 FROM c.sentences s"
+            " WHERE s.id NOT IN (SELECT sentence_id FROM seen_sentences)"
+            " AND (SELECT count(DISTINCT n.word_id) FROM c.sentence_need n"
+            "      WHERE n.sentence_id = s.id AND n.word_id NOT IN (SELECT word_id FROM memory)) <= ?"
+            " LIMIT ?)",
+            (max_unknown, limit),
+        ).fetchone()[0]
+
+    def readable_sentence_ids(self, max_unknown: int = 0) -> list[tuple[int, int]]:
+        """(id, number of characters) of unseen sentences with at most `max_unknown` unbegun words."""
+        if max_unknown <= 0:
+            return self.db.execute(
+                "SELECT s.id, s.nhan FROM c.sentences s"
+                " WHERE s.id NOT IN (SELECT sentence_id FROM seen_sentences)"
+                " AND NOT EXISTS (SELECT 1 FROM c.sentence_need n WHERE n.sentence_id = s.id"
+                "   AND n.word_id NOT IN (SELECT word_id FROM memory))"
+            ).fetchall()
         return self.db.execute(
             "SELECT s.id, s.nhan FROM c.sentences s"
             " WHERE s.id NOT IN (SELECT sentence_id FROM seen_sentences)"
-            " AND NOT EXISTS (SELECT 1 FROM c.sentence_need n WHERE n.sentence_id = s.id"
-            "   AND n.word_id NOT IN (SELECT word_id FROM memory))"
+            " AND (SELECT count(DISTINCT n.word_id) FROM c.sentence_need n"
+            "      WHERE n.sentence_id = s.id AND n.word_id NOT IN (SELECT word_id FROM memory)) <= ?",
+            (max_unknown,),
         ).fetchall()
 
-    def choose_sentences(self, n: int, prefer: list[str]) -> list[Sentence]:
+    @staticmethod
+    def _has_western_name(zh: str) -> bool:
+        return any(name in zh for name in WESTERN_NAMES)
+
+    def choose_sentences(self, n: int, prefer: list[str], *, allow_unknown: int = 0) -> list[Sentence]:
         if n <= 0:
             return []
-        cands = self.readable_sentence_ids()
-        if not cands:
+        zero_cands = self.readable_sentence_ids(0)
+        extra_cands: list[tuple[int, int]] = []
+        if allow_unknown > 0:
+            zero_ids = {sid for sid, _ in zero_cands}
+            extra_cands = [c for c in self.readable_sentence_ids(allow_unknown) if c[0] not in zero_ids]
+        if not zero_cands and not extra_cands:
             return []
         with_new: set[int] = set()
         if prefer:
@@ -1991,35 +2215,85 @@ class Store:
             }
         ideal = min(14, 4 + self.known_count() // 40)
         rng = random.Random()
-        cands.sort(key=lambda c: (c[0] not in with_new, abs(c[1] - ideal), rng.random()))
-        picked: list[int] = []
-        covered: set[str] = set()
-        for sid, _ in cands[: 40 * n]:  # first pass: spread the sentences over different new words
-            if len(picked) == n:
-                break
-            words = {r[0] for r in self.db.execute(
-                "SELECT word_id FROM c.sentence_need WHERE sentence_id=?", (sid,))}
-            new_here = words & set(prefer)
-            if new_here and new_here <= covered:
-                continue
-            covered |= new_here
-            picked.append(sid)
-        for sid, _ in cands:  # second pass: fill up
-            if len(picked) == n:
-                break
-            if sid not in picked:
+
+        def pick_from(pool: list[tuple[int, int]], want: int, covered: set[str]) -> list[int]:
+            if want <= 0 or not pool:
+                return []
+            # Peek zh for the top candidates so Western-name translationese (汤姆/玛丽) sorts last.
+            pool = sorted(pool, key=lambda c: (c[0] not in with_new, abs(c[1] - ideal), rng.random()))
+            sample = pool[: max(60, 40 * want)]
+            marks = ",".join("?" * len(sample))
+            zhs = dict(self.db.execute(f"SELECT id, zh FROM c.sentences WHERE id IN ({marks})",
+                                       [s for s, _ in sample]).fetchall())
+            sample.sort(key=lambda c: (
+                c[0] not in with_new,
+                self._has_western_name(zhs.get(c[0], "")),
+                abs(c[1] - ideal),
+                rng.random(),
+            ))
+            picked: list[int] = []
+            for sid, _ in sample:
+                if len(picked) == want:
+                    break
+                words = {r[0] for r in self.db.execute(
+                    "SELECT word_id FROM c.sentence_need WHERE sentence_id=?", (sid,))}
+                new_here = words & set(prefer)
+                if new_here and new_here <= covered:
+                    continue
+                covered |= new_here
                 picked.append(sid)
-        return [self._sentence(sid) for sid in picked]
+            for sid, _ in sample:
+                if len(picked) == want:
+                    break
+                if sid not in picked:
+                    picked.append(sid)
+            return picked
+
+        covered: set[str] = set()
+        if allow_unknown > 0 and extra_cands:
+            # Mix up to ~40% i+1 glossed sentences alongside 0-unknown sentences for natural exposure.
+            want_extra = min(len(extra_cands), max(1, round(n * 0.4))) if zero_cands else min(n, len(extra_cands))
+            want_zero = min(len(zero_cands), n - want_extra)
+            chosen_zero = pick_from(zero_cands, want_zero, covered)
+            chosen_extra = pick_from(extra_cands, n - len(chosen_zero), covered)
+            picked: list[int] = []
+            iz = ie = 0
+            while iz < len(chosen_zero) or ie < len(chosen_extra):
+                if iz < len(chosen_zero):
+                    picked.append(chosen_zero[iz])
+                    iz += 1
+                if ie < len(chosen_extra):
+                    picked.append(chosen_extra[ie])
+                    ie += 1
+            return [self._sentence(sid) for sid in picked]
+        return [self._sentence(sid) for sid in pick_from(zero_cands, n, covered)]
 
     def example_sentence(self, word_id: str) -> Sentence | None:
-        rows = self.db.execute(
-            "SELECT s.id FROM c.sentences s JOIN c.sentence_need m ON m.sentence_id = s.id"
-            " WHERE m.word_id = ? AND NOT EXISTS (SELECT 1 FROM c.sentence_need n"
-            "   WHERE n.sentence_id = s.id AND n.word_id <> ? AND n.word_id NOT IN"
-            "   (SELECT word_id FROM memory)) ORDER BY s.nhan LIMIT 8",
-            (word_id, word_id),
-        ).fetchall()
-        return self._sentence(random.choice(rows)[0]) if rows else None
+        """Pick an example sentence containing `word_id`, preferring 0-unknown sentences without
+        Western names and falling back to <= 1 unknown word when needed."""
+        for max_unk in (0, 1):
+            if max_unk == 0:
+                rows = self.db.execute(
+                    "SELECT s.id, s.zh FROM c.sentences s JOIN c.sentence_need m ON m.sentence_id = s.id"
+                    " WHERE m.word_id = ? AND NOT EXISTS (SELECT 1 FROM c.sentence_need n"
+                    "   WHERE n.sentence_id = s.id AND n.word_id <> ? AND n.word_id NOT IN"
+                    "   (SELECT word_id FROM memory)) ORDER BY s.nhan LIMIT 16",
+                    (word_id, word_id),
+                ).fetchall()
+            else:
+                rows = self.db.execute(
+                    "SELECT s.id, s.zh FROM c.sentences s JOIN c.sentence_need m ON m.sentence_id = s.id"
+                    " WHERE m.word_id = ? AND (SELECT count(DISTINCT n.word_id) FROM c.sentence_need n"
+                    "   WHERE n.sentence_id = s.id AND n.word_id <> ?"
+                    "     AND n.word_id NOT IN (SELECT word_id FROM memory)) <= 1"
+                    " ORDER BY s.nhan LIMIT 16",
+                    (word_id, word_id),
+                ).fetchall()
+            if rows:
+                natural = [sid for sid, zh in rows if not self._has_western_name(zh)]
+                pool = natural[:8] if natural else [sid for sid, _ in rows[:8]]
+                return self._sentence(random.choice(pool))
+        return None
 
     def record_sentence_try(self, sid: int, day: date, typed: str, mark: float, accepted: bool,
                             score: float | None = None, grader: str | None = None) -> None:
@@ -2199,7 +2473,7 @@ class Store:
         word learned that day is due to be read again and no new words are waiting. Read-only."""
         day = self.study_day()
         ways: dict[str, list[str]] = {}
-        for w, d in self.due(day, writing, speaking):
+        for w, d in self.due(day, writing, speaking, backfill=BACKFILL_PER_DAY, backlog_goal=goal):
             ways.setdefault(w, []).append(d)
         new_left = len(self.new_ids(day, len(ways), new_per_day, readonly=True))
         follow = len(self.follow_ups_due(day))

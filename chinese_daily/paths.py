@@ -37,17 +37,34 @@ def hf_hub_cache() -> Path:
     return Path(home) / "hub"
 
 
+_MODEL_CACHE: dict[tuple[str, str], tuple[int, bool]] = {}
+
+
 def model_cached(repo_id: str) -> bool:
-    """Whether a Hugging Face model is in the cache (hf_hub_cache) with non-empty snapshot files."""
+    """Whether a Hugging Face model is in the cache (hf_hub_cache) with non-empty snapshot files.
+    Cached by the snapshots directory and immediate snapshot subdirs' mtime_ns to avoid repeated
+    recursive filesystem walks while still invalidating when files are written inside a snapshot."""
     snaps = hf_hub_cache() / ("models--" + repo_id.replace("/", "--")) / "snapshots"
-    if not snaps.is_dir():
+    try:
+        top_mtime = snaps.stat().st_mtime_ns
+        sub_mtimes = tuple(sorted(
+            (p.name, p.stat().st_mtime_ns) for p in snaps.iterdir() if p.is_dir()
+        ))
+    except OSError:
         return False
-    for snap in snaps.iterdir():
-        if not snap.is_dir():
-            continue
+    sig = (top_mtime, sub_mtimes)
+    key = (repo_id, str(snaps))
+    cached = _MODEL_CACHE.get(key)
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+    found = False
+    for name, _ in sub_mtimes:
+        snap = snaps / name
         try:
             if any(p.is_file() and p.stat().st_size > 0 for p in snap.rglob("*")):
-                return True
+                found = True
+                break
         except OSError:
             continue
-    return False
+    _MODEL_CACHE[key] = (sig, found)
+    return found

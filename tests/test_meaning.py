@@ -216,8 +216,8 @@ def test_more_uses_are_asked_for_as_a_word_is_learned(tmp_path):
         pytest.skip("run tools/build_content.py first")
     store = Store(progress_path=tmp_path / "p.sqlite")
     kan = store.word("L1-0192")  # 看: to look at, to read, to visit (content/plain_meanings.toml)
-    assert len(kan.uses) == 3 and MIN_USES == 2 and store.uses_required(kan) == 2  # two from the first
-    for days, want in ((USES_AT[0] - 1, 2), (USES_AT[0], 3), (USES_AT[0] + 5, 3)):
+    assert len(kan.uses) == 3 and MIN_USES == 1 and store.uses_required(kan) == 1  # stepped from 1 -> 2 -> 3
+    for days, want in ((USES_AT[0] - 1, 1), (USES_AT[0], 2), (USES_AT[1] - 1, 2), (USES_AT[1], 3), (USES_AT[1] + 5, 3)):
         store.learn(kan.id, store.study_day() - timedelta(days=1), days=days)
         assert store.uses_required(kan) == want, days
     wo = store.word("L1-0380")  # 我 has one use
@@ -362,3 +362,28 @@ def test_grading_glosses_filters_obsolete_and_excluded_and_example_tails():
     assert not any("chair" in s for s in senses), senses
     da_senses = m.senses(['to hit; to strike', '(in many expressions) verb, e.g. 打伞 (dǎ sǎn) "to hold an umbrella"'])
     assert not any("umbrella" in s for s in da_senses), da_senses
+
+
+def test_contractions_negation_parity_and_light_word_guards():
+    # Contractions expand in words() so "don't have" and "do not" match cleanly
+    assert m.check(["to not have"], "don't have")
+    assert m.check(["don't"], "do not")
+    assert m.check(["don't"], "don';t")
+    assert m.grade_box(["don't"], "don';t") == 1
+    # Negation parity: affirmative must not match negated sense; bare "not" must not swallow extra words
+    assert not m.check(["to not have"], "have")
+    assert not m.check(["not"], "not havce")
+    assert not m.check(["isn't it"], "not")
+    assert m.check(["isn't it"], "isn't it")
+    # Bare light words must not match 2-word senses via half-content rule (prevents false "again")
+    assert not m.check(["-ing, right now"], "...right?")
+    assert m.check(["-ing, right now"], "now")
+    assert not m.check(["in what way"], "what")
+    # Multi-box 没: "haven't" + "to not havce" should NOT be marked as duplicate Use 0
+    mei_uses = [["didn't; haven't", "not", "did not", "have not", "never"],
+                ["to not have; no", "don't have", "doesn't have", "haven't got", "not have"]]
+    mei_all = [x for u in mei_uses for x in u]
+    marks, again = m.grade_boxes(mei_all, ["haven't", "to not havce"], mei_uses)
+    assert again == set() and marks[0] == 1.0 and marks[1] == m.NEARLY
+    marks2, again2 = m.grade_boxes(mei_all, ["haven't", "don't have"], mei_uses)
+    assert marks2 == [1.0, 1.0] and again2 == set()

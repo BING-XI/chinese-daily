@@ -196,13 +196,26 @@ def test_another_model_loaded_on_the_server_is_left_alone_and_the_nli_model_grad
         def grade(self, en, typed):
             return tr.Grade(0.9, 1.0, tr.NLI_MODEL)
 
-    for theirs in ("loaded", "loading"):
-        server = router({MODEL: "unloaded", "theirs": theirs})
-        grader = tr.Grader(server.url, MODEL)
-        grader.nli = Nli()
-        assert grader.prepare(ZH, EN) == tr.NLI_MODEL
-        assert grader.grade(ZH, EN, "I don't feel like going") == tr.Grade(0.9, 1.0, tr.NLI_MODEL)
-        assert server.calls == [] and server.states == {MODEL: "unloaded", "theirs": theirs}
+    # Another model already loaded on the same router: reuse it without loading/unloading anything
+    server = router({MODEL: "unloaded", "theirs": "loaded"})
+    grader = tr.Grader(server.url, MODEL)
+    grader.nli = Nli()
+    assert grader.prepare(ZH, EN) == "theirs"
+    assert grader.grade(ZH, EN, "I don't feel like going") == tr.Grade(0.85, 1.0, "theirs")
+    assert server.loads() == [] and server.states == {MODEL: "unloaded", "theirs": "loaded"}
+
+    # Another model still loading: leave it alone and let NLI grade
+    server2 = router({MODEL: "unloaded", "theirs": "loading"})
+    grader2 = tr.Grader(server2.url, MODEL)
+    grader2.nli = Nli()
+    assert grader2.prepare(ZH, EN) == tr.NLI_MODEL
+    assert grader2.grade(ZH, EN, "I don't feel like going") == tr.Grade(0.9, 1.0, tr.NLI_MODEL)
+    assert server2.calls == [] and server2.states == {MODEL: "unloaded", "theirs": "loading"}
+
+    # AUTO_MODEL uses any loaded model without loading/unloading, else None
+    assert tr.Grader(server.url, tr.AUTO_MODEL).language_model() == "theirs"
+    server3 = router({MODEL: "unloaded"})
+    assert tr.Grader(server3.url, tr.AUTO_MODEL).language_model() is None and server3.loads() == []
 
 
 def test_the_model_this_process_had_loaded_makes_way_for_the_one_chosen_now(router):
@@ -320,14 +333,14 @@ def test_settings_offer_the_nli_model_and_the_servers_models_and_keep_one_not_on
 
     settings = Settings(grading_server="http://127.0.0.1:9931", grading_model="smaller")
     form = SettingsForm(settings, lambda *args: None)
-    wait_for(lambda: form.model.count() == 3)
+    wait_for(lambda: form.model.count() == 4)
     names = [form.model.itemText(i) for i in range(form.model.count())]
-    assert names == ["NLI model", MODEL, "smaller"] and form.model.currentText() == "smaller"
+    assert names == ["NLI model", "Auto (use loaded model)", MODEL, "smaller"] and form.model.currentText() == "smaller"
     form.server.setText("127.0.0.1:8080")  # another server, typed without http://
     form.server.editingFinished.emit()
     wait_for(lambda: any(form.model.itemText(i) == "other" for i in range(form.model.count())))
     names = [form.model.itemText(i) for i in range(form.model.count())]
-    assert names == ["NLI model", "other", "smaller (not on the server)"] and form.model.currentData() == "smaller"
+    assert names == ["NLI model", "Auto (use loaded model)", "other", "smaller (not on the server)"] and form.model.currentData() == "smaller"
     form.model.setCurrentIndex(0)
     form.apply(settings)
     assert (settings.grading_server, settings.grading_model) == ("http://127.0.0.1:8080", "")

@@ -159,8 +159,6 @@ def _candidates(frames: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
     running = np.cumsum(d[:, 1:], axis=1)
     cmndf = np.ones_like(d)
     cmndf[:, 1:] = np.where(running > 0, d[:, 1:] * taus[1:] / np.where(running > 0, running, 1), 1)
-    mode = 1 / 18  # of the Beta(2, 18) prior on the period, which favours the fundamental over its octaves
-    peak = mode * (1 - mode) ** 17
     freqs = np.zeros((len(frames), 4))
     probs = np.zeros((len(frames), 4))
     for i, c in enumerate(cmndf):
@@ -181,8 +179,10 @@ def _candidates(frames: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
             freq = sr / refined
             if not MIN_HZ <= freq <= MAX_HZ:
                 continue
-            x = min(max(refined / tau_max, 1e-6), 1 - 1e-6)
-            prior = min(1.0, x * (1 - x) ** 17 / peak)
+            # Gentle human-speech log-frequency prior flat across ~91-298 Hz (replaces the old
+            # Beta(2, 18) prior on tau/tau_max whose mode peaked at 900 Hz).
+            log_dist = max(0.0, abs(float(np.log2(freq / 165.0))) - 0.85)
+            prior = float(np.exp(-0.5 * (log_dist / 0.7) ** 2))
             hits = sum(c[tau] < th for th in THRESHOLDS) / len(THRESHOLDS)
             periodicity = min(max(1 - c[tau], 0.0), 1.0)
             found.append((min(1.0, periodicity * (0.85 + 0.15 * (0.6 * prior + 0.4 * hits))), freq))

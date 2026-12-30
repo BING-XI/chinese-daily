@@ -18,18 +18,19 @@ from . import families as fam
 from . import hearing
 from . import pinyin as py
 from . import sounds as snd
-from .memory import KNOWN, Memory, follow_up, lower_mark, passes, right, update
+from .memory import KNOWN, THRESHOLD, Memory, follow_up, lower_mark, passes, right, update
+from .paths import DATA
 from .settings import Settings
-from .store import Example, Store
+from .store import BACKFILL_PER_DAY, MIXUP_PREFIX, Example, Store
 
 QUIZ_GAP = 1  # a new word is tested after this many other steps, so at most two intros run together
 WRONG_GAP = 2
 RIGHT_GAP = 3
-# Maximum retries in a direction after a failed attempt that day; None means repeat until passed.
-RETRIES: int | None = None
+# Maximum retries in a direction after a failed attempt that day; stuck words move cleanly to the next session.
+RETRIES: int | None = 5
 WELL_WRITTEN = 3  # of the words not due that fill a round, at most this many well learned both ways,
 # written from the pinyin or the meaning
-WELL_LEARNED = 0.9  # consolidation both ways (four right days each) from which a word is well learned
+WELL_LEARNED = 0.87  # consolidation both ways from which single-cue recall unlocks (above 3 right days)
 SIMILAR_GAPS = 3  # the sentences in a test of similar words
 PAD_CHARS = 3  # the characters written on the pad at once, at most (a longer word is written alone)
 SAID_MAX = 4  # the words said on one page, at most
@@ -112,12 +113,14 @@ class Session:
         self.explained: set[str] = set()  # words whose tone explainer has come today
         self.sounds_explained: set[tuple[str, str, str]] = set()  # the sounds whose page has come today
         self.mixups_reviewed: set[str] = set()  # the groups whose page a mix-up has brought today
+        self._held_on_mixup: set[str] = set()  # words whose reading stays held until their mixup page finishes
         self.build()
 
     def build(self, more: bool = False) -> None:
         """Queue the day's round, or with `more` another round after it (see docs/lesson.md)."""
         s = self.store
-        due = s.due(self.day, self.writing, self.speaking)
+        goal = self.settings.words_per_day
+        due = s.due(self.day, self.writing, self.speaking, backfill=BACKFILL_PER_DAY, backlog_goal=goal)
         random.shuffle(due)
         ways: dict[str, list[str]] = {}
         for w, d in due:
@@ -157,7 +160,8 @@ class Session:
         self.queue = [Step("intro", w) for w in new if w in late] + self._alternate(steps)
         self.queue += [Step("intro", w) for w in new if w not in late]
         self.queue += [self._similar_step(g) for g in similar]
-        family_steps = self._family_steps() if more or not done else []
+        family_limit = 1 if len(ways) > goal else None
+        family_steps = self._family_steps(limit=family_limit) if more or not done else []
         self.queue += family_steps
         self.words_today = ({st.ref for st in steps} | {st.ref for st in family_steps}
                             | set(self.held) | set(new) | set(similar))
@@ -168,11 +172,11 @@ class Session:
         self.tail_done = 0
         self.queue_follow_ups()
 
-    def _family_steps(self) -> list[Step]:
+    def _family_steps(self, limit: int | None = None) -> list[Step]:
         """The pages of the family tests due today (families.py): each family's words as practice
         reading tests sharing a page."""
         out = []
-        for f in fam.due(self.store, self.day):
+        for f in fam.due(self.store, self.day, limit=limit):
             out += [Step("test", w, practice=True, family=f.id) for w in fam.test_words(self.store, f, self.day)]
         return out
 
@@ -224,11 +228,14 @@ class Session:
         page holds 1 to as many tests as a page of its kind holds (`group`), at random, and a word's
         speaking test is ready only once its writing and reading tests are on earlier pages."""
         piles = {d: [st for st in steps if st.direction == d] for d in ORDER}
+        # Keep speaking prompts grouped (pinyin, hanzi, meaning) so multi-word pages stay coherent.
+        piles["speak"].sort(key=lambda st: ("pinyin", "hanzi", "meaning").index(st.prompt)
+                            if st.prompt in ("pinyin", "hanzi", "meaning") else 9)
         out: list[Step] = []
         kinds = [d for d in ORDER if d != "similar"]
         turn = len(kinds) - 1  # so that writing comes first
         while any(piles.values()):
-            before = {st.ref for d in ("write", "read") for st in piles[d]}
+            before = {st.ref for d in ("write", "read") for st in piles[d]} | set(self.held)
             ready = {d: [st for st in piles[d] if d != "speak" or st.ref not in before] for d in kinds}
             for k in range(1, len(kinds) + 1):
                 kind = kinds[(turn + k) % len(kinds)]
@@ -241,6 +248,8 @@ class Session:
             page: list[Step] = []
             for st in ready[kind]:
                 if len(page) == size or (kind == "write" and not self._pad_takes(st.ref, page)):
+                    break
+                if page and st.prompt != page[0].prompt:
                     break
                 page.append(st)
             for st in page:
@@ -295,6 +304,11 @@ class Session:
 
     # ------------------------------------------------------------ stepping
     def current(self) -> Step:
+        if not self.queue and self._held_on_mixup:
+            pending = [self.held.pop(w) for w in list(self._held_on_mixup) if w in self.held]
+            self._held_on_mixup.clear()
+            if pending:
+                self._release(pending)
         if not self.queue and not self.tail_built:
             self._build_tail()
         if not self.queue:
@@ -369,7 +383,7 @@ class Session:
         news_items = s.choose_news_sentences(n) if (n > 0 and self.settings.news_in_rounds) else []
         if news_items:
             course_n = min(n - 1, max(0, n // 2)) if n > 1 else 0
-            course_items = s.choose_sentences(course_n, self.new_today)
+            course_items = s.choose_sentences(course_n, self.new_today, allow_unknown=1)
             news_take = news_items[: max(0, n - len(course_items))]
             # Interleave course sentences and glossed news sentences cleanly.
             i = j = 0
@@ -381,7 +395,7 @@ class Session:
                     self.queue.append(Step("sentence", course_items[i].id))
                     i += 1
         else:
-            for sent in s.choose_sentences(n, self.new_today):
+            for sent in s.choose_sentences(n, self.new_today, allow_unknown=1):
                 self.queue.append(Step("sentence", sent.id))
         for poem in s.new_poems(self.day):
             self.queue.append(Step("poem", poem.id))
@@ -393,7 +407,8 @@ class Session:
         tones tested, unless the course was already practised today."""
         if not self.settings.test_tones or self.store.course_tried(self.day):
             return None
-        return crs.current(self.store, can_say=self.speaking)
+        record = snd.tally(DATA / "speech.jsonl", day_start_hour=self.store.day_start_hour)
+        return crs.current(self.store, can_say=self.speaking, record=record)
 
     def finish_course(self) -> None:
         step = self.queue.pop(0)
@@ -485,11 +500,21 @@ class Session:
 
     def finish_similar(self) -> None:
         """The group's page has been read: its test follows after QUIZ_GAP steps, in place of any
-        test of the group already waiting, unless the group has no testable gaps."""
+        test of the group already waiting, unless the group has no testable gaps or is a one-off
+        mix-up reminder."""
         step = self.queue[0]
         assert step.kind == "similar"
         self.store.teach(step.ref, self.store.similar_words(step.ref), self.day)
         self.queue = [st for st in self.queue[1:] if st.ref != step.ref]
+        if self._held_on_mixup:
+            group = self.store.similar_group(step.ref)
+            gchars = set(group.chars)
+            ready = [w for w in list(self._held_on_mixup) if w in self.held and (set(self.store.hanzi(w)) & gchars)]
+            if ready:
+                self._held_on_mixup.difference_update(ready)
+                self._release([self.held.pop(w) for w in ready])
+        if step.ref.startswith(MIXUP_PREFIX) and not self.store.mixup_recurring(step.ref):
+            return
         if not self.gaps(step.ref):
             return
         first = not self.store.memory(step.ref, "similar").learned
@@ -547,19 +572,26 @@ class Session:
     def _plan(self, step: Step, score: float, direction: str) -> tuple[Memory, bool]:
         """The word's memory in the direction tested after this answer, and whether the answer
         passes the word that way (a right try at a test that reads a word again or fills a gap
-        always does)."""
+        always does). Newly backfilled speaking on a word already learned in reading before today
+        passes on a single solid try (>= 0.80)."""
         if direction == "write":
             mem = self.store.writing_start(step.ref, self.day)
         else:
             mem = self.store.memory(step.ref, direction)
         earlier = self.store.tries(step.ref, self.day, direction)
         lower = lower_mark(direction)
-        return mem, update(mem, earlier, score, self.day, step.practice, lower) or (step.follow and right(score, lower))
+        one_try = False
+        if direction == "speak" and not mem.learned:
+            read_mem = self.store.memory(step.ref)
+            one_try = read_mem is not None and read_mem.learned and not read_mem.learned_on(self.day)
+        return mem, (update(mem, earlier, score, self.day, step.practice, lower, one_try=one_try)
+                     or (step.follow and right(score, lower)))
 
     def _credit(self, wid: str, chars: tuple[tuple[str, float], ...], on_page: set[str]) -> list[str]:
         """Count each character written right in the word `wid` of two or more characters (`chars`:
         each with its own stroke score) as a practice writing try of each word begun that is the
-        character alone, if that word's writing has been passed and it is not one of `on_page`.
+        character alone, if that word's writing has been passed and it is not one of `on_page`
+        (capped at a 30-day half-life so frequent characters still get occasional standalone writes).
         Returns the words whose writing that passes for the day."""
         if len(self.store.hanzi(wid)) < 2:
             return []
@@ -572,7 +604,7 @@ class Session:
                 continue
             for single in self.store.alone(ch):
                 mem = self.store.memory(single, "write")
-                if single in on_page or not mem.learned:
+                if single in on_page or not mem.learned or mem.half_life >= 30.0:
                     continue
                 ok = update(mem, self.store.tries(single, self.day, "write"), score, self.day, practice=True,
                             writing=True)
@@ -628,23 +660,46 @@ class Session:
 
     def _prompt(self, wid: str) -> str:
         """What a writing test of the word shows: the pinyin and meanings ("both"), or for a word
-        well learned both ways one of them at random ("pinyin" or "meaning"), of those that leave
-        no doubt which word it means and ask for something tested (the meaning, for "pinyin")."""
+        well learned both ways one of them ("pinyin" or "meaning", weighted 65% toward "meaning"
+        to strengthen English->Mandarin recall), of those that leave no doubt which word it means."""
         if not self._well_learned(wid):
             return "both"
         asks = {"pinyin": self.settings.test_meaning, "meaning": self.settings.test_pinyin}
         clear = [shown for shown in ("pinyin", "meaning") if asks[shown] and self.store.clear_from(wid, shown)]
-        return random.choice(clear) if clear else "both"
+        if len(clear) == 2:
+            return "meaning" if random.random() < 0.65 else "pinyin"
+        return clear[0] if clear else "both"
+
+    def _read_prompt(self, wid: str) -> str:
+        """Periodic audio-only comprehension prompt ("audio") for consolidated unambiguous words
+        (consolidation >= WELL_LEARNED, unique pinyin among begun words) when audio is on."""
+        mem = self.store.memory(wid)
+        if (mem is None or not mem.learned or mem.learned_on(self.day)
+                or mem.consolidation < WELL_LEARNED
+                or not (self.settings.test_meaning and self.settings.volume > 0)
+                or self.store.known_count() < 15
+                or not self.store.clear_from(wid, "pinyin")):
+            return "both"
+        return "audio" if random.random() < 0.20 else "both"
 
     def _spoken_from(self, wid: str) -> str:
-        """What a speaking test of the word shows: its characters and pinyin ("pinyin"), so that
-        only saying it is tested, until its speaking is known (consolidation KNOWN: two right
-        days), and from then on its characters alone ("hanzi"), so that its reading is too."""
-        return "hanzi" if self.store.memory(wid, "speak").consolidation >= KNOWN else "pinyin"
+        """What a speaking test of the word shows: its characters and pinyin ("pinyin") until
+        speaking is known (consolidation KNOWN: two right days), then its characters alone
+        ("hanzi"), or periodically its English meaning ("meaning") for active Mandarin production
+        on unambiguous words."""
+        mem = self.store.memory(wid, "speak")
+        if mem.consolidation < KNOWN:
+            return "pinyin"
+        if (self.settings.test_meaning and self.store.known_count() >= 15
+                and self.store.clear_from(wid, "meaning") and random.random() < 0.35):
+            return "meaning"
+        return "hanzi"
 
     def _shown(self, wid: str, direction: str) -> str:
-        """A test's `prompt`: what a writing or a speaking test of the word shows."""
-        return {"write": self._prompt, "speak": self._spoken_from}.get(direction, lambda _wid: "both")(wid)
+        """A test's `prompt`: what a reading, writing or speaking test of the word shows."""
+        return {"read": self._read_prompt, "write": self._prompt, "speak": self._spoken_from}.get(
+            direction, lambda _wid: "both"
+        )(wid)
 
     def preview(self, step: Step, score: float, direction: str | None = None, counted: bool = True) -> Outcome:
         """What answer_group will make of a try with this score: a try not `counted` (a character
@@ -730,10 +785,10 @@ class Session:
         return max(1, math.isqrt(sum(1 for m in self.store.all_memory() if m.learned)))
 
     def _most(self, direction: str) -> int:
-        """The most tests a page of tests in this direction holds: max_group(), PAD_CHARS at most
-        for writing (words of one character) and SAID_MAX for speaking, and one group of similar
-        words."""
-        return {"similar": 1, "write": min(PAD_CHARS, self.max_group()),
+        """The most tests a page of tests in this direction holds: capped at 4 for reading,
+        PAD_CHARS at most for writing (words of one character) and SAID_MAX for speaking, and one
+        group of similar words."""
+        return {"similar": 1, "read": min(4, self.max_group()), "write": min(PAD_CHARS, self.max_group()),
                 "speak": min(SAID_MAX, self.max_group())}.get(direction, self.max_group())
 
     def group(self) -> list[Step]:
@@ -906,7 +961,7 @@ class Session:
                         again.append((RIGHT_GAP, Step("test", step.ref, direction=turn,
                                                       prompt=self._shown(step.ref, turn))))
                     if step.ref in self.held:
-                        released.append(self.held.pop(step.ref))
+                        self._held_on_mixup.add(step.ref)
                     outcomes.append(Outcome(False, None, memory=self.store.memory(step.ref, direction)))
                     continue
                 mem, passed = self._plan(step, float(a.score), direction)
@@ -916,6 +971,21 @@ class Session:
                 self.store.save_memory(mem, direction)
                 if direction == "write":
                     credited += self._credit(step.ref, a.chars, on_page)
+                # Cross-skill reading boost: passing hanzi-only speaking or meaning-only writing gently
+                # extends near-due reading spacing when reading is not already queued/held.
+                if (passed and not step.practice
+                        and ((direction == "speak" and step.prompt == "hanzi")
+                             or (direction == "write" and step.prompt == "meaning"))
+                        and step.ref not in self.held
+                        and not any(st.kind == "test" and st.ref == step.ref and st.direction == "read"
+                                    for st in self.queue[len(steps):])):
+                    rmem = self.store.memory(step.ref)
+                    if (rmem is not None and rmem.learned and rmem.last_day != self.day
+                            and not self.store.tried(step.ref, self.day, "read")
+                            and THRESHOLD <= rmem.score(self.day) < THRESHOLD + 0.12):
+                        update(rmem, self.store.tries(step.ref, self.day, "read"), 0.95, self.day, practice=True)
+                        self.store.record_attempt(step.ref, self.day, 0.95, practice=True, via=f"{direction}:boost")
+                        self.store.save_memory(rmem, "read")
                 gap = RIGHT_GAP if right(a.score, lower_mark(direction)) else WRONG_GAP
                 before = len(again)
                 if not step.practice and direction != "similar" and self._learning(step.ref):
@@ -1100,7 +1170,11 @@ class Session:
             self.store.mark_sentence_seen(step.ref, self.day)
             if typed is not None:
                 self.store.record_sentence_try(step.ref, self.day, typed, mark, accepted, score, grader)
+            unresolved_tones = ({m.word_id for m in self.store.tone_mistakes(self.day, days=14) if m.right_since == 0}
+                                if credit else set())
             for wid in dict.fromkeys(credit):
+                if wid in unresolved_tones:
+                    continue
                 mem = self.store.memory(wid)
                 if mem is None or not mem.learned:
                     continue
@@ -1118,7 +1192,11 @@ class Session:
             self.store.mark_news_seen(step.ref, self.day, count_towards_daily=True)
             if typed is not None:
                 self.store.record_news_try(step.ref, self.day, typed, mark, accepted, score, grader)
+            unresolved_tones = ({m.word_id for m in self.store.tone_mistakes(self.day, days=14) if m.right_since == 0}
+                                if credit else set())
             for wid in dict.fromkeys(credit):
+                if wid in unresolved_tones:
+                    continue
                 mem = self.store.memory(wid)
                 if mem is None or not mem.learned:
                     continue
@@ -1135,8 +1213,12 @@ class Session:
     def learn_more(self, n: int) -> None:
         """Queue `n` extra new words immediately, sorting their intro pages ahead of any tests in
         the rebuilt round. Keeps `completed_at` intact so today's streak and return timer are preserved."""
-        self.store.add_extra_new(self.day, n)
-        self.build()
+        with self.store.transaction():
+            introduced = len(self.store.introduced_on(self.day))
+            _done, _sent, extra = self.store._peek_day_row(self.day)
+            deficit = max(0, introduced - (self.settings.new_per_day + extra))
+            self.store.add_extra_new(self.day, n + deficit)
+            self.build()
         self.tail_built = True  # the sentences were already done today
         self.queue.sort(key=lambda st: st.kind != "intro")  # stable: the rest keep their order
 

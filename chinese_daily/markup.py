@@ -50,7 +50,7 @@ PRONUNCIATION = (
 )
 CHECK, CHECK_ANYWAY = "Check  ⏎", "Check anyway  ⏎"
 GIVE_UNTIL = 2  # days of unaided writing before a character stops starting with given strokes
-WHOLE_FROM = 2  # days of unaided writing before a character is drawn whole
+WHOLE_FROM = 3  # days of unaided writing before a character is drawn whole (leaves a blank-box autocorrect bridge day)
 MEANING_BOXES = ("meaning", "another meaning", "a third meaning")
 UNSURE = 0.75  # speaking results name the least-sure part below this confidence
 
@@ -450,7 +450,9 @@ class Answer:
     mixed: tuple[tuple[str, str], ...] = ()
     step: object = None
     attempt_id: int | None = None
+    hear_id: int | None = None
     whole_missed: dict[str, str | None] = field(default_factory=dict)
+    looked_like: tuple[str, str] | None = None  # (hanzi, pinyin) if a reading miss matched a look-alike character
 
     @property
     def pinyin_asked(self) -> bool:
@@ -546,6 +548,7 @@ class SentenceTry:
     score: float = 0.0
     grader: str = translation.WORDS
     asked: int | None = None
+    mistakes: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -581,7 +584,8 @@ class Gap:
     picked: str | None = None
     drawing: DrawingResult | None = None
     read_as: str = ""
+    accepted: bool = False
 
     @property
     def right(self) -> bool:
-        return self.picked in self.fits
+        return self.accepted or self.picked in self.fits

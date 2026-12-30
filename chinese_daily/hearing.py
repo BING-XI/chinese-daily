@@ -191,18 +191,35 @@ def _contrast_weights(pairs: list[tuple[int, int]], contrast: tuple[int, int],
     return weights
 
 
+# Voices whose cloned clips had substantially lower learner intelligibility in telemetry;
+# kept as a fallback only when no other voice exists for a word.
+DEPRIORITISED_VOICES = frozenset({"cloned-Luilui6666"})
+
+
 def pick(store, day: date, avoid: set[str] = frozenset(), pair: tuple[int, int] | None = None,
          rng: random.Random | None = None, contrast: tuple[int, int] | None = None) -> Clip | None:
     """A clip for a question on hearing: of `pair` if given, else of a pair drawn by its share of
     wrong answers, and with `contrast` only a pair a question offering those two tones can be
-    asked on (`fits`); of a word not in `avoid` and asked least today; in one of its voices. None
-    if no clip fits."""
+    asked on (`fits`); in 5-tone mode too, prefers clips whose fourth tones clearly fall (`falls`),
+    falling back only if a pair would otherwise have none; of a word not in `avoid` and asked least
+    today; in one of its clearer voices. None if no clip fits."""
     rng = rng or random.Random()
     by_pair: dict[tuple[int, int], dict[str, list[Clip]]] = defaultdict(lambda: defaultdict(list))
+    fallback_by_pair: dict[tuple[int, int], dict[str, list[Clip]]] = defaultdict(lambda: defaultdict(list))
     for c in usable(store):
-        if (c.word_id not in avoid and (pair is None or c.pair == pair)
-                and (contrast is None or fits(c, contrast))):
+        if c.word_id in avoid or (pair is not None and c.pair != pair):
+            continue
+        if contrast is not None:
+            if fits(c, contrast):
+                by_pair[c.pair][c.word_id].append(c)
+        elif falls(c):
             by_pair[c.pair][c.word_id].append(c)
+        else:
+            fallback_by_pair[c.pair][c.word_id].append(c)
+    if contrast is None:
+        for p_key, words_map in fallback_by_pair.items():
+            if p_key not in by_pair:
+                by_pair[p_key] = words_map
     if not by_pair:
         return None
     tally, _ = tallies(store, day)
@@ -214,7 +231,8 @@ def pick(store, day: date, avoid: set[str] = frozenset(), pair: tuple[int, int] 
     words = by_pair[chosen]
     least = min(asked.get(wid, 0) for wid in words)
     wid = rng.choice(sorted(wid for wid in words if asked.get(wid, 0) == least))
-    return rng.choice(words[wid])
+    pool = [c for c in words[wid] if c.voice not in DEPRIORITISED_VOICES] or words[wid]
+    return rng.choice(pool)
 
 
 def fixed(pinyin: str, hanzi: str = "") -> bool:

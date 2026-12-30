@@ -120,7 +120,9 @@ def test_exclusions_optional_uses_and_added_meaning_migration(tmp_path):
     yao = store.word("L1-0423")
     assert mn.check(yao.answers(), "if") and yao.optional[-1] is True
     liang = store.word("L1-0215")
-    assert liang.required_uses == 2 and store.uses_required(liang) == 2 and mn.check(liang.answers(), "liang")
+    assert liang.required_uses == 2 and store.uses_required(liang) == 1 and mn.check(liang.answers(), "liang")
+    store.learn("L1-0215", store.study_day(), days=4)
+    assert store.uses_required(liang) == 2
     # User-added meanings on a folded entry migrate cleanly to the canonical word on store open
     store.db.execute("INSERT INTO added_meanings VALUES ('L2-0589', 'a whack', '2026-12-05')")
     store.db.commit()

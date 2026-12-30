@@ -949,13 +949,15 @@ def test_enter_on_writing_and_word_list_space_and_info_dialog_space(app, tmp_pat
     win._space()
     assert win.page == "words"
 
-    # Guide & PinyinHelp subclass InfoDialog and close on Space
+    # Guide & PinyinHelp subclass InfoDialog: Space scrolls instead of closing, Enter/Esc close
     for dlg in (guide.Guide(win.settings, win), pinyin_help.PinyinHelp(FakeSpeech(), win)):
         assert isinstance(dlg, InfoDialog)
         dlg.show()
         dlg.activateWindow()
         QApplication.processEvents()
         QApplication.sendEvent(dlg, QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.NoModifier))
+        assert dlg.isVisible()
+        dlg.accept()
         assert not dlg.isVisible()
 
 

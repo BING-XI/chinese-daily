@@ -21,7 +21,7 @@ id = "L1-0067"  # 的
 text = "'s; of"
 example = "我的书"
 english = "my book"
-accept = ["possessive"]
+accept = ["possessive", "belonging to"]
 drop_glosses = true
 
 [[meaning]]
@@ -75,7 +75,7 @@ id = "L1-0455"  # 在
 text = "-ing, right now"
 example = "我在吃饭。"
 english = "I'm eating."
-accept = ["ing", "in progress", "doing"]
+accept = ["ing", "in progress", "doing", "currently"]
 
 [[meaning]]
 id = "L1-0034"  # 不
@@ -178,6 +178,7 @@ id = "L1-0232"  # 没
 text = "to not have; no"
 example = "没钱"
 english = "no money"
+accept = ["don't have", "doesn't have", "haven't got", "not have"]
 
 [[meaning]]
 id = "L1-0254"  # 那
@@ -284,6 +285,7 @@ id = "L1-0056"  # 打
 text = "to play; to make (a call)"
 example = "打电话"
 english = "to make a phone call"
+accept = ["to call", "call", "make a call", "make a phone call"]
 
 [[meaning]]
 id = "L1-0056"  # 打, the preposition (L5-0153, folded into this)
@@ -481,7 +483,7 @@ id = "L1-0315"  # 上
 text = "last; previous"
 example = "上个月"
 english = "last month"
-accept = ["preceding", "former", "the last"]
+accept = ["preceding", "former", "the last", "prior"]
 
 [[meaning]]
 id = "L1-0132"  # 还
@@ -516,7 +518,7 @@ id = "L1-0400"  # 想
 text = "to want to; would like to"
 example = "我想去中国。"
 english = "I'd like to go to China."
-accept = ["want", "would like", "wish", "feel like", "desire"]
+accept = ["want", "would like", "wish", "feel like", "desire", "intend to", "intend"]
 
 [[meaning]]
 id = "L1-0400"  # 想
@@ -544,7 +546,7 @@ id = "L1-0236"  # 没有
 text = "to not have; there isn't"
 example = "我没有钱。"
 english = "I haven't got any money."
-accept = ["haven't got", "without", "there is no", "no", "doesn't exist", "not have"]
+accept = ["haven't got", "without", "there is no", "no", "doesn't exist", "not have", "don't have", "doesn't have"]
 
 [[meaning]]
 id = "L1-0236"  # 没有
@@ -719,7 +721,7 @@ id = "L1-0476"  # 中
 text = "in; among; during"
 example = "三个人中，他最高。"
 english = "Of the three, he's the tallest."
-accept = ["within", "inside", "while", "out of"]
+accept = ["within", "inside", "while", "out of", "between"]
 
 [[meaning]]
 id = "L1-0134"  # 还有
@@ -854,7 +856,7 @@ id = "L2-0209"  # 过去
 text = "to go over; to pass by"
 example = "你过去看看。"
 english = "Go over and have a look."
-accept = ["go over there", "pass", "go across", "pass by"]
+accept = ["go over there", "pass", "go across", "pass by", "cross over"]
 
 [[meaning]]
 id = "L2-0207"  # 过来
@@ -1121,7 +1123,7 @@ id = "L2-0210"  # 过 guo (the verb guò is L1-0131)
 text = "have done before; ever"
 example = "我去过北京。"
 english = "I have been to Beijing."
-accept = ["have been", "have done", "before", "experience", "experienced", "have ever"]
+accept = ["have been", "have done", "before", "experience", "experienced", "have ever", "already done before", "done before"]
 
 # Canonical multi-use entries whose later HSK duplicates are folded into them (content/listed_twice.toml).
 # Secondary, literary, slang, and measure-word uses are marked `optional = true` so they are shown
@@ -2282,7 +2284,7 @@ id = "L1-0124"  # 工作
 text = "job"
 example = "我找到工作了。"
 english = "I've found a job."
-accept = ["occupation", "employment"]
+accept = ["occupation", "employment", "labour", "labor"]
 
 [[meaning]]
 id = "L1-0291"  # 前
@@ -2330,7 +2332,7 @@ id = "L1-0445"  # 有些
 text = "some"
 example = "有些人不喜欢吃辣。"
 english = "Some people don't like spicy food."
-accept = ["certain"]
+accept = ["certain", "a few", "few"]
 
 [[meaning]]
 id = "L1-0445"  # 有些
@@ -2606,3 +2608,17 @@ text = "to focus on; to have one's eye on"
 example = "我们应该着眼于未来。"
 english = "We should focus on the future."
 accept = ["to keep in mind", "to look to", "to aim at", "to center on", "to centre on"]
+
+# Extra accepted synonyms without replacing dictionary display.
+
+[[meaning]]
+id = "L1-0335"  # 事
+accept = ["business"]
+
+[[meaning]]
+id = "C-欢"  # 欢
+accept = ["joy"]
+
+[[meaning]]
+id = "L4-0317"  # 好 hào
+accept = ["to tend to", "tend to", "take an interest in"]

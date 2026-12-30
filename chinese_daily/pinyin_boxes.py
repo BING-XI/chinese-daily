@@ -236,6 +236,7 @@ class PinyinBoxes(QWidget):
         for i, (s, k) in enumerate(zip(self.syllables, self.tones)):
             typed, _ = py._letters_and_tones(py._normalise(s.text().strip()))
             missing = (i not in self.linked and i < len(expected) and typed and not k.text()
+                       and expected[i].tone != py.NEUTRAL
                        and py.Syllable(typed, None).plain == expected[i].plain)
             _mark(k, bool(missing))
             found = found or bool(missing)
@@ -337,6 +338,10 @@ class PinyinBoxes(QWidget):
             if text in NEXT:
                 if nxt is not None:
                     self._go(nxt)
+                elif self.after is not None:
+                    self._go(self.after)
+                    if text in "'’":
+                        QApplication.sendEvent(self.after, event)
                 return True
             letters = self.syllables[box.index]
             if (self.erhua and text.lower() == "r" and box.index == len(self.syllables) - 1
@@ -370,6 +375,8 @@ class PinyinBoxes(QWidget):
             after = self._next_syllable(last)
             if after is not None:
                 self._go(after)
+            elif text == " " and self.after is not None and box.text().strip():
+                self._go(self.after)
             return True
         return False
 

@@ -814,7 +814,12 @@ words = [
     ["L1-0205", "来", "To come, towards the speaker. It can stand alone (他来了: he has come) or take the place (你来北京吗？ are you coming to Beijing?)."],
     ["L1-0206", "来到", "来 followed by 到, which stresses getting there: to arrive at a place, always named after it (我们来到了北京: we arrived in Beijing; 欢迎来到中国: welcome to China)."],
 ]
-examples = []
+examples = [
+    ["他已经[来]了。", "Tā yǐjīng [lái] le.", "He has already come."],
+    ["你明天[来]吗？", "Nǐ míngtiān [lái] ma?", "Are you coming tomorrow?"],
+    ["欢迎[来到]中国。", "Huānyíng [láidào] Zhōngguó.", "Welcome to China."],
+    ["我们终于[来到]了北京。", "Wǒmen zhōngyú [láidào] le Běijīng.", "We finally arrived in Beijing."],
+]
 
 [[group]]
 id = "people"
@@ -823,7 +828,12 @@ words = [
     ["L1-0305", "人", "A person, or people; it is the word to use with numbers and with 很多: 三个人 (three people), 很多人 (a great many people)."],
     ["L2-0463", "人们", "People in general, as a group (人们都喜欢他: everybody likes him). It is not used with numbers or with 很多: ‘a great many people’ is 很多人, never 很多人们."],
 ]
-examples = []
+examples = [
+    ["教室里有三个[人]。", "Jiàoshì lǐ yǒu sān gè [rén].", "There are three people in the classroom."],
+    ["这儿有很多[人]。", "Zhèr yǒu hěn duō [rén].", "There are a lot of people here."],
+    ["[人们]都喜欢好天气。", "[Rénmen] dōu xǐhuan hǎo tiānqì.", "People all like good weather."],
+    ["现在[人们]常常用手机。", "Xiànzài [rénmen] chángcháng yòng shǒujī.", "Nowadays people often use mobile phones."],
+]
 
 [[group]]
 id = "have-still"
@@ -832,4 +842,9 @@ words = [
     ["L1-0441", "有", "To have (我有一个哥哥: I have an older brother), and ‘there is’ (桌子上有一本书: there is a book on the table)."],
     ["L1-0134", "还有", "还 followed by 有: there is still some, or there is more (还有吗？ is there any more?). Between two things it means ‘and also’ (我买了苹果，还有香蕉: I bought apples, and bananas too)."],
 ]
-examples = []
+examples = [
+    ["我[有]一个哥哥。", "Wǒ [yǒu] yī gè gēge.", "I have an older brother."],
+    ["桌子上[有]一本书。", "Zhuōzi shang [yǒu] yī běn shū.", "There is a book on the table."],
+    ["请问，[还有]茶吗？", "Qǐngwèn, [háiyǒu] chá ma?", "Excuse me, is there any tea left?"],
+    ["我买了苹果，[还有]香蕉。", "Wǒ mǎi le píngguǒ, [háiyǒu] xiāngjiāo.", "I bought apples, and bananas too."],
+]

@@ -13,7 +13,7 @@ groups = [
     "找我", "拔拨", "折拆", "待持特", "汗汁", "厉历", "晴睛", "很狠", "洋样", "坐座", "处外", "儿几",
     "旦且", "斤斥", "采彩", "进近", "远运", "情请清", "编遍", "辩辨辫", "析折", "冶治", "杨扬", "枪抢",
     "换挽", "苦若", "未朱", "爪瓜", "季李", "卷券", "伏优", "堆推", "沮泪", "叨叼", "烁炼", "堤提",
-    "乎平", "塔搭", "迪迫", "垮挎", "天无", "坑抗", "骇孩", "厅斤",
+    "乎平", "塔搭", "迪迫", "垮挎", "天无", "坑抗", "骇孩", "厅斤", "着看真", "间前",
 ]
 
 # What tells apart the characters of a group that sound or mean alike as well as look alike, where
@@ -35,3 +35,12 @@ groups = [
 [notes."采彩"]
 "采" = "Both are cǎi. 采 is a hand (爫) picking from a tree (木): to pick or gather, as in 采访 (to interview, to gather news), 采用 (to adopt) and 采取 (to take, of steps or measures)."
 "彩" = "彩 is 采 with brushstrokes (彡) beside it: colour, as in 彩色 (in colour), 彩虹 (rainbow) and 精彩 (brilliant)."
+
+[notes."着看真"]
+"着" = "着 (zhe) has a tilted sheep top (羊 without its foot) over 目 (eye). It follows a verb to mark an ongoing state: 看着 (looking), 坐着 (sitting), 拿着 (holding)."
+"看" = "看 (kàn) is a hand (手) held above an eye (目) looking into the distance: to look, to watch, to read, as in 看书 (to read) and 看见 (to see)."
+"真" = "真 (zhēn) has 十 on top, 目 in the middle with three inner strokes, and a long base 一 over two legs 八: true, real, really, as in 真的 (really)."
+
+[notes."间前"]
+"间" = "间 (jiān) is a doorway (门) framing the sun (日): a room, space between, or span of time, as in 时间 (time), 房间 (room) and 中间 (middle)."
+"前" = "前 (qián) has 丷 over 一, then 月 on the left and a knife (刂) on the right: front, ahead, before, as in 前面 (in front) and 以前 (before)."
