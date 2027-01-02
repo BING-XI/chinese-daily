@@ -3014,3 +3014,51 @@ def test_the_copy_page_reads_its_character_out_as_it_opens(app, tmp_path, monkey
         win._next()
         assert win.direction == "copy" and said == [clips]
 
+
+def test_wrong_written_character_shows_full_character_card_on_results_page(app, tmp_path, monkeypatch):
+    """When a writing test is written or read as another character (such as 做 written as 怎),
+    the results page includes the wrong character's pinyin, meaning, stroke diagram, etymology, and
+    learned words containing it — and removes the wrong-character card if the writing is accepted."""
+    from datetime import timedelta
+
+    from chinese_daily.widgets import StrokeAnimation
+
+    shown_by(monkeypatch, "both")
+    store, win = lesson(app, tmp_path, monkeypatch, [])
+    day = store.study_day()
+    zuo = store.db.execute("SELECT id FROM c.words WHERE hanzi = '做'").fetchone()[0]
+    zenme = store.db.execute("SELECT id FROM c.words WHERE hanzi = '怎么'").fetchone()[0]
+    store.learn(zuo, day - timedelta(days=12), half_life=3, days=5)
+    store.learn(zuo, day - timedelta(days=12), half_life=3, days=5, direction="write")
+    store.learn(zenme, day, half_life=30, days=5)
+    store.learn(zenme, day, half_life=30, days=5, direction="write")
+    reliably(store, "做")
+    win.session = None
+    win.prepare()
+    win.start()
+    assert win.direction == "write" and win.tested[0].hanzi == "做" and win.pad.whole == {0}
+
+    # Draw 怎 (9 strokes, closer to 怎 than 做's 11) with FakeReader("怎") -> Written as 怎 (mixed)
+    win.pad.reader = FakeReader("怎")
+    for median in store.strokes("怎").medians:
+        draw(win.pad, 0, median)
+    win.pad.finish_word(0)
+    win.shown_at -= 2.0
+    win._check()
+    [r] = win.results
+    assert r.mixed == (("做", "怎"),)
+    import re
+
+    plain = re.sub(r"<[^>]+>", "", page_text(win))
+    assert "Written as" in plain and "怎" in plain and "zěn" in plain and "how" in plain
+    assert "怎么" in plain and "In your words:" in plain
+    # Two StrokeAnimation widgets: one for 做 and one for 怎
+    anims = win.scroll.widget().findChildren(StrokeAnimation)
+    assert len(anims) == 2
+
+    # Accepting the writing clears the wrong-character breakdown card
+    win.accept_meaning()
+    anims_after = win.scroll.widget().findChildren(StrokeAnimation)
+    assert len(anims_after) == 1 and "(accepted)" in page_text(win)
+
+

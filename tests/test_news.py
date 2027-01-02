@@ -297,3 +297,67 @@ def test_legacy_pending_words_table_does_not_break_learn_more(tmp_path):
     s.learn_more(1)
     assert s.queue and s.queue[0].kind == "intro"
     assert s.queue[0].ref not in ("L6-0800", "I001", "NONEXISTENT")
+
+
+def test_news_grading_passes_inline_glosses_and_course_meanings(app, env):
+    from PySide6.QtCore import QObject, Signal
+
+    store, settings = env
+    settings.grading_model = "qwen4-35b-a3b"
+    day = store.study_day()
+    for hanzi in ("他", "在", "的"):
+        row = store.db.execute("SELECT id FROM c.words WHERE hanzi=? ORDER BY ord LIMIT 1", (hanzi,)).fetchone()
+        assert row is not None
+        store.learn(row[0], day)
+
+    store.save_news_sentences([{
+        "zh": "他在节目中分享了华为鸿蒙系统的诞生。",
+        "en": "On the show, he shared how Huawei's HarmonyOS system came into being.",
+        "source": "量子位",
+        "glosses": {"节目": "show", "诞生": "birth, origin"},
+    }])
+
+    class RecordingMarker(QObject):
+        graded = Signal(int, object)
+        enriched = Signal(int, str, object)
+
+        def __init__(self):
+            super().__init__()
+            self.asked = []
+
+        def available(self):
+            return True
+
+        def prepare(self, zh, en):
+            pass
+
+        def enrich(self, nid, zh, unknown_words):
+            return False
+
+        def ask(self, zh, en, typed, *, glosses=None, meanings=None):
+            self.asked.append((zh, en, typed, glosses, meanings))
+            return len(self.asked)
+
+    marker = RecordingMarker()
+    win = LessonWindow(store, settings, QuietSpeech(), marker=marker)
+    win.resize(900, 820)
+    win.prepare()
+    win.show_news_reader()
+    assert win.news_item is not None and win.sentence_box is not None
+
+    win.sentence_box.setText("On the show he shared Huawei's HarmonyOS system origins")
+    win.shown_at = 0.0
+    win._check_news()
+    assert len(marker.asked) == 1
+    _zh, _en, _typed, got_glosses, got_meanings = marker.asked[0]
+    assert got_glosses.get("诞生") == "birth, origin"
+    assert got_glosses.get("节目") == "show"
+    assert "他" in got_meanings and "他" not in got_glosses
+
+    # Listen-first mode hides inline glosses until peeked
+    win.listen_first = True
+    win._sentence_peeked = False
+    hid_glosses, hid_meanings = win._news_grade_context()
+    assert hid_glosses == {}
+    assert "他" in hid_meanings
+    win.close()

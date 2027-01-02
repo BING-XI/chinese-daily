@@ -87,26 +87,27 @@ SCORES = (
 )
 
 KEYS = [
-    ("Enter, Space", "the main button of the page (Space scrolls on the word list)"),
-    ("R", "play the audio again"),
+    ("Enter, Space", "the main button of the page (Space and Shift+Space scroll on long pages)"),
+    ("Up, Down", "move cursor to the start or end of a text box, or scroll on other pages"),
+    ("R", "play the audio again (Ctrl+R while typing in a text box)"),
     ("A", "accept your answer"),
     ("Shift+A", "add your meaning to the word"),
     ("1–9", "accept a card on a group result"),
-    ("1 to 5", "choose a tone, or pick a word in a comparison"),
+    ("1 to 5", "choose a tone (0 also enters neutral tone), or pick a word in a comparison"),
     ("Alt+Left, Alt+Right", "move back and forward through recent pages"),
-    ("Backspace", "undo a freehand stroke, remove a tone, or say a word again"),
-    ("Ctrl+Z, Ctrl+Shift+Z", "undo or redo a freehand stroke or tone choice"),
+    ("Backspace", "undo a freehand stroke, remove a tone or comparison pick, or say a word again"),
+    ("Ctrl+Z, Ctrl+Shift+Z", "undo or redo text, a freehand stroke, or a tone choice (Ctrl+Y also redoes)"),
     ("P", "play your recording"),
     ("W", "open the word list, including between tests in a round"),
     ("N", "open the glossed Chinese news reader"),
-    ("C, T, V, M", "pronunciation tabs: Course, Tones, Sounds, Tone mistakes"),
-    ("H", "start hearing practice on the Tones page or a course lesson"),
+    ("C, T, V, M", "pronunciation pages: Pronunciation, Tone drills, Sounds guide, Tone mistakes"),
+    ("H", "start hearing practice on Tone drills, Pronunciation, or a lesson's notes page"),
     ("S", "open Settings"),
     ("K", "keep going with another round from the done page"),
     ("G", "open this guide"),
     ("F1, ?", "open the pinyin explainer"),
     ("Ctrl+F", "jump to search in the word list"),
-    ("Esc", "hide the window while keeping your place"),
+    ("Esc", "go back from subpages, stop a drill, cancel Settings, or hide the window"),
 ]
 
 

@@ -409,11 +409,23 @@ def say_next(store, unit: Unit, avoid: set[str] = frozenset(), rng: random.Rando
     return rng.choice(humans or pool)
 
 
+def say_tone_eval(tone: int, said) -> tuple[bool, float]:
+    """Evaluate a single spoken syllable for a tone unit, returning (ok, score_probability).
+    For full tones (1–4), normalises across the four full tones so word-final neutral bleed
+    cannot contradict a green speaking grade; for Tone 5, uses the raw neutral probability."""
+    if len(said.tones) != 5:
+        return False, 0.0
+    if tone in (1, 2, 3, 4):
+        full = sum(said.tones[:4])
+        share = (said.tones[tone - 1] / full) if full > 1e-6 else 0.0
+        return bool(said.tone_ok and share >= SAY_SURE), share
+    likely = said.tones[tone - 1]
+    return bool(likely >= SAY_SURE), likely
+
+
 def say_right(unit: Unit, heard) -> bool:
-    """Whether a word said counts as right for the unit (see docs/speaking.md): for full tones
-    (1-4), every syllable in the unit's tone must pass `said.tone_ok` and have >= SAY_SURE share
-    among the four full tones (so word-final neutral probability cannot contradict a green
-    speaking grade); for Tone 5, raw Tone-5 probability >= SAY_SURE; for sounds, sound_ok."""
+    """Whether a word said counts as right for the unit (see docs/speaking.md): uses
+    `say_tone_eval` for tones and `initial_ok`/`final_ok` for sounds."""
     word = ph.word_sounds(heard.pinyin) if heard.found else None
     if not word or len(word) != len(heard.syllables):
         return False
@@ -421,12 +433,7 @@ def say_right(unit: Unit, heard) -> bool:
     for sounds, said in zip(word, heard.syllables):
         if unit.kind == "tone":
             if sounds.tone == unit.tone:
-                if unit.tone in (1, 2, 3, 4) and len(said.tones) == 5:
-                    full = sum(said.tones[:4])
-                    share = (said.tones[unit.tone - 1] / full) if full > 1e-6 else 0.0
-                    marks.append(said.tone_ok and share >= SAY_SURE)
-                else:
-                    marks.append(len(said.tones) == 5 and said.tones[unit.tone - 1] >= SAY_SURE)
+                marks.append(say_tone_eval(unit.tone, said)[0])
         elif unit.kind == "initial":
             if sounds.initial == unit.label:
                 marks.append(said.initial_ok)

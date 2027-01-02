@@ -92,7 +92,7 @@ class TrayApp:
     def open_settings(self) -> None:
         """The settings page in the lesson window (which changes self.settings in place)."""
         self.window.open()
-        self.window.render_settings()
+        self.window.open_settings()
 
     def _shutdown_workers(self) -> None:
         if self._shutting_down:

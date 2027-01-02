@@ -258,6 +258,11 @@ class PinyinBoxes(QWidget):
         k = boxes.index(box)
         return boxes[k - 1] if k else None
 
+    def _after(self, box: _Box) -> _Box | None:
+        boxes = self.boxes()
+        k = boxes.index(box)
+        return boxes[k + 1] if k + 1 < len(boxes) else None
+
     def _next_syllable(self, i: int) -> _Box | None:
         """Where the next syllable after i typed into is typed (its box, or the tone box of one given
         without its tone), if there is one."""
@@ -311,7 +316,40 @@ class PinyinBoxes(QWidget):
             self.setFocus()
             self.edited.emit()
             return True
-        if event.key() == Qt.Key_Backspace and box.cursorPosition() == 0 and not box.hasSelectedText():
+        mods = event.modifiers()
+        key = event.key()
+        if key in (Qt.Key_Up, Qt.Key_Down) and mods in (Qt.NoModifier, Qt.ShiftModifier):
+            if mods & Qt.ShiftModifier:
+                box.home(True) if key == Qt.Key_Up else box.end(True)
+            else:
+                boxes = self.boxes()
+                if boxes:
+                    target = boxes[0] if key == Qt.Key_Up else boxes[-1]
+                    target.setFocus()
+                    target.home(False) if key == Qt.Key_Up else target.end(False)
+            return True
+        if mods == Qt.NoModifier and not box.hasSelectedText():
+            if key == Qt.Key_Left and box.cursorPosition() == 0:
+                if (before := self._before(box)) is not None:
+                    self._go(before)
+                    return True
+            elif key == Qt.Key_Right and box.cursorPosition() == len(box.text()):
+                if (after := self._after(box)) is not None:
+                    after.setFocus()
+                    after.home(False)
+                    return True
+            elif key == Qt.Key_Home and box.cursorPosition() == 0:
+                boxes = self.boxes()
+                if boxes and boxes[0] is not box:
+                    boxes[0].setFocus()
+                    boxes[0].home(False)
+                    return True
+            elif key == Qt.Key_End and box.cursorPosition() == len(box.text()):
+                boxes = self.boxes()
+                if boxes and boxes[-1] is not box:
+                    self._go(boxes[-1])
+                    return True
+        if key == Qt.Key_Backspace and box.cursorPosition() == 0 and not box.hasSelectedText():
             if box.tone and box.text():
                 box.clear()
                 self._on_edited()

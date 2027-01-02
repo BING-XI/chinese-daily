@@ -8,6 +8,7 @@ import threading
 import time
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout
 
 from . import meaning as mn
@@ -53,10 +54,10 @@ class ReadingMixin:
         self._sentence_peeked = True
         if self.news_item is not None and not self.revealed:
             typed = self.sentence_box.text() if self.sentence_box is not None else ""
-            self._render_news_item(self.news_item, standalone=self.news_standalone, keep_typed=typed)
+            self._render_news_item(self.news_item, standalone=self.news_standalone, keep_typed=typed, autoplay=False)
         elif self.sentence is not None and not self.revealed:
             typed = self.sentence_box.text() if self.sentence_box is not None else ""
-            self._render_sentence_card(self.sentence, keep_typed=typed)
+            self._render_sentence_card(self.sentence, keep_typed=typed, autoplay=False)
 
     def _inspect_glossed_token(self, tok) -> None:
         """Open Word Detail for a known course word, or a compact lookup popover with 'Learn next'
@@ -74,7 +75,7 @@ class ReadingMixin:
                 else (lambda: self._show_sentence(play=False)) if self.sentence is not None
                 else self.render_home
             )
-            self.render_word(wid, back=back_fn)
+            self.render_word(wid, back=back_fn, from_round=(self.page == "lesson"))
             return
         dlg = QDialog(self)
         dlg.setWindowTitle(getattr(tok, "text", "Word"))
@@ -94,6 +95,7 @@ class ReadingMixin:
             lay.addWidget(label(html.escape(gloss), 12.5, MUTED, align=Qt.AlignCenter))
         if wid:
             self._centred(lay, self._audio_button("word", wid, shortcut=False))
+            QShortcut(QKeySequence("R"), dlg, activated=lambda wid=wid: self._play_audio("word", wid))
         # Show brief component breakdown for characters
         chars = [c for c in dict.fromkeys(text) if self.store.char(c)]
         if chars:
@@ -115,6 +117,7 @@ class ReadingMixin:
             queued = self.store.is_queued(wid)
             qbtn = QPushButton("Queued for next new words  ✓" if queued else "Learn next")
             qbtn.setFont(t.font(10.5, bold=not queued))
+            qbtn.setAutoDefault(False)
             if not queued:
                 qbtn.setObjectName("primary")
 
@@ -123,10 +126,12 @@ class ReadingMixin:
                     self.store.unqueue_word(wid)
                     qbtn.setText("Learn next")
                     qbtn.setObjectName("primary")
+                    qbtn.setFont(t.font(10.5, bold=True))
                 else:
                     self.store.queue_word(wid)
                     qbtn.setText("Queued for next new words  ✓")
                     qbtn.setObjectName("")
+                    qbtn.setFont(t.font(10.5, bold=False))
                 qbtn.style().unpolish(qbtn)
                 qbtn.style().polish(qbtn)
 
@@ -134,6 +139,7 @@ class ReadingMixin:
             row.addWidget(qbtn)
         close_btn = QPushButton("Close")
         close_btn.setFont(t.font(10.5))
+        close_btn.setDefault(True)
         close_btn.clicked.connect(dlg.accept)
         row.addWidget(close_btn)
         lay.addLayout(row)
@@ -152,7 +158,7 @@ class ReadingMixin:
         self._sentence_peeked = False
         self._render_sentence_card(sent)
 
-    def _render_sentence_card(self, sent, *, keep_typed: str = "") -> None:
+    def _render_sentence_card(self, sent, *, keep_typed: str = "", autoplay: bool = True) -> None:
         self.revealed = False
         lay = self._page()
         self._centred(
@@ -162,6 +168,7 @@ class ReadingMixin:
         lay.addStretch(2)
         tokens = self._sentence_glossed_tokens(sent)
         has_unknown = any(not tok.known for tok in tokens)
+        key_hint = "Ctrl+R" if self.settings.test_meaning else "R"
         if self.listen_first and not self._sentence_peeked:
             veil = ClickRow()
             veil.setObjectName("tint")
@@ -170,7 +177,7 @@ class ReadingMixin:
             vl.setSpacing(6)
             vl.addWidget(label("Listen first", 16, INK, bold=True, align=Qt.AlignCenter))
             vl.addWidget(label(
-                "Press R to hear the sentence, then type what you understood — or click here to show Chinese.",
+                f"Press {key_hint} to hear the sentence, then type what you understood — or click here to show Chinese.",
                 11, MUTED, align=Qt.AlignCenter,
             ))
             veil.clicked.connect(self._peek_sentence_text)
@@ -183,9 +190,9 @@ class ReadingMixin:
         else:
             lay.addWidget(label(html.escape(sent.zh), 32, family=self.hanzi_font, align=Qt.AlignCenter, selectable=True))
         lay.addSpacing(10)
-        self._centred(lay, self._audio_button("sentence", sent.id))
+        self._centred(lay, self._audio_button("sentence", sent.id, shortcut=key_hint))
         self.audio_refs = [("sentence", sent.id)]
-        if self.listen_first and not self._sentence_peeked and not self.quiet:
+        if autoplay and self.listen_first and not self._sentence_peeked and not self.quiet:
             self.speech.play("sentence", sent.id)
         if not self.settings.test_meaning:
             lay.addStretch(3)
@@ -206,6 +213,54 @@ class ReadingMixin:
     def _marking(self) -> bool:
         return self.marker is not None and self.marker.available()
 
+    def _ask_marker(self, zh: str, en: str, typed: str, *, glosses: dict[str, str] | None = None,
+                    meanings: dict[str, str] | None = None) -> int:
+        if isinstance(self.marker, translation.Marker):
+            return self.marker.ask(zh, en, typed, glosses=glosses, meanings=meanings)
+        try:
+            return self.marker.ask(zh, en, typed, glosses=glosses, meanings=meanings)
+        except TypeError:
+            return self.marker.ask(zh, en, typed)
+
+    def _sentence_grade_context(self, sent) -> tuple[dict[str, str], dict[str, str]]:
+        """Return (shown_glosses, taught_meanings) for `sent` so the grader never penalises glosses
+        displayed on screen or valid course meanings of ambiguous words."""
+        tokens = self._sentence_glossed_tokens(sent)
+        show_text = not (self.listen_first and not self._sentence_peeked)
+        has_unknown = any(not tok.known for tok in tokens)
+        glosses: dict[str, str] = {}
+        if show_text and has_unknown:
+            for tok in tokens:
+                if not tok.known and tok.gloss and tok.text not in glosses:
+                    glosses[tok.text] = tok.gloss
+        meanings: dict[str, str] = {}
+        for text, word_id, _reading, _gloss in sent.tokens:
+            if not word_id or text in glosses or text in meanings:
+                continue
+            w = self.store.word(word_id)
+            listed = list(dict.fromkeys([*w.meanings[:4], *w.added]))
+            if listed:
+                meanings[text] = "; ".join(listed)
+        return glosses, meanings
+
+    def _news_grade_context(self) -> tuple[dict[str, str], dict[str, str]]:
+        """Return (shown_glosses, taught_meanings) for the active news sentence."""
+        show_text = not (self.listen_first and not self._sentence_peeked)
+        glosses: dict[str, str] = {}
+        meanings: dict[str, str] = {}
+        for tok in self.news_tokens:
+            if not news.has_han(tok.text):
+                continue
+            if not tok.known:
+                if show_text and tok.gloss and tok.text not in glosses:
+                    glosses[tok.text] = tok.gloss
+            elif tok.word_id and tok.text not in meanings:
+                w = self.store.word(tok.word_id)
+                listed = list(dict.fromkeys([*w.meanings[:4], *w.added]))
+                if listed:
+                    meanings[tok.text] = "; ".join(listed)
+        return glosses, meanings
+
     def _check_sentence(self) -> None:
         if (
             self.sentence is None or self.sentence_try is not None or self.sentence_box is None
@@ -214,7 +269,9 @@ class ReadingMixin:
             return
         typed = self.sentence_box.text().strip()
         if typed and self._marking():
-            self.sentence_try = SentenceTry(typed, 0.0, asked=self.marker.ask(self.sentence.zh, self.sentence.en, typed))
+            glosses, meanings = self._sentence_grade_context(self.sentence)
+            req = self._ask_marker(self.sentence.zh, self.sentence.en, typed, glosses=glosses, meanings=meanings)
+            self.sentence_try = SentenceTry(typed, 0.0, asked=req)
         else:
             grade = translation.word_grade(self.sentence.en, typed)
             self.sentence_try = SentenceTry(typed, grade.mark, score=grade.score, grader=grade.grader)
@@ -351,8 +408,10 @@ class ReadingMixin:
         st = self.sentence_try
         if self.sentence is None or st is None or not st.typed or st.asked is not None or st.mark >= 1:
             return
+        scroll_y = self.scroll.verticalScrollBar().value()
         st.mark, st.accepted = 1.0, True
         self._show_sentence(play=False)
+        self.scroll.verticalScrollBar().setValue(scroll_y)
 
     def _next_sentence(self) -> None:
         st = self.sentence_try
@@ -391,6 +450,7 @@ class ReadingMixin:
         self.sentence_try = None
         self.sentence_box = None
         self._sentence_needs_redraw = False
+        self._sentence_peeked = False
         self._news_status = status_note
         picked = self.store.choose_news_sentences(1)
         if not picked:
@@ -407,6 +467,7 @@ class ReadingMixin:
             self.render()
             return
         self.news_standalone = False
+        self._sentence_peeked = False
         self._news_status = ""
         self._render_news_item(item, standalone=False)
 
@@ -440,7 +501,8 @@ class ReadingMixin:
         self.primary = self._fetch_news if not self._news_fetching else None
         self._set_footer([self._button("Back", self._leave_news_reader)])
 
-    def _render_news_item(self, item: news.NewsSentence, *, standalone: bool, keep_typed: str = "") -> None:
+    def _render_news_item(self, item: news.NewsSentence, *, standalone: bool, keep_typed: str = "",
+                          autoplay: bool = True) -> None:
         self.news_item = item
         self.sentence = None
         self.sentence_try = None
@@ -469,6 +531,7 @@ class ReadingMixin:
 
         lay = self._page()
         self._news_fetch_btn = None
+        self._news_status_label = None
         if standalone:
             fetch_btn = pill_button("Fetching…" if self._news_fetching else "Fetch news", self._fetch_news)
             self._news_fetch_btn = fetch_btn
@@ -481,9 +544,11 @@ class ReadingMixin:
             if self._news_fetching:
                 fetch_btn.setEnabled(False)
             self._centred(lay, *controls, spacing=8)
-            if self._news_status:
-                lay.addSpacing(4)
-                lay.addWidget(label(html.escape(self._news_status), 9.5, MUTED, align=Qt.AlignCenter))
+            status_lab = label(html.escape(self._news_status), 9.5, MUTED, align=Qt.AlignCenter)
+            status_lab.setVisible(bool(self._news_status))
+            self._news_status_label = status_lab
+            lay.addSpacing(4)
+            lay.addWidget(status_lab)
         else:
             self._centred(
                 lay,
@@ -503,6 +568,7 @@ class ReadingMixin:
         lay.addSpacing(14)
         self._news_glossed_holder = QVBoxLayout()
         self._news_glossed_holder.setContentsMargins(0, 0, 0, 0)
+        key_hint = "Ctrl+R" if self.settings.test_meaning else "R"
         if self.listen_first and not self._sentence_peeked:
             veil = ClickRow()
             veil.setObjectName("tint")
@@ -511,7 +577,7 @@ class ReadingMixin:
             vl.setSpacing(6)
             vl.addWidget(label("Listen first", 16, INK, bold=True, align=Qt.AlignCenter))
             vl.addWidget(label(
-                "Press R to hear the sentence — or click here to reveal the glossed Chinese.",
+                f"Press {key_hint} to hear the sentence — or click here to reveal the glossed Chinese.",
                 11, MUTED, align=Qt.AlignCenter,
             ))
             veil.clicked.connect(self._peek_sentence_text)
@@ -524,9 +590,9 @@ class ReadingMixin:
             ))
         lay.addLayout(self._news_glossed_holder)
         lay.addSpacing(10)
-        self._centred(lay, self._audio_button("news", item.id))
+        self._centred(lay, self._audio_button("news", item.id, shortcut=key_hint))
         self.audio_refs = [("news", item.id)]
-        if self.listen_first and not self._sentence_peeked and not self.quiet:
+        if autoplay and self.listen_first and not self._sentence_peeked and not self.quiet:
             self.speech.play("news", item.id)
         lay.addSpacing(16)
         if not self.settings.test_meaning:
@@ -557,13 +623,10 @@ class ReadingMixin:
 
     def _toggle_news_pinyin(self) -> None:
         self.news_show_pinyin = not self.news_show_pinyin
-        if self.news_item is None:
+        if self.news_item is None or self.revealed:
             return
-        if self.revealed:
-            self._show_news(play=False)
-        else:
-            typed = self.sentence_box.text() if self.sentence_box is not None else ""
-            self._render_news_item(self.news_item, standalone=self.news_standalone, keep_typed=typed)
+        typed = self.sentence_box.text() if self.sentence_box is not None else ""
+        self._render_news_item(self.news_item, standalone=self.news_standalone, keep_typed=typed, autoplay=False)
 
     def _start_news_enrich(self, nid: int, zh: str, unknown_words: list[str]) -> None:
         if nid in self._news_enriching:
@@ -604,6 +667,8 @@ class ReadingMixin:
             self.news_tokens = news.annotate(
                 updated.zh, learned_words, learned_chars, word_ids, llm_glosses=updated.glosses,
             )
+            if self.listen_first and not self._sentence_peeked:
+                return
             holder = getattr(self, "_news_glossed_holder", None)
             if holder is not None:
                 try:
@@ -621,7 +686,28 @@ class ReadingMixin:
                 except RuntimeError:
                     self._news_glossed_holder = None
             typed = self.sentence_box.text() if self.sentence_box is not None else ""
-            self._render_news_item(updated, standalone=self.news_standalone, keep_typed=typed)
+            self._render_news_item(updated, standalone=self.news_standalone, keep_typed=typed, autoplay=False)
+
+    def _update_news_chrome(self) -> None:
+        """Update the standalone news status line, unread counter, and fetch button in-place."""
+        btn = getattr(self, "_news_fetch_btn", None)
+        if btn is not None:
+            try:
+                btn.setText("Fetching…" if self._news_fetching else "Fetch news")
+                btn.setEnabled(not self._news_fetching)
+            except RuntimeError:
+                self._news_fetch_btn = None
+        lab = getattr(self, "_news_status_label", None)
+        if lab is not None:
+            try:
+                lab.setText(html.escape(self._news_status))
+                lab.setVisible(bool(self._news_status))
+            except RuntimeError:
+                self._news_status_label = None
+        if self.page == "news" and self.news_standalone:
+            unseen, _total = self.store.news_counts()
+            self._top("News", f"{unseen} unread", progress=0)
+            self._schedule_sidebar_refresh()
 
     def _fetch_news(self, *, quiet: bool = False) -> None:
         if self._news_fetching:
@@ -680,9 +766,8 @@ class ReadingMixin:
                 self._open_next_standalone_news(status_note=note)
             elif self.news_item is None:
                 self._render_news_empty()
-            elif not self.revealed:
-                typed = self.sentence_box.text() if self.sentence_box is not None else ""
-                self._render_news_item(self.news_item, standalone=True, keep_typed=typed)
+            else:
+                self._update_news_chrome()
 
     def _paste_news_dialog(self) -> None:
         dlg = QDialog(self)
@@ -706,10 +791,12 @@ class ReadingMixin:
         cancel = QPushButton("Cancel")
         cancel.setFont(t.font(10.5))
         cancel.clicked.connect(dlg.reject)
-        add_btn = QPushButton("Add sentences")
+        add_btn = QPushButton("Add sentences  ·  Ctrl+⏎")
         add_btn.setObjectName("primary")
         add_btn.setFont(t.font(10.5, bold=True))
         add_btn.clicked.connect(dlg.accept)
+        for key in ("Ctrl+Return", "Ctrl+Enter"):
+            QShortcut(QKeySequence(key), dlg, activated=dlg.accept)
         row.addWidget(cancel)
         row.addWidget(add_btn)
         lay.addLayout(row)
@@ -723,6 +810,8 @@ class ReadingMixin:
             self._news_status = "No Chinese sentences (6–34 characters) found in pasted text."
             if self.news_item is None:
                 self._render_news_empty()
+            else:
+                self._update_news_chrome()
             return
         added = self.store.save_news_sentences([{"zh": s, "source": "Pasted"} for s in sents])
         note = f"Added {added} sentence{'s' * (added != 1)} from pasted text."
@@ -737,7 +826,9 @@ class ReadingMixin:
         typed = self.sentence_box.text().strip()
         item = self.news_item
         if typed and self._marking() and (self.settings.grading_model or item.en):
-            self.sentence_try = SentenceTry(typed, 0.0, asked=self.marker.ask(item.zh, item.en, typed))
+            glosses, meanings = self._news_grade_context()
+            req = self._ask_marker(item.zh, item.en, typed, glosses=glosses, meanings=meanings)
+            self.sentence_try = SentenceTry(typed, 0.0, asked=req)
         elif typed and item.en:
             grade = translation.word_grade(item.en, typed)
             self.sentence_try = SentenceTry(typed, grade.mark, score=grade.score, grader=grade.grader)
@@ -838,8 +929,10 @@ class ReadingMixin:
         st = self.sentence_try
         if self.news_item is None or st is None or not st.typed or st.asked is not None or st.mark >= 1:
             return
+        scroll_y = self.scroll.verticalScrollBar().value()
         st.mark, st.accepted = 1.0, True
         self._show_news(play=False)
+        self.scroll.verticalScrollBar().setValue(scroll_y)
 
     def _skip_news_item(self) -> None:
         if self.news_item is not None:
@@ -902,11 +995,16 @@ class ReadingMixin:
             lay.addWidget(label(hints, 10, MUTED, align=Qt.AlignCenter))
         lay.addStretch(2)
         self.primary = self._show_poem
-        buttons = [self._button("Back", self.render_done)] if revisit else []
+        back_fn = (
+            (lambda _=False: self._go_from_subpage(getattr(self, "_poem_back", "done")))
+            if revisit else None
+        )
+        buttons = [self._button("Back", back_fn)] if revisit else []
         buttons.append(self._button("Show pinyin and translation  ⏎", self._show_poem, primary=True))
         self._set_footer(buttons)
 
-    def _revisit_poem(self, poem_id: str) -> None:
+    def _revisit_poem(self, poem_id: str, back: str = "done") -> None:
+        self._poem_back = back
         self._enter_page("poem")
         self.render_poem(Step("poem", poem_id), revisit=True)
 
@@ -949,8 +1047,9 @@ class ReadingMixin:
         lay2.addWidget(label(html.escape(poem.note), 10.5, MUTED, align=Qt.AlignCenter))
         lay2.addStretch(1)
         if getattr(self, "_poem_revisit", False):
-            self.primary = self.render_done
-            self._set_footer([self._button("Back  ⏎", self.render_done, primary=True)])
+            go_back = lambda _=False: self._go_from_subpage(getattr(self, "_poem_back", "done"))
+            self.primary = go_back
+            self._set_footer([self._button("Back  ⏎", go_back, primary=True)])
         else:
             self.primary = self._finish_poem
             self._set_footer([self._button("Next  ⏎", self._finish_poem, primary=True)])

@@ -713,16 +713,29 @@ class DrawingPad(QWidget):
         self._layout_cache = (key, result)
         return result
 
-    def _above(self, rows: list[list[int]]) -> _Layout:
+    def _hits_pad_bar(self, layout: _Layout) -> bool:
+        """Whether any box or note in `layout` intersects the bottom-corner toolbar zones."""
+        w, h = self.width(), self.height()
+        if h < 160:
+            return False
+        y = float(h - SKIP_HEIGHT - 14)
+        bar_h = float(SKIP_HEIGHT + 14)
+        left_w = 196.0 if (self.whole and len(self.whole) < len(self.boxes)) else 110.0
+        zones = (QRectF(0.0, y, left_w, bar_h), QRectF(float(w) - 136.0, y, 136.0, bar_h))
+        rects = [*layout.boxes, *(r for r in layout.notes if r.height() > 0)]
+        return any(r.intersects(z) for r in rects for z in zones)
+
+    def _above(self, rows: list[list[int]], *, bottom: float | None = None) -> _Layout:
         """Each word's label on a line above its boxes, then their switches, and its notes on a line
         under them, the words in these rows, centred under the message band."""
         label, note = self._bands()
         band = self._switch_band()
         w, h = self.width(), self.height()
+        bot = float(MARGIN) if bottom is None else bottom
         margin = OVERHANG  # how far a label and its Skip button reach past the word's boxes
         room = min(w * WIDTH_USED, w - 2 * (margin + MARGIN))  # so that the last Skip button stays on the pad
         wide = min((room - self._row_width(row, 0)) / sum(self.words[i] for i in row) for row in rows)
-        tall = (h - MESSAGE_BAND - MARGIN - len(rows) * (label + band + note) - (len(rows) - 1) * ROW_GAP) / len(rows)
+        tall = (h - MESSAGE_BAND - bot - len(rows) * (label + band + note) - (len(rows) - 1) * ROW_GAP) / len(rows)
         size = max(8.0, min(tall, wide, h * 0.82))
         has_buttons = len(self.words) > 1 or bool(self.whole) or not self.copy
         text_line = QFontMetricsF(t.font(self.label_pt)).lineSpacing() if any(self.labels) else 0.0
@@ -731,11 +744,11 @@ class DrawingPad(QWidget):
         stacked = bool(text_line and has_buttons and min_word < stacked_limit)
         if stacked:
             label = text_line + LINE_GAP + SKIP_HEIGHT + LINE_GAP
-            tall = (h - MESSAGE_BAND - MARGIN - len(rows) * (label + band + note) - (len(rows) - 1) * ROW_GAP) / len(rows)
+            tall = (h - MESSAGE_BAND - bot - len(rows) * (label + band + note) - (len(rows) - 1) * ROW_GAP) / len(rows)
             size = max(8.0, min(tall, wide, h * 0.82))
         row_height = label + band + size + note
         total = len(rows) * row_height + (len(rows) - 1) * ROW_GAP
-        top = MESSAGE_BAND + max(0.0, (h - MESSAGE_BAND - MARGIN - total) / 2)
+        top = MESSAGE_BAND + max(0.0, (h - MESSAGE_BAND - bot - total) / 2)
         out = _Layout(False, size, [QRectF() for _ in self.boxes], *([QRectF() for _ in self.words] for _ in range(3)),
                       [QRectF() for _ in self.boxes])
         for r, row in enumerate(rows):
@@ -763,21 +776,24 @@ class DrawingPad(QWidget):
                                              SKIP_HEIGHT)
                 out.notes[word] = QRectF(left - margin, y + label + band + size + LINE_GAP, x - left + 2 * margin,
                                          max(0.0, note - LINE_GAP))
+        if bottom is None and self._hits_pad_bar(out):
+            return self._above(rows, bottom=float(SKIP_HEIGHT + 16))
         return out
 
-    def _beside(self) -> _Layout:
+    def _beside(self, *, bottom: float | None = None) -> _Layout:
         """Each word in a row of its own, with its label, notes and Skip button in a column left of
         its boxes: the label at the top, the Skip button level with the boxes' bottom edge and
         the notes just above it. The boxes' switches are above them."""
         w, h = self.width(), self.height()
+        bot = float(MARGIN) if bottom is None else bottom
         n = len(self.words)
         band = self._switch_band()
         side = min(320.0, max(2 * SKIP_WIDTH + UNDO_GAP, w * 0.2))
-        tall = (h - MESSAGE_BAND - MARGIN - (n - 1) * ROW_GAP) / n - band
+        tall = (h - MESSAGE_BAND - bot - (n - 1) * ROW_GAP) / n - band
         wide = min((w * WIDTH_USED - side - SIDE_GAP - self._gaps(k)) / k for k in self.words)
         size = max(8.0, min(tall, wide, h * 0.82))
         left = (w - side - SIDE_GAP - max(k * size + self._gaps(k) for k in self.words)) / 2
-        top = MESSAGE_BAND + max(0.0, (h - MESSAGE_BAND - MARGIN - n * (band + size) - (n - 1) * ROW_GAP) / 2)
+        top = MESSAGE_BAND + max(0.0, (h - MESSAGE_BAND - bot - n * (band + size) - (n - 1) * ROW_GAP) / 2)
         note = 2 * QFontMetricsF(t.font(PART_PT)).lineSpacing() if self.explain else 0.0
         out = _Layout(True, size, [QRectF() for _ in self.boxes], *([QRectF() for _ in self.words] for _ in range(3)),
                       [QRectF() for _ in self.boxes])
@@ -793,6 +809,8 @@ class DrawingPad(QWidget):
                 btns_top -= SKIP_HEIGHT + LINE_GAP
             out.notes[word] = QRectF(left, btns_top - LINE_GAP - note, side, note)
             out.labels[word] = QRectF(left, y, side, max(0.0, out.notes[word].top() - LINE_GAP - y))
+        if bottom is None and self._hits_pad_bar(out):
+            return self._beside(bottom=float(SKIP_HEIGHT + 16))
         return out
 
     def _box_rects(self) -> list[QRectF]:
@@ -895,18 +913,28 @@ class DrawingPad(QWidget):
         return QPointF(rect.x() + p[0] / 1024 * rect.width(), rect.y() + p[1] / 1024 * rect.height())
 
     def clear_freehand(self, word: int | None = None) -> bool:
-        """Clear all inked strokes on unjudged freehand boxes (in `word` if given, else all)."""
-        changed = False
+        """Clear inked strokes on unjudged freehand boxes (in `word` if given, else the most
+        recently inked word on multi-word pads), pushing them onto `undone` so Redo can restore them."""
+        if word is None and len(self.words) > 1:
+            last_box = next(
+                (i for i in reversed(self.inked_order)
+                 if i < len(self.boxes) and self.boxes[i].whole and not self.boxes[i].judged and self.boxes[i].inked),
+                None,
+            )
+            if last_box is not None:
+                word = self._word_of(last_box)
         targets = set(self._word_boxes(word)) if word is not None else set(range(len(self.boxes)))
-        for i in targets:
+        removed: list[tuple[int, list[Point]]] = []
+        for i in sorted(targets):
             if i < len(self.boxes) and self.boxes[i].whole and not self.boxes[i].judged and self.boxes[i].inked:
-                self.boxes[i].inked.clear()
-                changed = True
-        if changed:
+                while self.boxes[i].inked:
+                    removed.append((i, self.boxes[i].inked.pop()))
+        if removed:
             self.inked_order = [i for i in self.inked_order if i not in targets]
-            self.undone = []
+            self.undone.extend(removed)
             self.update()
-        return changed
+            return True
+        return False
 
     def show_hint(self) -> bool:
         """Illuminate the next open stroke on the current Autocorrect box."""
@@ -951,22 +979,28 @@ class DrawingPad(QWidget):
             return []
         y = float(self.height() - SKIP_HEIGHT - 10)
         bar: list[tuple[str, QRectF, Callable[[], None]]] = []
-        if self.mode == "answer":
+        if self.mode == "answer" or (self.copy and self.done):
             if self.keys_to is not None and hasattr(self.keys_to, "_enter"):
                 r = QRectF(self.width() - 130.0, y, 114.0, float(SKIP_HEIGHT))
                 bar.append(("Next  ⏎", r, self.keys_to._enter))
             return bar
-        # Write mode: bottom-left Clear (freehand with ink) or Hint (autocorrect), bottom-right single-word Skip
+        # Write mode: bottom-left Clear (freehand with ink) or Hint (autocorrect), bottom-right single-word Skip/Undo skip
         left_x = 16.0
         has_freehand_ink = any(b.whole and not b.judged and b.inked for b in self.boxes)
         if has_freehand_ink:
             bar.append(("Clear", QRectF(left_x, y, 86.0, float(SKIP_HEIGHT)), self.clear_freehand))
             left_x += 94.0
         cur_open = self.current if 0 <= self.current < len(self.boxes) and self._open(self.current) else self._next_open(-1)
-        if 0 <= cur_open < len(self.boxes) and not self.boxes[cur_open].whole and not self.copy:
+        if (
+            0 <= cur_open < len(self.boxes) and not self.boxes[cur_open].whole and not self.copy
+            and self.boxes[cur_open].next_stroke not in self.boxes[cur_open].hinted
+        ):
             bar.append(("Hint", QRectF(left_x, y, 82.0, float(SKIP_HEIGHT)), self.show_hint))
-        if len(self.words) == 1 and not self.copy and 0 not in self.skipped and not self._written(0):
-            bar.append(("Skip", QRectF(self.width() - 102.0, y, 86.0, float(SKIP_HEIGHT)), lambda: self.skip(0)))
+        if len(self.words) == 1 and not self.copy and not self._written(0):
+            if 0 in self.skipped:
+                bar.append(("Undo skip", QRectF(self.width() - 116.0, y, 100.0, float(SKIP_HEIGHT)), lambda: self.skip(0)))
+            else:
+                bar.append(("Skip", QRectF(self.width() - 102.0, y, 86.0, float(SKIP_HEIGHT)), lambda: self.skip(0)))
         return bar
 
     # ------------------------------------------------------------ input
@@ -1224,7 +1258,7 @@ class DrawingPad(QWidget):
             p.setPen(Qt.NoPen)
             shown = [n for n in range(box.total) if n not in box.drawn and (
                 self.mode == "answer" or box.judged
-                or (self._open(i) and not box.whole and n == box.next_stroke and n in box.hinted))]
+                or (self._open(i) and not box.whole and n in box.hinted))]
             # a character drawn whole that reads as another: your strokes as drawn, over the printed ones in pale red
             misread = box.judged and box.reading is not None and box.reading.misread
             written = QColor(t.MUTED) if skipped or box.filled else hint if misread else ink

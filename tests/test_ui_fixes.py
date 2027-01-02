@@ -1110,7 +1110,7 @@ def test_course_another_voice_updates_audio_refs_and_keeps_pitch(app, tmp_path, 
     from chinese_daily import window as window_module
     from chinese_daily.markup import CourseAsk
 
-    assert len(window_module.PAGES) == 17
+    assert len(window_module.PAGES) == 18 and "poem" in window_module.PAGES
     store = Store(progress_path=tmp_path / "p.sqlite")
     speech = FakeSpeech()
     win = make_window(app, store, speech=speech)

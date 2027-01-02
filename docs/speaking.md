@@ -21,7 +21,7 @@ Background noise is filtered in two layers:
 
 ### Repeating a word
 
-Before submission, clicking **Recorded · Again** under any heard word clears that word and listens for it next, while **Backspace** (**Undo last**) clears only the most recently recorded word on multi-word pages instead of resetting earlier words. On the result page, each card has a **Say again** button to re-record that single word (discarding the prior result once a new utterance is heard), and **Backspace** brings back the whole test. On explainer and sound pages, **Backspace** (**Say it**) lets you practise saying the word freely without affecting any memory score.
+Before submission, clicking **Recorded · Again** under any heard word clears that word and listens for it next, while **Backspace** (**Undo last**) clears only the most recently recorded word on multi-word pages instead of resetting earlier words. On the result page, each card has a **Say again** button to re-record that single word (discarding the prior result once a new utterance is heard), and **Backspace** brings back the whole test. On explainer and sound pages, **Say it** lets you practise saying the word freely without affecting any memory score.
 
 ## Judging and scoring
 
@@ -48,32 +48,32 @@ When a test gets the tone wrong on a syllable whose tone in the word differs fro
 
 ## Tone course
 
-Pressing **C** (or clicking **Pronunciation** on the home or done page) opens the **Course** tab (`chinese_daily/course.py`), which also supplies the daily pronunciation step at the end of the first round. Pressing **Enter** opens the first unfinished unit.
+Pressing **C** (or clicking **Pronunciation** in the sidebar or on Home/Done) opens the **Pronunciation** course (`chinese_daily/course.py`), which also supplies the daily pronunciation step at the end of the first round. Clicking an open unit, pressing **Enter**, or reaching the daily round's course step launches directly into whichever stage comes next (Hearing until Hearing passes, then Saying until Saying passes), with a collapsible **About …** lesson-notes card right on the drill page (expanded automatically on a unit's first try). Each open unit row also offers a **Notes** button to view its full explanation and audio examples directly.
 
 ### Tone units and progression
 
-Five tone units open sequentially in perceptual order: **Tone 1, Tone 4, Tone 2, Tone 3, Tone 5 (neutral)**. Each unit explains the tone, plays examples in multiple voices, and has two stages:
+Five tone units open sequentially in perceptual order: **Tone 1, Tone 4, Tone 2, Tone 3, Tone 5 (neutral)**. Each unit has two stages run in sequence:
 
-- **Hearing (`H`):** Runs of 10 questions on unbegun words. **Every tone-hearing quiz offers all 5 tones (`1`–`5`)**, and numbered keys `1` to `5` answer directly (there is no "Another tone" or "Full tone" button).
+- **Hearing:** Runs of 10 questions on unbegun words. **Every tone-hearing quiz offers all 5 tones (`1`–`5`)**, and numbered keys `1` to `5` (plus `0` for neutral tone) answer directly (there is no "Another tone" or "Full tone" button).
   - For Tones 1–4, questions play isolated single-syllable clips (half in the lesson's tone and half across the other tones; fourth-tone clips must fall at least 2.5 semitones).
   - For Tone 5 (neutral), questions play two-syllable words whose second syllable is verified neutral (≥ 50% judge probability) or clearly full (< 10% neutral probability with fixed tones, `neutral_second`) and ask which tone (`1`–`5`) the second syllable is in.
   - Each answer reveals the word, pinyin, measured pitch contour, **Another voice**, and (after a wrong answer) a button playing an example of the tone you picked.
   - Passes once **16 of any 20 consecutive answers** are right (`HEAR_RIGHT / HEAR_LAST`).
-- **Saying (`Backspace`):** Runs of 6 two-syllable course words containing the lesson's tone without tone sandhi (`SAY_PAIRS`; Tone 5 `say_clips()` also filters via `neutral_second()` to ensure the second syllable is genuinely neutral). Each word starts listening automatically with a live microphone bar (pressing **Enter** flushes speech early and **Listen · R** pauses and resumes the microphone automatically; after speaking, **Backspace** re-records via **Say again** and **Enter** advances). Each word counts as right if every syllable in the target tone reaches ≥ 50% classifier probability (`SAY_SURE`), regardless of consonants or vowels. Passes once **5 of any 6 consecutive words** are right (`SAY_RIGHT / SAY_LAST`).
+- **Saying:** Runs of 6 two-syllable course words containing the lesson's tone without tone sandhi (`SAY_PAIRS`; Tone 5 `say_clips()` also filters via `neutral_second()` to ensure the second syllable is genuinely neutral). Each word starts listening automatically with a live microphone bar (pressing **Enter** flushes speech early, **Listen · R** pauses and resumes the microphone automatically, and **Skip word** skips past a stubborn item; after speaking, **Backspace** re-records via **Say again** and **Enter** advances). Each word counts as right if every syllable in the target tone passes `say_tone_eval` (≥ 50% normalised full-tone share with `tone_ok` for Tones 1–4, or ≥ 50% neutral probability for Tone 5), regardless of consonants or vowels. Passes once **5 of any 6 consecutive words** are right (`SAY_RIGHT / SAY_LAST`).
 
-Passing is **monotonic** (`ever_passed`): once any contiguous window meets the threshold, that stage remains passed and revisiting a unit never re-locks later units. When no microphone or speech model is available (`can_say = False`), passing Hearing alone opens the next tone unit.
+Passing is **monotonic** (`ever_passed`): once any contiguous window meets the threshold, that stage remains passed and revisiting a unit never re-locks later units. When **Speech** is off or no microphone is available (`can_say = False`), passing Hearing alone opens the next tone unit.
 
 ### Sound units and untried sounds
 
-Any initial or final with at least 5 misses across at least 2 distinct words in speaking tests or practice (`data/speech.jsonl`, `FAIL_TRIES = 5`) and under 75% accuracy becomes a sound unit in the course (interleaved with tone units, ordered worst first, and retired automatically once mastered). Its hearing quiz plays isolated syllables and offers the target sound alongside up to two commonly substituted sounds (keyed `1`–`3`); its saying drill tests course words containing the sound.
+Any initial or final with at least 5 misses across at least 2 distinct words in speaking tests or practice (`data/speech.jsonl`, `FAIL_TRIES = 5`) and under 75% accuracy becomes a sound unit in the course (registered automatically during daily rounds as well as when opening the Pronunciation tab, interleaved with tone units, ordered worst first, and retired automatically once mastered). Its hearing quiz plays isolated syllables and offers the target sound alongside up to two commonly substituted sounds (keyed `1`–`3`); its saying drill tests course words containing the sound.
 
 The **Sounds not yet said** row drills course words containing initials and finals you have spoken fewer than twice (prioritising common words covering at least two untried sounds) so every Mandarin sound is tested and any weak sound enters the course.
 
 Course tries save to `course_tries` (and spoken utterances log to `data/speech.jsonl`) without changing word memory scores. Single-syllable clips (`tools/make_hearing_clips.py --single`) are kept only when both the tone classifier (≥ 70%) and the measured pitch contour agree with the syllable's tone.
 
-## Tones page
+## Tone drills page
 
-Pressing **T** opens the **Tones** tab (`chinese_daily/hearing.py`), a two-syllable tone-pair and contrast drill view using unbegun two-syllable words that share no character with any begun word, spoken in four Qwen3-TTS cloned voices plus native Lingua Libre recordings:
+Pressing **T** opens **Tone drills** (`chinese_daily/hearing.py`), a two-syllable tone-pair and contrast drill view using unbegun two-syllable words that share no character with any begun word, spoken by real native Mandarin speakers:
 
 - **Tones summary:** Displays your 14-day hearing accuracy (`Heard right` and `Heard as`) for each of the five tones. Clicking a tone row opens its detail page, where hearing stats (`Heard right` / `Heard as`) and speaking stats (`Spoken right` / `Heard as (speaking)`) are shown separately.
 - **Tone contrasts:** All **6 two-tone contrasts** (`1 or 4`, `2 or 4`, `1 or 3`, `3 or 4`, `1 or 2`, `2 or 3`) are always open as optional two-syllable drills, showing a monotonic pass tick once 16 of any 20 consecutive syllables are right. Contrast clips exclude tone sandhi and require fourth tones to fall at least 2.5 semitones (`hearing.falls`). For Tone 3 contrasts where `(3, 3)` is unavailable because of third-tone sandhi, `_contrast_weights` downweights the lone same-tone pair so both tones occur at balanced frequency.

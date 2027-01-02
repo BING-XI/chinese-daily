@@ -100,11 +100,11 @@ IN_THE_APP = (
     "tone, and letters typed after the last tone number flow straight into the meaning box. For 我, you can "
     "type <b>wo3</b>, press Enter (or keep typing), enter <b>I</b>, and press Enter again. With Tones switched "
     "off on the home page, the tone boxes are hidden and tone digits simply advance to the next syllable.</p>"
-    "<p>An empty tone box counts as the neutral tone when checked. If a syllable matches the word but its "
-    "tone box is empty, the first Enter outlines the box in ink and changes Check to Check anyway so you do "
-    "not submit a forgotten tone by mistake; a second Enter checks the answer as it stands. Typing <b>0</b> "
-    "or <b>5</b> for a neutral tone avoids the extra prompt. Unwritten characters on the writing pad are "
-    "flagged in the same way.</p>"
+    "<p>An empty tone box counts as the neutral tone when checked. If a syllable matches a toned word but "
+    "its tone box is empty, the first Enter outlines the box in ink and changes Check to Check anyway so "
+    "you do not submit a forgotten tone by mistake; a second Enter checks the answer as it stands. Neutral "
+    "syllables such as 的 or 吗 do not trigger that prompt, though you can still type <b>0</b> or <b>5</b>. "
+    "Unwritten characters on the writing pad are flagged in the same way.</p>"
     "<p>Spoken Chinese sometimes shifts tones away from their dictionary form: the first of two third tones "
     f"becomes a second ({_tone('nǐ', 3)} {_tone('hǎo', 3)} is spoken {_tone('ní', 2)} {_tone('hǎo', 3)}), "
     f"and 不 {_tone('bù', 4)} and 一 {_tone('yī', 1)} shift before certain tones. Pinyin writes the base "
@@ -164,9 +164,11 @@ class PinyinHelp(InfoDialog):
 
         for n in "1234":
             QShortcut(QKeySequence(n), self, activated=lambda tone=int(n): self.play(tone))
-        if speech is not None:
-            speech.prefetch([("tone", str(n)) for n in (1, 2, 3, 4)])
 
     def play(self, tone: int) -> None:
-        if self.speech is not None:
+        if self.speech is None:
+            return
+        try:
+            self.speech.play("tone", str(tone), human_only=True)
+        except TypeError:
             self.speech.play("tone", str(tone))

@@ -16,11 +16,14 @@ from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget
 
 from . import autostart
+from . import hearing as hr
+from . import news
 from . import theme as t
 from . import translation
 from .audio import outputs
 from .microphone import Microphone, inputs
 from .settings import Settings
+from .widgets import SingleLineEdit
 
 VOICES = [
     ("zf_001", "Female voice 1"),
@@ -125,11 +128,12 @@ class SettingsForm(QWidget):
         self._row(grid, "Study day starts (hour)", self.day_start)
         self.news_in_rounds = t.toggle("Include fetched news in daily sentences", settings.news_in_rounds)
         self._row(grid, "News reading", self.news_in_rounds)
-        self.news_feeds = QLineEdit(", ".join(settings.news_feeds))
+        self.news_feeds = SingleLineEdit(", ".join(settings.news_feeds))
         self.news_feeds.setObjectName("field")
         self.news_feeds.setFont(t.font(font_size))
-        self.news_feeds.setPlaceholderText("Comma-separated RSS feed URLs (https://…)")
+        self.news_feeds.setPlaceholderText("Comma-separated RSS feed URLs (blank = defaults)")
         self.news_feeds.setMinimumWidth(260)
+        self.news_feeds.installEventFilter(self)
         self.news_feeds.textChanged.connect(self._validate_feeds)
         self._row(grid, "News RSS feeds", self.news_feeds)
         self.feeds_warning = t.label("", 9.5, t.ACCENT)
@@ -151,9 +155,12 @@ class SettingsForm(QWidget):
 
         grid = self._section(lay, "Sound")
         self.voice = self._combo(VOICES, settings.voice)
-        self._row(grid, "Voice", self.voice)
+        self._row(grid, "Sentence voice (TTS)", self.voice)
         self.word_accent = self._combo(WORD_ACCENTS, settings.word_accent)
-        self._row(grid, "Word accent", self.word_accent)
+        if hr.has_accent_variants():
+            self._row(grid, "Word accent", self.word_accent)
+        else:
+            self.word_accent.hide()
         self.output = self._combo([("", "System default"), *((n, d) for n, d in outputs())],
                                   settings.audio_output)
         self._row(grid, "Output", self.output)
@@ -197,7 +204,7 @@ class SettingsForm(QWidget):
 
         # Sentence-translation grading settings (translation.py)
         grid = self._section(lay, "Grading")
-        self.server = QLineEdit(settings.grading_server)
+        self.server = SingleLineEdit(settings.grading_server)
         self.server.setObjectName("field")
         self.server.setFont(t.font(font_size))
         self.server.setPlaceholderText(Settings.grading_server)
@@ -222,17 +229,17 @@ class SettingsForm(QWidget):
         )
         self._row(grid, "Model", self.model)
         self.server.editingFinished.connect(self._server_changed)
-        self.server.returnPressed.connect(self._server_changed)
         self._refresh_models(settings.grading_server)
 
         grid = self._section(lay, "Start-up")
         self.login = t.toggle("Start at login", autostart.enabled())
         self._row(grid, "", self.login)
-        self.times = QLineEdit(", ".join(settings.reminder_times))
+        self.times = SingleLineEdit(", ".join(settings.reminder_times))
         self.times.setObjectName("field")
         self.times.setFont(t.font(font_size))
         self.times.setPlaceholderText("19:00, 21:30")
         self.times.setMinimumWidth(260)
+        self.times.installEventFilter(self)
         self.times.textChanged.connect(self._validate_times)
         self._row(grid, "Reminder times", self.times)
         self.times_warning = t.label("", 9.5, t.ACCENT)
@@ -303,13 +310,20 @@ class SettingsForm(QWidget):
 
     # ------------------------------------------------------------ use
     def eventFilter(self, watched, event) -> bool:
-        """Enter inside the server box refreshes the model list instead of closing Settings."""
-        if watched is self.server and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
-            if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+        """Enter inside the server box refreshes models; Enter in feeds/times clears focus instead of submitting."""
+        if event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            targets = (
+                getattr(self, "server", None),
+                getattr(self, "news_feeds", None),
+                getattr(self, "times", None),
+            )
+            if watched in targets and event.key() in (Qt.Key_Return, Qt.Key_Enter):
                 if event.type() == QEvent.ShortcutOverride:
                     event.accept()
-                else:
+                elif watched is getattr(self, "server", None):
                     self._server_changed()
+                else:
+                    watched.clearFocus()
                 return True
         return super().eventFilter(watched, event)
 
@@ -447,8 +461,7 @@ class SettingsForm(QWidget):
         s.day_starts_hour = self.day_start.value()
         s.news_in_rounds = self.news_in_rounds.isChecked()
         feeds, _ = parse_feed_urls(self.news_feeds.text())
-        if feeds:
-            s.news_feeds = feeds
+        s.news_feeds = feeds if feeds else list(news.DEFAULT_FEED_URLS)
         valid_times, _ = parse_reminder_times(self.times.text())
         s.reminder_times = valid_times
         s.hanzi_font = self.font.currentData()

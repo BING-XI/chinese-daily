@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from .markup import BACK_PAGES, RESULTS_WIDE, WIDE, Answer, KeptPage
 from .memory import right
+from .widgets import ClickRow, StrokeAnimation
 
 
 class HistoryMixin:
@@ -31,7 +32,7 @@ class HistoryMixin:
             return True
         if self.session is None:
             return False
-        return self.page == "lesson" or (self.course_step and self.page in ("unit", "course-hear", "course-say"))
+        return self.page == "lesson" or (self.course_step and self.page == "unit")
 
     def _keep_page_left(self) -> None:
         if self.ahead:
@@ -42,6 +43,7 @@ class HistoryMixin:
             title, count, progress = self.page_header
             self._keep(KeptPage(
                 self.scroll.takeWidget(), title, count, progress, scroll, self.page_audio,
+                audio_human_only=bool(getattr(self, "_audio_human_only", False)),
                 results=self.page_results, outcomes=self.page_outcomes,
             ))
         self.keepable = False
@@ -67,6 +69,10 @@ class HistoryMixin:
                 and self._acceptable_kept(page.results[answer], b.property("adds"))
             ):
                 b.setEnabled(False)
+        for w in page.widget.findChildren(ClickRow):
+            w.setEnabled(False)
+        for w in page.widget.findChildren(StrokeAnimation):
+            w.setEnabled(False)
 
     def _acceptable_kept(self, r: Answer, add: bool = False) -> bool:
         return (
@@ -146,9 +152,10 @@ class HistoryMixin:
         """Take the currently displayed live page widget and footer out cleanly so it can be restored."""
         scroll = self.scroll.verticalScrollBar().value()
         focus, widget = QApplication.focusWidget(), self.scroll.takeWidget()
-        listening = self.mic is not None and self.mic.listening
+        listening = self.mic is not None and (self.mic.listening or self._resume_mic_after_audio)
         was_drill = self.drill_on
         pad_visible = self.pad is not None and self.pad.isVisible()
+        human_only = bool(getattr(self, "_audio_human_only", False))
         self.speech.stop()
         self._stop_listening()
         self._hide_pad()
@@ -159,6 +166,7 @@ class HistoryMixin:
             progress=self.progress.value(),
             scroll=scroll,
             audio=list(self.audio_refs),
+            audio_human_only=human_only,
             footer=self._take_footer(),
             primary=self.primary,
             list_link=self.list_link.isVisibleTo(self),
@@ -180,7 +188,7 @@ class HistoryMixin:
         self._show_page(page)
         self.primary = page.primary
         self._fill_footer(page.footer)
-        self.list_link.setVisible(page.list_link)
+        self.list_link.setVisible(page.list_link and not self.sidebar.isVisible())
         self.keepable = page.keep
         self.page_header = (page.title, page.count, page.progress)
         self.page_audio = list(page.audio)
@@ -193,8 +201,12 @@ class HistoryMixin:
         if page.listening and self.mic is not None and not self.quiet:
             if page.was_drill:
                 self.drill_on = True
-            if not self._start_mic():
+            started = self._start_mic()
+            if not started:
                 self.drill_on = False
+            self._speak_heard_speaking = False
+            self._speak_missed_hint = ""
+            self._refresh_speaking_mic_bar(listening=started)
         if page.focus is not None:
             try:
                 page.focus.setFocus()
@@ -292,6 +304,7 @@ class HistoryMixin:
         self.progress.setValue(page.progress)
         self.scroll.setWidget(page.widget)
         self.audio_refs = page.audio
+        self._audio_human_only = page.audio_human_only
 
         def settle():
             self._open_folds()

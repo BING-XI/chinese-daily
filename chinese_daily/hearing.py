@@ -114,7 +114,7 @@ PREFERRED_HUMAN_ORDER = (
     "recorded-Davin_Fifield",
     "recorded-Chinese_Lessons",
 )
-TONE_EXAMPLE_PINYIN = {"1": "mā", "2": "má", "3": "mǎ", "4": "mà"}
+TONE_EXAMPLE_PINYIN = {"1": "mā", "2": "má", "3": "mǎ", "4": "mà", "5": "ma"}
 
 
 def is_human(voice: str) -> bool:
@@ -157,10 +157,9 @@ def _load_index() -> tuple[list[Clip], dict[str, list[Clip]], dict[str, dict]]:
     return _loaded[key], _by_word[key], _voices[key]
 
 
-def voice_accent(voice: str) -> str:
-    """Accent tag recorded for `voice` in index.json (for example `"northeastern"`), or `""`."""
-    meta = _load_index()[2].get(voice)
-    return str(meta.get("accent", "")) if isinstance(meta, dict) else ""
+def has_accent_variants() -> bool:
+    """Whether any indexed clip carries an explicit regional accent tag."""
+    return any(isinstance(v, dict) and v.get("accent") for v in _load_index()[2].values())
 
 
 def clips() -> list[Clip]:

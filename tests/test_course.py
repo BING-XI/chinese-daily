@@ -276,11 +276,15 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
     for name in ("TONES", "First tone", "Fourth tone", "SOUNDS", "sh", "SOUNDS NOT YET SAID", "HEARING", "SAYING"):
         assert name in text, name
     assert store.course_units() == ["final:u", "initial:sh"]  # 书 heard as xü: both its sounds wrong
-    win._enter()  # the first unit not passed
+    win._enter()  # launches straight into the first unfinished unit's Hearing drill
+    assert win.page == "course-hear" and win.course_unit.id == "tone:1"
+    assert "Which tone do you hear?" in page_text(win)
+    # Unit overview page is still directly reachable via render_unit / Notes pill, without a premature Saying choice
+    win.render_unit(crs.Unit("tone", "1"))
     text = page_text(win)
     assert win.page == "unit" and win.course_unit.id == "tone:1"
-    assert "THE FIVE TONES" in text and "THE FIRST TONE" in text and "EXAMPLES" in text and "mother" in text
-    assert footer(win) == ["Back to the course", "Saying  ·  ⌫", "Hearing  ⏎"]  # the main button last
+    assert "THE FIVE TONES" in text and "THE FIRST TONE" in text and "HOW IT IS SAID" in text and "EXAMPLES" in text and "mother" in text
+    assert footer(win) == ["Back to the course", "Start hearing  ⏎"]
     assert win.count.text() == "Lesson 1 of 7"  # five tones and two sounds (until 5 December 2026 "tone")
 
     for run in range(2):
@@ -298,13 +302,13 @@ def test_the_course_takes_you_through_a_tone_by_hearing_and_saying(app, tmp_path
             win._enter()
         assert win.page == "unit" and win.count.text() == f"{crs.RUN - 1 + run} of {crs.RUN} right just now"
     assert crs.progress(store, crs.Unit("tone", "1")).hearing_passed
-    assert footer(win)[-1] == "Saying  ⏎"
+    assert footer(win)[-1] == "Start saying  ⏎"
 
     win._enter()  # six words to say: two syllables in the first tone (mic auto-starts on each word)
     ear.wrong = {GAOFENG}
     for _ in range(crs.SAY_RUN):
         assert win.page == "course-say" and win.drill.id in (BINGXIANG, GAOFENG, GUANJI)
-        assert mic.listening and footer(win) == ["Stop"]
+        assert mic.listening and footer(win) == ["Stop", "Skip word"]
         mic.hear()
         settle(app)
         text = page_text(win)
@@ -337,7 +341,7 @@ def test_a_sound_units_page_says_what_is_said_in_its_place(app, tmp_path, monkey
     assert win.course_ask.given == q.choices[wrong].key
     assert store.course_marks("initial:sh", "hear") == [False]
     win.render_unit(crs.Unit("initial", "sh"))
-    win._backspace()  # the course listens with Speech off (auto-starts listening immediately)
+    win.course_saying()  # the course can still run saying practice with a mic connected
     assert win.page == "course-say" and snd.has(win.drill.pinyin, "initial", "sh") and mic.listening
     ear.mishear = {win.drill.id: ("x", "v")}
     mic.hear()
@@ -412,21 +416,15 @@ def test_the_lesson_that_ends_the_round_asks_one_run_and_goes_on(app, tmp_path):
     win.start()
     win.session.answer_group([Attempt(1.0)] * len(win.session.group()))
     win.render()
-    assert win.page == "unit" and win.course_step and win.course_unit.id == "tone:1"
-    assert footer(win) == ["Saying  ·  ⌫", "Hearing  ⏎"]
-    assert "Skip" not in footer(win)
-    win._enter()
+    # Launches directly into the Hearing drill without stopping on an intermediate Hearing-vs-Saying choice hub
+    assert win.page == "course-hear" and win.course_step and win.course_unit.id == "tone:1"
+    assert footer(win) == ["Skip"]
     for _ in range(crs.RUN):
         assert win.page == "course-hear"
         win._pick_key(int(win.course_ask.question.answer))
         win._enter()
-    assert win.page == "unit" and footer(win)[-1] == "Next  ⏎" and "Hearing  ·  H" in footer(win)
-    lesson_page = win.scroll.widget()
-    win._enter()
     assert win.page == "done" and not win.session.queue
     assert len(store.course_marks("tone:1", "hear")) == crs.RUN
-    win._go_back()  # the course's lesson, the round's last page (since 2026-12-07)
-    assert win.scroll.widget() is lesson_page and footer(win) == ["Next  ⏎"]
 
 
 def test_skip_passes_the_lesson_by(app, tmp_path):
@@ -447,6 +445,7 @@ def test_skip_passes_the_lesson_by(app, tmp_path):
     win.start()
     win.session.answer_group([Attempt(1.0)] * len(win.session.group()))
     win.render()
-    assert win.page == "unit" and win.course_step
-    win._finish_course_step()
+    assert win.page == "course-hear" and win.course_step
+    assert "Skip" in footer(win)
+    win._stop_course_run()
     assert win.page == "done" and store.course_marks("tone:1", "hear") == []

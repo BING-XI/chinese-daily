@@ -262,10 +262,16 @@ class PronunciationMixin:
         if q is None or q.checked or len(q.given) < q.wanted:
             return
         q.checked = True
+        self._show_tone_result(play=True)
+
+    def _show_tone_result(self, play: bool = True) -> None:
+        q = self.tone
+        if q is None or not q.checked:
+            return
         w = q.word
         marks = q.marks()
         lay = self._page(max_width=WIDE)
-        self._word_head(lay, w, audio=q.audio)
+        self._word_head(lay, w, audio=q.audio, human_only=True)
         lay.addSpacing(4)
         given = "&nbsp;&nbsp;&nbsp;".join(
             f"<span style='color:{TONE_COLOURS.get(tone, MUTED)}'><b>{tone}</b></span>"
@@ -292,11 +298,11 @@ class PronunciationMixin:
         if run is not None:
             run_right = run.right + all(marks)
             self._top("Tones", f"{len(run.asked)} of {hr.RUN}  ·  {run_right} right", progress=len(run.asked) / hr.RUN)
-        last = run is not None and run.next(self.store) is None
+        last = run is not None and not run.has_next(self.store)
         buttons.append(self._button("Back to the tones  ⏎" if last else "Next  ⏎", self._next_tone, primary=True))
         self._set_footer(buttons)
-        if not self.quiet:
-            self.speech.play(*q.audio)
+        if play and not self.quiet:
+            self._speech_play(*q.audio, human_only=True)
 
     def _another_voice(self) -> None:
         q = self.tone
@@ -353,7 +359,11 @@ class PronunciationMixin:
             self.render_sounds_list(back=back)
 
     def _sound_record(self) -> dict:
-        return snd.tally(microphone.SPEECH_LOG, self.store.study_day() - timedelta(days=snd.DAYS - 1))
+        return snd.tally(
+            microphone.SPEECH_LOG,
+            self.store.study_day() - timedelta(days=snd.DAYS - 1),
+            day_start_hour=self.store.day_start_hour,
+        )
 
     def render_sounds_list(self, back: str | None = None) -> None:
         if back:
@@ -412,15 +422,18 @@ class PronunciationMixin:
         if len(out) < most:
             if (kind, which) not in self._course_examples:
                 known = {w.id for w in learned}
-                found = []
+                found_human, found_other = [], []
                 for wid, pinyin in self.store.db.execute(
                     "SELECT id, pinyin FROM c.words WHERE source='hsk' AND length(hanzi) <= 2 ORDER BY ord LIMIT 4000"
                 ):
-                    if wid not in known and snd.has(pinyin, kind, which):
-                        found.append(wid)
-                        if len(found) == most:
-                            break
-                self._course_examples[(kind, which)] = found
+                    if wid not in known and snd.has(pinyin, kind, which) and self.store.speakable(wid):
+                        if self._has_human_audio("word", wid):
+                            found_human.append(wid)
+                            if len(found_human) == most:
+                                break
+                        elif len(found_other) < most:
+                            found_other.append(wid)
+                self._course_examples[(kind, which)] = (found_human + found_other)[:most]
             out += [self.store.word(wid) for wid in self._course_examples[(kind, which)][: most - len(out)]]
         return out
 
@@ -449,6 +462,9 @@ class PronunciationMixin:
         if self.drill_on:
             self._stop_listening()
         self.drill = w
+        if self._has_human_audio("word", w.id):
+            self.audio_refs = [("word", w.id)]
+            self._audio_human_only = True
         self._drill_start()
 
     def _drill_holder(self, lay: QVBoxLayout, words: list[Word]) -> list[QPushButton]:
@@ -461,7 +477,7 @@ class PronunciationMixin:
         self.drill_lay = QVBoxLayout(holder)
         self.drill_lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(holder)
-        return [self._button("Say it  ·  ⌫", self._drill_start)]
+        return [self._button("Say it", self._drill_start)]
 
     def render_sound(self, kind: str, which: str) -> None:
         notes = snd.notes()
@@ -520,8 +536,10 @@ class PronunciationMixin:
             lay.addSpacing(8)
             lay.addWidget(t.section("Words with it"))
             self._example_rows(lay, words, human_only=True)
-            self.audio_refs = [("word", words[0].id)]
-            self._audio_human_only = True
+            first_audio = next((w for w in words if self._has_human_audio("word", w.id)), None)
+            if first_audio is not None:
+                self.audio_refs = [("word", first_audio.id)]
+                self._audio_human_only = True
         others = notes.taken_for(kind, which)
         if others:
             lay.addSpacing(10)
@@ -537,8 +555,9 @@ class PronunciationMixin:
                     align=Qt.AlignTop,
                 ))
         lay.addStretch(1)
+        back_list = lambda _=False: self.sound_list()
         self.primary = self.sound_list
-        self._set_footer(say + [self._button("Back to the list  ⏎", self.sound_list, primary=True)])
+        self._set_footer(say + [self._button("Back to the list  ⏎", back_list, primary=True)])
 
     def render_tone_rule(self, rule: str) -> None:
         title, text = tones.RULES[rule]
@@ -556,11 +575,14 @@ class PronunciationMixin:
             lay.addSpacing(8)
             lay.addWidget(t.section("In your words"))
             self._example_rows(lay, words, human_only=True)
-            self.audio_refs = [("word", words[0].id)]
-            self._audio_human_only = True
+            first_audio = next((w for w in words if self._has_human_audio("word", w.id)), None)
+            if first_audio is not None:
+                self.audio_refs = [("word", first_audio.id)]
+                self._audio_human_only = True
         lay.addStretch(1)
+        back_list = lambda _=False: self.sound_list()
         self.primary = self.sound_list
-        self._set_footer(say + [self._button("Back to the list  ⏎", self.sound_list, primary=True)])
+        self._set_footer(say + [self._button("Back to the list  ⏎", back_list, primary=True)])
 
     def _focus_row(self, r: Answer) -> tuple[str, None, str] | None:
         if self.drill_focus is None or r.said is None:
@@ -674,6 +696,8 @@ class PronunciationMixin:
         self.pair_word.setSpacing(18)
         lay.addLayout(self.pair_word)
         self._mark_pair()
+        if self.pair_picked is not None:
+            self._play_pair(self.pair_picked, play=False)
 
         changes = [
             list_row([label(html.escape(tones.RULES[rule][0]), 15, bold=True)], (None,),
@@ -716,14 +740,16 @@ class PronunciationMixin:
         return row
 
     def _tones_footer(self) -> None:
-        def go_back():
+        def go_back(_=False):
             self._go_from_subpage(self.hearing_back)
 
         buttons = []
         if self.pair_picked:
-            buttons.append(self._button("Practise this pair", lambda: self.practise_hearing(self.pair_picked)))
+            buttons.append(self._button(
+                "Practise this pair", lambda _=False: self.practise_hearing(self.pair_picked),
+            ))
         buttons += [
-            self._button("Practise  ·  H", self.practise_hearing),
+            self._button("Practise  ·  H", lambda _=False: self.practise_hearing()),
             self._button("Back  ⏎", go_back, primary=True),
         ]
         self.primary = go_back
@@ -733,7 +759,7 @@ class PronunciationMixin:
         for pair, cell in self.pair_cells.items():
             cell.setStyleSheet(f"QFrame#row {{ background: {t.TINT}; }}" if pair == self.pair_picked else "")
 
-    def _play_pair(self, pair: tuple[int, int]) -> None:
+    def _play_pair(self, pair: tuple[int, int], *, play: bool = True) -> None:
         self.pair_picked = pair
         self._mark_pair()
         self._tones_footer()
@@ -756,7 +782,7 @@ class PronunciationMixin:
             self.pair_word.addWidget(cell)
         self.pair_word.addWidget(self._audio_button(*audio))
         self.pair_word.addStretch(1)
-        if not self.quiet:
+        if play and not self.quiet:
             self.speech.play(*audio)
 
     def practise_hearing(self, pair: tuple[int, int] | None = None, contrast: tuple[int, int] | None = None) -> None:
@@ -784,17 +810,95 @@ class PronunciationMixin:
     def _key_h(self) -> None:
         if self.page == "unit":
             self.course_hearing()
-        else:
-            self.practise_hearing()
+        elif self.page == "hearing":
+            self.practise_hearing(self.pair_picked)
+        elif self.page == "course":
+            nxt = crs.current(self.store, can_say=self.speaking_possible(), record=self._course_record())
+            if nxt is not None:
+                self._course_return_to = "course"
+                self.course_hearing(nxt)
 
-    @staticmethod
-    def _course_record() -> dict:
-        return snd.tally(microphone.SPEECH_LOG)
+    def _course_record(self) -> dict:
+        return snd.tally(microphone.SPEECH_LOG, day_start_hour=self.store.day_start_hour)
 
     @staticmethod
     def _unit_name_html(unit: crs.Unit) -> str:
         name = html.escape(unit.name)
         return f"<span style='color:{TONE_COLOURS[unit.tone]}'>{name}</span>" if unit.tone else name
+
+    def _unit_notes_fold(self, unit: crs.Unit, *, expanded: bool = False) -> t.Fold | None:
+        """Compact collapsible lesson note shown inside a course drill so learners can launch
+        straight into hearing or saying without an intermediate hub page."""
+        notes = snd.notes()
+        sound = notes.sound(unit.kind, unit.label)
+        text = crs.content()
+        parts: list[tuple[str, str]] = []
+        if sound is not None and sound.made:
+            parts.append(("How it is said", html.escape(sound.made)))
+        if unit.kind == "tone":
+            tip = text.listen.get(unit.label, "")
+            if tip:
+                parts.append(("What to listen for", html.escape(tip)))
+        else:
+            others = crs.instead(unit, self._course_record())
+            for other in others:
+                other_s = notes.sound(unit.kind, other)
+                differ = notes.differ(unit.label, other)
+                if other_s and differ:
+                    parts.append((f"vs. {other_s.name}", html.escape(differ)))
+        if not parts:
+            return None
+        box, bl = t.frame("tint", margins=(18, 10, 18, 12), spacing=5)
+        box.setMinimumWidth(440)
+        box.setMaximumWidth(680)
+        for heading, body_html in parts:
+            bl.addWidget(label(
+                f"<b>{html.escape(heading)}:</b>&nbsp;&nbsp;{body_html}",
+                10.5,
+            ))
+        fold = t.Fold(f"About {unit.name}", box, folded=not expanded, auto=False)
+        fold.setMaximumWidth(680)
+        return fold
+
+    def _start_unit_drill(self, unit: crs.Unit, *, return_to: str = "course") -> None:
+        """Launch straight into a unit's active drill stage (Hearing first, then Saying once
+        Hearing is passed) instead of stopping on a Hearing-vs-Saying choice hub."""
+        open_can_say = self.speaking_possible()
+        mic_can_say = self.speaking_possible() if self.course_step else self.can_listen()
+        if not crs.is_open(self.store, unit, can_say=open_can_say):
+            if self.course_step:
+                self._finish_course_step()
+            return
+        self.course_unit = unit
+        self._course_return_to = return_to
+        p = crs.progress(self.store, unit)
+        if not p.hearing_passed:
+            self.course_hearing(unit)
+        elif mic_can_say and not p.saying_passed:
+            self.course_saying(unit)
+        elif self.course_step:
+            self._finish_course_step()
+        else:
+            self.render_unit(unit)
+
+    def _stop_course_run(self, ran: str = "") -> None:
+        """Stop an active course hearing or saying run and return cleanly."""
+        run = self.course_run
+        if self.course_step:
+            self._finish_course_step()
+            return
+        if not ran and run is not None and run.asked:
+            answered = len(run.asked)
+            if self.page == "course-hear" and (self.course_ask is None or self.course_ask.given is None):
+                answered = max(0, answered - 1)
+            elif self.page == "course-say" and self.drill_answer is None:
+                answered = max(0, answered - 1)
+            if answered:
+                ran = f"{run.right} of {answered} right just now"
+        if run is None or run.unit is None or getattr(self, "_course_return_to", "course") == "course":
+            self.render_course(ran=ran)
+        else:
+            self.render_unit(run.unit, ran=ran)
 
     def render_course(self, back: str | None = None, ran: str = "") -> None:
         if back:
@@ -802,8 +906,10 @@ class PronunciationMixin:
         self._enter_page("course")
         self.course_step = False
         self.course_run, self.course_ask = None, None
+        self._course_return_to = "course"
         record = self._course_record()
-        can_say = self.can_listen()
+        open_can_say = self.speaking_possible()
+        mic_can_say = self.can_listen()
         units = crs.tone_units() + crs.sound_units(self.store, record)
         state = {u: crs.progress(self.store, u) for u in units}
         done = sum(p.passed for p in state.values())
@@ -815,27 +921,36 @@ class PronunciationMixin:
         lay = self._page(margins=(26, 20, 26, 20), max_width=NARROW)
         lay.setSpacing(2)
         self._pronunciation_tabs(lay, "course", self.course_back)
-        widths = (70, None, 90, 90, 24)
+        widths = (70, None, 90, 90, 74, 24)
 
         for title, group in (("Tones", units[: len(crs.TONES)]), ("Sounds", units[len(crs.TONES):])):
             if not group:
                 continue
             lay.addSpacing(10)
             lay.addWidget(t.section(title))
-            lay.addWidget(column_heading(widths, ("", "", "HEARING", "SAYING", "")))
+            lay.addWidget(column_heading(widths, ("", "", "HEARING", "SAYING", "", "")))
             for u in group:
-                p, opened = state[u], crs.is_open(self.store, u, can_say=can_say)
+                p, opened = state[u], crs.is_open(self.store, u, can_say=open_can_say)
                 shape = t.ToneLine(u.tone, height=26) if u.tone in TONE_SHAPES else label("", wrap=False)
                 name = self._unit_name_html(u) if opened else f"<span style='color:{MUTED}'>{html.escape(u.name)}</span>"
+                notes_cell: QWidget = (
+                    pill_button("Notes", lambda u=u: self.render_unit(u)) if opened else label("", wrap=False)
+                )
                 cells = [
                     shape,
                     label(name, 14, bold=True, wrap=False),
                     label(stage_html(p.heard, crs.HEAR_LAST, p.hearing_passed) if opened else "", 11, wrap=False),
                     label(stage_html(p.said, crs.SAY_LAST, p.saying_passed) if opened else "", 11, wrap=False),
+                    notes_cell,
                     label(tick(True) if p.passed else "", 13, wrap=False),
                 ]
-                row = list_row(cells, widths, (lambda u=u: self.render_unit(u)) if opened else (lambda: None))
+                row = list_row(
+                    cells, widths,
+                    (lambda u=u: self._start_unit_drill(u, return_to="course")) if opened else (lambda: None),
+                    skip_transparent={4} if opened else (),
+                )
                 if not opened:
+                    row.setObjectName("lockedRow")
                     row.setCursor(Qt.ArrowCursor)
                 lay.addWidget(row)
         left = crs.untried(record)
@@ -844,20 +959,26 @@ class PronunciationMixin:
         if left:
             names = ", ".join(html.escape(u.name) for u in left[:12]) + (", …" if len(left) > 12 else "")
             cells = [label(f"<b>{len(left)}</b>", 14, wrap=False), label(names, 11.5, MUTED)]
-            lay.addWidget(list_row(cells, (70, None), self.course_check))
+            check_row = list_row(cells, (70, None), self.course_check if mic_can_say else (lambda: None))
+            if not mic_can_say:
+                check_row.setObjectName("lockedRow")
+                check_row.setCursor(Qt.ArrowCursor)
+            lay.addWidget(check_row)
         else:
             lay.addWidget(label(tick(True), 13))
         lay.addStretch(1)
 
-        def go_back():
+        def go_back(_=False):
             self._go_from_subpage(self.course_back)
 
-        nxt = crs.current(self.store, can_say=can_say, record=record)
+        nxt = crs.current(self.store, can_say=open_can_say, record=record)
         buttons = [self._button("Back", go_back)]
         if nxt is not None:
-            self.primary = lambda nxt=nxt: self.render_unit(nxt)
-            buttons.append(self._button(f"{nxt.name}  ⏎", self.primary, primary=True))
-        elif left and can_say:
+            p_nxt = state.get(nxt) or crs.progress(self.store, nxt)
+            stage_label = "Hearing" if not p_nxt.hearing_passed else "Saying"
+            self.primary = lambda nxt=nxt: self._start_unit_drill(nxt, return_to="course")
+            buttons.append(self._button(f"{nxt.name} · {stage_label}  ⏎", self.primary, primary=True))
+        elif left and mic_can_say:
             self.primary = self.course_check
             buttons.append(self._button("Sounds not yet said  ⏎", self.course_check, primary=True))
         else:
@@ -872,20 +993,23 @@ class PronunciationMixin:
             self.render()
             return
         self.course_step, self.course_dosed = True, False
-        self.render_unit(unit)
+        self._start_unit_drill(unit, return_to="round")
 
     def _finish_course_step(self) -> None:
         self.course_step = False
+        self.course_run, self.course_ask = None, None
         self.session.finish_course()
         self.render()
 
     def render_unit(self, unit: crs.Unit, ran: str = "") -> None:
-        can_say = self.can_listen()
-        if not crs.is_open(self.store, unit, can_say=can_say):
+        open_can_say = self.speaking_possible()
+        mic_can_say = self.can_listen()
+        if not crs.is_open(self.store, unit, can_say=open_can_say):
             return
         self._enter_page("unit")
         self.course_unit, self.course_run, self.course_ask = unit, None, None
-        if can_say and not self.quiet and self.hearing is not None:
+        self._course_return_to = "unit"
+        if mic_can_say and not self.quiet and self.hearing is not None:
             self.hearing.warm()
         p = crs.progress(self.store, unit)
         notes = snd.notes()
@@ -926,7 +1050,7 @@ class PronunciationMixin:
                 lay.addWidget(label(body, 13))
             row = QHBoxLayout()
             row.setSpacing(8)
-            for n in ("1", "2", "3", "4"):
+            for n in ("1", "2", "3", "4", "5"):
                 if not self._has_human_audio("tone", n):
                     continue
                 hz, pin, _ = TONE_EXAMPLES[n]
@@ -938,19 +1062,15 @@ class PronunciationMixin:
                 ))
             row.addStretch(1)
             lay.addLayout(row)
-        if unit.tone == crs.TONES[0]:
-            lay.addSpacing(6)
-            lay.addWidget(t.section("The first tone"))
-            lay.addWidget(label(html.escape(text.listen.get(unit.label, "")), 13))
-        if unit.tone != crs.TONES[0] and sound is not None:
+        if sound is not None:
             lay.addSpacing(6)
             lay.addWidget(t.section("How it is said"))
             lay.addWidget(label(html.escape(sound.made), 13))
-        if unit.kind == "tone" and unit.tone != crs.TONES[0]:
+        if unit.kind == "tone":
             lay.addSpacing(6)
-            lay.addWidget(t.section("What to listen for"))
+            lay.addWidget(t.section("The first tone" if unit.tone == crs.TONES[0] else "What to listen for"))
             lay.addWidget(label(html.escape(text.listen.get(unit.label, "")), 13))
-        elif unit.kind != "tone":
+        else:
             others = crs.instead(unit, self._course_record())
             if others:
                 lay.addSpacing(6)
@@ -986,29 +1106,40 @@ class PronunciationMixin:
             self.audio_refs = [("file", str(c.path)) for c in clips]
         lay.addStretch(1)
         hear_next = not p.hearing_passed
-        say_next = p.hearing_passed and not p.saying_passed and can_say
+        say_next = p.hearing_passed and not p.saying_passed and mic_can_say
         if self.course_step and self.course_dosed:
             hear_next = say_next = False
-        hear = self._button("Hearing  ⏎" if hear_next else "Hearing  ·  H", self.course_hearing, primary=hear_next)
-        say = self._button("Saying  ⏎" if say_next else "Saying  ·  ⌫", self.course_saying, primary=say_next)
-        say.setEnabled(can_say)
-        leave = self._finish_course_step if self.course_step else self.render_course
-        show_leave = (not self.course_step) or self.course_dosed or (not hear_next and not say_next)
-        buttons = [hear, say]
-        if show_leave:
-            name = "Next" if self.course_step else "Back to the course"
-            back_btn = self._button(name + ("" if hear_next or say_next else "  ⏎"), leave,
-                                    primary=not (hear_next or say_next))
-            buttons = [back_btn, hear, say]
-        self.primary = self.course_hearing if hear_next else self.course_saying if say_next else leave
-        main = hear if hear_next else say if say_next else buttons[0]
-        self._set_footer([b for b in buttons if b is not main] + [main])
+        leave = (lambda _=False: self._finish_course_step()) if self.course_step else (lambda _=False: self.render_course())
+        start_hear = lambda _=False: self.course_hearing(unit)
+        start_say = lambda _=False: self.course_saying(unit)
+        buttons: list[QPushButton] = []
+        if hear_next:
+            if not self.course_step:
+                buttons.append(self._button("Back to the course", leave))
+            buttons.append(self._button("Start hearing  ⏎", start_hear, primary=True))
+            self.primary = start_hear
+        elif say_next:
+            if not self.course_step:
+                buttons.append(self._button("Back to the course", leave))
+            buttons.append(self._button("Practise hearing  ·  H", start_hear))
+            buttons.append(self._button("Start saying  ⏎", start_say, primary=True))
+            self.primary = start_say
+        else:
+            buttons.append(self._button("Practise hearing  ·  H", start_hear))
+            if mic_can_say:
+                buttons.append(self._button("Practise saying", start_say))
+            back_name = "Next  ⏎" if self.course_step else "Back to the course  ⏎"
+            buttons.append(self._button(back_name, leave, primary=True))
+            self.primary = leave
+        self._set_footer(buttons)
 
     # ------------------------------------------------------------ course hearing
-    def course_hearing(self) -> None:
-        if self.page != "unit" or self.course_unit is None:
+    def course_hearing(self, unit: crs.Unit | None = None) -> None:
+        target = unit or self.course_unit
+        if target is None or (unit is None and self.page != "unit"):
             return
-        self.course_run = CourseRun(self.course_unit, "hear", crs.RUN)
+        self.course_unit = target
+        self.course_run = CourseRun(target, "hear", crs.RUN)
         self._course_next_question()
 
     def _course_next_question(self) -> None:
@@ -1019,7 +1150,14 @@ class PronunciationMixin:
         if q is None:
             if run is not None:
                 self.course_dosed = True
-                self.render_unit(run.unit, ran=f"{run.right} of {len(run.asked)} right just now" if run.asked else "")
+                if self.course_step:
+                    self._finish_course_step()
+                    return
+                ran = f"{run.right} of {len(run.asked)} right just now" if run.asked else ""
+                if getattr(self, "_course_return_to", "course") == "course":
+                    self.render_course(ran=ran)
+                else:
+                    self.render_unit(run.unit, ran=ran)
             return
         run.asked.append(q.clip.word_id)
         self.course_ask = CourseAsk(q)
@@ -1100,8 +1238,14 @@ class PronunciationMixin:
                     hanzi_font=self.hanzi_font,
                 )
                 self._centred(lay, b)
+        p_now = crs.progress(self.store, q.unit)
+        first_ever = (n == 1 and not done and not p_now.heard and not p_now.said)
+        notes_fold = self._unit_notes_fold(q.unit, expanded=first_ever)
+        if notes_fold is not None:
+            lay.addSpacing(12)
+            self._centred(lay, notes_fold)
         lay.addStretch(2)
-        stop = self._button("Stop", lambda: self.render_unit(q.unit))
+        stop = self._button("Skip" if self.course_step else "Stop", lambda _=False: self._stop_course_run())
         if not done:
             self.primary = None
             self._set_footer([stop])
@@ -1149,15 +1293,22 @@ class PronunciationMixin:
             self.speech.play(*self.audio_refs[0])
 
     # ------------------------------------------------------------ course saying
-    def course_saying(self) -> None:
-        if self.page != "unit" or self.course_unit is None or not self.can_listen():
+    def course_saying(self, unit: crs.Unit | None = None) -> None:
+        target = unit or self.course_unit
+        if target is None or (unit is None and self.page != "unit") or not self.can_listen():
             return
-        self.course_run = CourseRun(self.course_unit, "say", crs.SAY_RUN)
+        self.course_unit = target
+        if not self.quiet and self.hearing is not None:
+            self.hearing.warm()
+        self.course_run = CourseRun(target, "say", crs.SAY_RUN)
         self._course_next_word()
 
     def course_check(self) -> None:
         if self.page != "course" or not self.can_listen():
             return
+        if not self.quiet and self.hearing is not None:
+            self.hearing.warm()
+        self._course_return_to = "course"
         self.course_run = CourseRun(None, "say", crs.SAY_RUN)
         self._course_next_word()
 
@@ -1174,8 +1325,12 @@ class PronunciationMixin:
             else:
                 clip = crs.say_next(self.store, run.unit, avoid=set(run.asked))
         if clip is None:
+            if self.course_step:
+                self.course_dosed = True
+                self._finish_course_step()
+                return
             ran = f"{run.right} of {len(run.asked)} right just now" if run.asked else ""
-            if run.unit is None:
+            if run.unit is None or getattr(self, "_course_return_to", "course") == "course":
                 self.render_course(ran=ran)
             else:
                 self.course_dosed = True
@@ -1236,17 +1391,24 @@ class PronunciationMixin:
         self.drill_lay = QVBoxLayout(holder)
         self.drill_lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(holder)
+        if run.unit is not None:
+            p_now = crs.progress(self.store, run.unit)
+            notes_fold = self._unit_notes_fold(run.unit, expanded=(n == 1 and not said and not p_now.said))
+            if notes_fold is not None:
+                lay.addSpacing(10)
+                self._centred(lay, notes_fold)
         lay.addStretch(2)
-        back = (lambda: self.render_unit(run.unit)) if run.unit else self.render_course
-        buttons = [self._button("Stop", back)]
+        buttons = [self._button("Skip" if self.course_step else "Stop", lambda _=False: self._stop_course_run())]
         if said:
             buttons.append(self._button("Say again  ·  ⌫", self._drill_start))
             last = len(run.asked) >= run.total
             buttons.append(self._button("Done  ⏎" if last else "Next  ⏎", self._course_next_word, primary=True))
             self.primary = self._course_next_word
         elif self.drill_on:
+            buttons.append(self._button("Skip word", self._course_next_word))
             self.primary = self._enter_on_course_say
         else:
+            buttons.append(self._button("Skip word", self._course_next_word))
             buttons.append(self._button("Say it  ⏎", self._drill_start, primary=True))
             self.primary = self._drill_start
         self._set_footer(buttons)
@@ -1278,8 +1440,7 @@ class PronunciationMixin:
             marks = []
             for sounds, said in zip(ph.word_sounds(r.word.pinyin) or [], r.said.syllables if r.said else []):
                 if sounds.tone == unit.tone and len(said.tones) == 5:
-                    likely = said.tones[unit.tone - 1]
-                    ok = likely >= crs.SAY_SURE
+                    ok, likely = crs.say_tone_eval(unit.tone, said)
                     marks.append(f"{tick(ok)}<span style='color:{MUTED}'>&nbsp;&nbsp;{math.floor(100 * likely)}%</span>")
             rows.insert(0, ("This tone", None, "&nbsp;&nbsp;&nbsp;&nbsp;".join(marks)))
         elif unit is not None:
@@ -1309,15 +1470,21 @@ class PronunciationMixin:
         lay = self._page(margins=(26, 20, 26, 20), max_width=NARROW)
         lay.setSpacing(2)
         self._pronunciation_tabs(lay, "tones", self.tones_back)
-        widths = (96, 64, None, 72, 84)
+        widths = (34, 96, 64, None, 72, 84)
         if mistakes:
-            lay.addWidget(column_heading(widths, ("", "Tone", "Given / heard", "Wrong", "Right since")))
+            lay.addWidget(column_heading(widths, ("", "", "Tone", "Given / heard", "Wrong", "Right since")))
         else:
             lay.addSpacing(24)
             lay.addWidget(label(f"No tone mistakes in the last {TONE_MISTAKE_DAYS} days", 12, MUTED,
                                 align=Qt.AlignCenter))
         for m in mistakes:
             w = self.store.word(m.word_id)
+            play = QPushButton("▶")
+            play.setObjectName("play")
+            play.setFont(t.font(9))
+            play.setFocusPolicy(Qt.NoFocus)
+            play.setCursor(Qt.PointingHandCursor)
+            play.clicked.connect(lambda _=False, wid=m.word_id: self._play_audio("word", wid))
             word = "".join(
                 f"<span style='color:{TONE_COLOURS.get(m.expected.tone or 5) if i == m.index else MUTED}'>"
                 f"{html.escape(c)}</span>" for i, c in enumerate(w.hanzi)
@@ -1328,6 +1495,7 @@ class PronunciationMixin:
                 for tone, n in sorted(m.typed.items(), key=lambda item: -item[1])
             )
             cells = [
+                play,
                 label(word, 20, family=self.hanzi_font, wrap=False),
                 label(f"<span style='color:{TONE_COLOURS.get(m.expected.tone or 5)}'>"
                       f"{html.escape(m.expected.marked())}</span>", 13, wrap=False),
@@ -1341,6 +1509,7 @@ class PronunciationMixin:
                     wid, back=self.render_tone_mistakes,
                     title="Pronunciation  ·  Tone mistakes", count="", from_round=False,
                 ),
+                skip_transparent={0},
             ))
         lay.addStretch(1)
 

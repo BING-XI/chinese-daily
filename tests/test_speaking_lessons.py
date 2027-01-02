@@ -734,15 +734,15 @@ def to_the_sounds_page(app, tmp_path, monkeypatch):
 
 def test_the_word_can_be_said_again_on_the_sounds_page(app, tmp_path, monkeypatch):
     store, win, mic, ear = to_the_sounds_page(app, tmp_path, monkeypatch)
-    assert "Say it  ·  ⌫" in [b.text() for b in buttons(win, win.footer)]
-    win._backspace()
+    assert "Say it" in [b.text() for b in buttons(win, win.footer)]
+    win._drill_start()
     assert mic.listening and win.drill_on and win.drill.id == SHI
     mic.hear()  # heard as xün again
     settle(app)
     assert not mic.listening and not win.drill_on and win.drill_answer.score == pytest.approx(0.15)
     assert "Heard" in page_text(win) and "xùn" in page_text(win) and "THE WORD'S SOUND" in page_text(win)
     ear.mishear = {}
-    win._backspace()  # and again, right this time
+    win._drill_start()  # and again, right this time
     mic.hear()
     settle(app)
     assert win.drill_answer.score == 1 and win.session.current().kind == "sound"
@@ -755,7 +755,7 @@ def test_the_word_can_be_said_again_on_the_sounds_page(app, tmp_path, monkeypatc
 
 def test_a_sound_with_no_word_in_it_leaves_the_sounds_page_listening(app, tmp_path, monkeypatch):
     store, win, mic, ear = to_the_sounds_page(app, tmp_path, monkeypatch)
-    win._backspace()
+    win._drill_start()
     mic.hear(sound=False)
     settle(app)
     assert mic.listening and win.drill_on and win.drill_answer is None
@@ -770,8 +770,8 @@ def test_a_tone_explainer_lets_the_word_be_said_again_too(app, tmp_path, monkeyp
     store, win, mic, ear = lesson(app, tmp_path, monkeypatch, [women], known=[women])
     win.session.queue.insert(0, Step("explain", women, at=(1,)))
     win.render()
-    assert win.drill.id == women and "Say it  ·  ⌫" in [b.text() for b in buttons(win, win.footer)]
-    win._backspace()
+    assert win.drill.id == women and "Say it" in [b.text() for b in buttons(win, win.footer)]
+    win._drill_start()
     mic.hear()
     settle(app)
     assert win.drill_answer is not None and win.drill_answer.score == 1 and "Heard" in page_text(win)
@@ -840,9 +840,9 @@ def test_a_sound_has_a_page_of_its_own_to_read_hear_and_say(app, tmp_path, monke
     words = win._sound_examples("initial", "sh")
     assert words[0].id == SHI and len(words) == 6 and all(ph.word_sounds(w.pinyin) for w in words)  # filled from the course
     said = [b for b in buttons(win, win.scroll.widget()) if b.text() == "Say it"]
-    assert len(said) == 6 and "Say it  ·  ⌫" in [b.text() for b in buttons(win, win.footer)]
+    assert len(said) == 6 and "Say it" in [b.text() for b in buttons(win, win.footer)]
     ear.mishear = {SHI: ("x", "vn")}
-    win._backspace()  # say the first word
+    win._drill_start()  # say the first word
     assert mic.listening and win.drill_on
     mic.hear()
     settle(app)
@@ -870,7 +870,7 @@ def test_a_tone_and_a_tone_change_have_pages_too(app, tmp_path, monkeypatch):
     assert "Third tone" in text and "bottom of your voice" in text and "Second tone" in text  # and what it is taken for
     assert {w.id for w in win._sound_examples("tone", "3")[:3]} == {WO, NI, women}
     ear.wrong = {WO}
-    win._backspace()
+    next(b for b in buttons(win, win.scroll.widget()) if b.text() == "Say it").click()
     mic.hear()
     settle(app)
     assert "This tone" in page_text(win) and "heard as" in page_text(win)

@@ -6,7 +6,7 @@ import html
 import time
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import microphone
 from . import sounds as snd
@@ -155,7 +155,15 @@ class SpeakingMixin:
                                  align=Qt.AlignCenter, wrap=False)
                 peek_lab.hide()
                 cell.addWidget(peek_lab)
-                peek_btn = self._link("Show characters", lambda _=False, pl=peek_lab: pl.setVisible(not pl.isVisible()))
+                peek_btn = self._link("Show characters", lambda: None)
+
+                def _toggle_speak_peek(_=False, pl=peek_lab, pb=peek_btn):
+                    shown_now = not pl.isVisible()
+                    pl.setVisible(shown_now)
+                    pb.setText("Hide characters" if shown_now else "Show characters")
+
+                peek_btn.clicked.disconnect()
+                peek_btn.clicked.connect(_toggle_speak_peek)
                 self._centred(cell, peek_btn)
             else:
                 hanzi = label(html.escape(w.hanzi), 96 if alone else 60, family=self.hanzi_font,
@@ -220,7 +228,10 @@ class SpeakingMixin:
         mic_notice = label("", 10.5, ACCENT, align=Qt.AlignCenter)
         mic_notice.hide()
         lay.addWidget(mic_notice)
-        eligible_pinyins = [w.pinyin for w in words if self._speaking_has_listen(w)]
+        eligible_pinyins = (
+            [] if self.prompt == "meaning"
+            else [w.pinyin for w in words if self.store.memory(w.id, "speak").consolidation < SPEAK_LISTEN_UNTIL]
+        )
         guide = self._sound_guide_widget(eligible_pinyins, folded=(self.prompt != "pinyin")) if eligible_pinyins else None
         if guide is not None:
             lay.addSpacing(10)
@@ -231,7 +242,13 @@ class SpeakingMixin:
                 self._centred(lay, guide)
         lay.addStretch(2)
         self.primary = self._enter_on_speaking
-        again = [self._button("Undo last  ·  ⌫", self._say_again)] if not single else []
+        self._speak_undo_btn = None
+        again = []
+        if not single:
+            undo_btn = self._button("Undo last  ·  ⌫", self._say_again)
+            undo_btn.setEnabled(False)
+            self._speak_undo_btn = undo_btn
+            again = [undo_btn]
         self._set_footer(again + [self._check_button(primary=False)])
         self._show_said()
         started_ok = True
@@ -314,8 +331,12 @@ class SpeakingMixin:
                 for i, (btn, can_listen) in enumerate(btns):
                     if can_listen:
                         btn.setText("▶   Listen  ·  R" if i == now else "▶   Listen")
+            undo_btn = getattr(self, "_speak_undo_btn", None)
+            if undo_btn is not None:
+                undo_btn.setEnabled(any(h is not None for h in self.spoken))
         except RuntimeError:
             self.say_views = []
+            self._speak_undo_btn = None
 
     def _on_level(self, level: float, speaking: bool) -> None:
         if self.ahead:
@@ -509,7 +530,9 @@ class SpeakingMixin:
         if self.page == "course-say":
             run = self.course_run
             msg = "Speech recognition failed — try again"
-            if run is not None and run.unit is not None:
+            if self.course_step:
+                self._finish_course_step()
+            elif run is not None and run.unit is not None:
                 self.render_unit(run.unit, ran=msg)
             else:
                 self.render_course(ran=msg)
@@ -578,14 +601,14 @@ class SpeakingMixin:
 
     # ------------------------------------------------------------ drill (explainer / sound / course-say)
     def _drill_box(self, lay: QVBoxLayout, w: Word) -> list[QPushButton]:
-        if not self._can_speak([w]):
+        if not (self.speaking_possible() and self.store.speakable(w.id)):
             return []
         self.drill, self.drill_answer, self.drill_on = w, None, False
         holder = QWidget()
         self.drill_lay = QVBoxLayout(holder)
         self.drill_lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(holder)
-        return [self._button("Say it  ·  ⌫", self._drill_start)]
+        return [self._button("Say it", self._drill_start)]
 
     def _drill_start(self) -> None:
         if self.drill is None or self.drill_on or self.page not in ("lesson", "sound", "course-say"):
@@ -635,8 +658,16 @@ class SpeakingMixin:
             if self.drill_on:
                 self.drill_meter = self._level_meter()
                 box, bl = t.frame("tint", margins=(20, 14, 20, 14), spacing=6)
+                if self.page != "course-say" and self.drill is not None:
+                    w = self.drill
+                    bl.addWidget(label(
+                        f"<span style='color:{MUTED}'>Listening for</span>&nbsp;&nbsp;"
+                        f"<span style='font-family:\"{self.hanzi_font}\";font-size:18pt'>"
+                        f"{hanzi_html(w.hanzi, w.pinyin)}</span>&nbsp;&nbsp;{pinyin_html(w.pinyin)}",
+                        12,
+                    ))
                 bl.addWidget(self.drill_meter)
-                if getattr(self, "_drill_missed_hint", ""):
+                if self.page != "course-say" and getattr(self, "_drill_missed_hint", ""):
                     bl.addWidget(label(html.escape(str(self._drill_missed_hint)), 9.5, MUTED))
                 lay.addWidget(box)
             elif self.drill_answer is not None:
@@ -700,6 +731,8 @@ class SpeakingMixin:
 
     def play_mine(self) -> None:
         """P: play recordings from the current page (or looked-back speaking result)."""
+        if QApplication.activePopupWidget() is not None:
+            return
         if self.ahead:
             answers = self.looked_at.results if (self.looked_at is not None and self.looked_at.results) else []
         elif self.page in ("sound", "course-say"):

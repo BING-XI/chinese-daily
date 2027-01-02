@@ -92,6 +92,8 @@ QPushButton#topbar:hover {{ background: {TINT}; border-color: #cdbfa8; }}
 QFrame#tile {{ background: {TINT}; border-radius: 12px; }}
 QFrame#row {{ border-radius: 10px; }}
 QFrame#row:hover {{ background: {TINT}; }}
+QFrame#glossedToken {{ border-radius: 8px; }}
+QFrame#glossedToken:hover {{ background: {TINT}; }}
 QFrame#rule {{ background: {LINE}; max-height: 1px; min-height: 1px; border: none; }}
 QLabel {{ color: {INK}; background: transparent; }}
 QLabel#chip {{ background: {TINT}; color: {MUTED}; border-radius: 9px; padding: 2px 10px; }}
@@ -168,6 +170,7 @@ QLineEdit#syllable {{ border-top-left-radius: 14px; border-bottom-left-radius: 1
 QLineEdit#tone {{ background: {TINT}; border-left: none; border-top-right-radius: 14px; border-bottom-right-radius: 14px; }}
 QLineEdit#syllable:focus, QLineEdit#tone:focus {{ border-color: {ACCENT}; }}
 QLineEdit#tone[unfinished="true"] {{ border-color: {INK}; border-left: 2px solid {INK}; }}
+QLineEdit#syllable[unfinished="true"], QLineEdit#answer[unfinished="true"] {{ border-color: {INK}; }}
 QLineEdit#syllable[linked="true"], QLineEdit#tone[linked="true"], QLineEdit#answer[linked="true"] {{
     background: {TINT}; color: {MUTED};
 }}
@@ -445,6 +448,7 @@ class Fold(QWidget):
         self.button = QPushButton()
         self.button.setObjectName("fold")
         self.button.setFont(font(9.5))
+        self.button.setFocusPolicy(Qt.NoFocus)
         self.button.setCursor(Qt.PointingHandCursor)
         self.button.clicked.connect(self._click)
         self.body = body
@@ -841,6 +845,6 @@ class ToneCard(QFrame):
         lay.addWidget(label("▶ listen", 9, ACCENT, bold=True, align=Qt.AlignCenter))
 
     def mouseReleaseEvent(self, event):
-        if self.rect().contains(event.position().toPoint()):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit(self.tone)
         super().mouseReleaseEvent(event)

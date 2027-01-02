@@ -29,11 +29,11 @@ from .markup import (
     when,
 )
 from .memory import THRESHOLD, Memory
-from .session import Step
+from .session import Session, Step
 from .store import CharInfo, Word
 from .strokes import Character, part_strokes
 from .theme import ADDED, INK, MUTED, label
-from .widgets import StrokeAnimation, column_heading, list_row, pill_button
+from .widgets import SingleLineEdit, StrokeAnimation, column_heading, list_row, pill_button
 
 LIST_FILTERS = (
     ("all", "All"),
@@ -43,6 +43,7 @@ LIST_FILTERS = (
     ("hsk2", "HSK 2"),
     ("hsk3", "HSK 3+"),
     ("poly", "Polyphones"),
+    ("queued", "Queued"),
 )
 
 # Concise everyday collocations for high-frequency function and measure words.
@@ -136,7 +137,7 @@ class WordsMixin:
         return chips
 
     def _word_panes(self, w: Word, show_example: bool = True, fold: bool = False,
-                    family: bool = False) -> list[QWidget]:
+                    family: bool = False, extra_right: tuple[str, QWidget] | None = None) -> list[QWidget]:
         left, ll = t.pane()
         ll.addWidget(t.section("Meaning"))
         grid = QGridLayout()
@@ -194,7 +195,7 @@ class WordsMixin:
                 if self.page == "word":
                     row_w = QHBoxLayout()
                     row_w.setSpacing(10)
-                    lnk = self._link(o.hanzi, lambda _=False, oid=o.id: self.render_word(oid))
+                    lnk = self._link(o.hanzi, lambda _=False, oid=o.id: self.render_word(oid, _jump=True))
                     lnk.setFont(t.font(15, family=self.hanzi_font))
                     row_w.addWidget(lnk, 0, Qt.AlignVCenter)
                     row_w.addWidget(label(f"<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}&nbsp;{told}</span>", 11.5), 1)
@@ -217,8 +218,11 @@ class WordsMixin:
                     fl = t.Flow(10)
                     flow_holder.setLayout(fl)
                     for o in words:
-                        btn = pill_button(f"{o.hanzi}  {o.pinyin}", lambda oid=o.id: self.render_word(oid))
-                        btn.setFont(t.font(10.5, family=self.hanzi_font))
+                        btn = pill_button(
+                            f"{o.hanzi}  {o.pinyin}",
+                            lambda oid=o.id: self.render_word(oid, _jump=True),
+                            hanzi_font=self.hanzi_font,
+                        )
                         btn.setToolTip(o.meanings[0] if o.meanings else "")
                         fl.addWidget(btn)
                     rows.addWidget(label(html.escape(ch), 22, family=self.hanzi_font, wrap=False), i, 0, Qt.AlignTop)
@@ -290,12 +294,23 @@ class WordsMixin:
                 for item in slang:
                     pl.addWidget(label(self._slang_html(item), 11.5))
             rl.addWidget(t.Fold(title, panel, auto=True) if fold else panel)
+            if extra_right is not None:
+                extra_title, extra_box = extra_right
+                rl.addSpacing(8)
+                rl.addWidget(t.section(extra_title))
+                rl.addWidget(extra_box)
             if not fold:
                 mem_box = self._memory_schedule_box(w)
                 if mem_box is not None:
                     rl.addSpacing(8)
                     rl.addWidget(t.section("Memory & schedule"))
                     rl.addWidget(mem_box)
+            panes.append(right_pane)
+        elif extra_right is not None:
+            right_pane, rl = t.pane()
+            extra_title, extra_box = extra_right
+            rl.addWidget(t.section(extra_title))
+            rl.addWidget(extra_box)
             panes.append(right_pane)
         return panes
 
@@ -388,6 +403,37 @@ class WordsMixin:
         row.addWidget(label(text, 11), 1)
         return row
 
+    def _char_brief_html(self, ch: str, *, muted: bool = False) -> str:
+        """Render a character alongside its primary pinyin and first short meaning, if known."""
+        char_html = (
+            f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{MUTED if muted else INK}'>"
+            f"{html.escape(ch)}</span>"
+        )
+        meanings = self.store.char_meanings(ch)
+        pinyin = next((r for r, gl in meanings.items() if gl), "") or self.store.char_pinyin(ch)
+        gloss = next((gl[0] for gl in meanings.values() if gl), "")
+        if not gloss:
+            info = self.store.char(ch)
+            if info and info.definition:
+                plain = mn.plain([info.definition])
+                gloss = plain[0].split(";")[0].split(",")[0] if plain else ""
+        extra = []
+        if pinyin:
+            extra.append(pinyin_html(pinyin))
+        if gloss:
+            extra.append(f"<span style='color:{MUTED}'>{html.escape(gloss)}</span>")
+        return char_html + (f"&nbsp;&nbsp;{'&nbsp;'.join(extra)}" if extra else "")
+
+    def _learned_words_with_char(self, ch: str, exclude_id: str = "", most: int = 4) -> list[Word]:
+        """Up to `most` begun course words containing `ch`, excluding `exclude_id`."""
+        rows = self.store.db.execute(
+            "SELECT w.id, w.hanzi FROM memory m JOIN c.words w ON w.id = m.word_id "
+            "WHERE w.id != ? ORDER BY w.ord",
+            (exclude_id,),
+        ).fetchall()
+        ids = [wid for wid, hz in rows if ch in hz][:most]
+        return [self.store.word(wid) for wid in ids]
+
     def _gloss(self, ch: str) -> str:
         ci = self.store.char(ch)
         plain = mn.plain([ci.definition]) if ci and ci.definition else []
@@ -456,14 +502,14 @@ class WordsMixin:
     # ------------------------------------------------------------ word list
     def show_word_list(self) -> None:
         if self.page in ("home", "done"):
-            self.list_scroll, self.list_search = 0, ""
+            self.list_scroll, self.list_search, self.list_filter = 0, "", "all"
             self.render_word_list(back=self.page)
         elif (redraw := self._round_redraw()) is not None:
-            self.list_scroll, self.list_search = 0, ""
+            self.list_scroll, self.list_search, self.list_filter = 0, "", "all"
             self.round_page = (redraw, self.title.text(), self.count.text(), self.progress.value())
             self.render_word_list(back="round")
         elif self.page != "words" and (back := self._pronunciation_from()) is not None:
-            self.list_scroll, self.list_search = 0, ""
+            self.list_scroll, self.list_search, self.list_filter = 0, "", "all"
             self.render_word_list(back=back)
 
     def _round_redraw(self):
@@ -472,6 +518,10 @@ class WordsMixin:
         if self.results is not None:
             return self._render_result
         kind = self.session.current().kind
+        if kind == "test" and self.direction == "similar" and self.gaps_checked:
+            return self._render_gap_results
+        if kind == "tone" and self.tone is not None and self.tone.checked:
+            return lambda: self._show_tone_result(play=False)
         if kind == "sentence":
             if self.revealed:
                 return lambda: self._show_sentence(play=False)
@@ -507,7 +557,7 @@ class WordsMixin:
         lay.setSpacing(2)
         controls = QHBoxLayout()
         controls.setSpacing(8)
-        search = QLineEdit(self.list_search)
+        search = SingleLineEdit(self.list_search)
         search.setObjectName("field")
         search.setFont(t.font(11))
         search.setPlaceholderText("Search  ·  Ctrl+F")
@@ -539,6 +589,8 @@ class WordsMixin:
             filters[key] = btn
             filter_row.addWidget(btn)
         self._practice_list_btn = pill_button("Practice these", self._practice_filtered_words)
+        if self.list_back == "round":
+            self._practice_list_btn.hide()
         filter_row.addWidget(self._practice_list_btn)
         lay.addSpacing(4)
         lay.addLayout(filter_row)
@@ -577,11 +629,14 @@ class WordsMixin:
                 self.render_done() if self.list_back == "done" else self.render_home()
 
         def enter():
-            if self.focusWidget() is search and search.text().strip():
-                typed.stop()
-                self._fill_word_list()
-                if self.list_found:
-                    self.render_word(self.list_found[0])
+            if self.focusWidget() is search:
+                if search.text().strip():
+                    typed.stop()
+                    self._fill_word_list()
+                    if self.list_found:
+                        self.render_word(self.list_found[0])
+                else:
+                    search.clearFocus()
             else:
                 go_back()
 
@@ -660,15 +715,87 @@ class WordsMixin:
         except RuntimeError:
             return
         day = self.store.study_day()
-        written = {m.word_id: m for m in self.store.all_memory("write")}
+        writes = self.writing_possible()
+        written = {m.word_id: m for m in self.store.all_memory("write")} if writes else {}
         speaks = self.speaking_possible()
         spoken = {m.word_id: m for m in self.store.all_memory("speak")} if speaks else {}
+        filt = getattr(self, "list_filter", "all")
+
+        def play(word_id: str) -> QPushButton:
+            b = QPushButton("▶")
+            b.setObjectName("play")
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFont(t.font(7.5))
+            b.clicked.connect(lambda _checked=False, wid=word_id: self.speech.play("word", wid))
+            return b
+
+        if filt == "queued":
+            pending = self.store.pending_words()
+            query = self.list_search.strip().lower()
+            if query:
+                q_raw = query.replace(" ", "")
+                q_norm = self._norm_search(query)
+
+                def _match_q(wid: str) -> bool:
+                    w = self.store.word(wid)
+                    numbered = py.to_numbered(w.pinyin).lower()
+                    plain = re.sub(r"[\d\s']", "", numbered)
+                    texts = [w.hanzi, w.pinyin.lower(), numbered.replace(" ", ""), plain,
+                             *(x.lower() for x in w.meanings + w.added)]
+                    return (
+                        any(q_raw in text.replace(" ", "") for text in texts)
+                        or (bool(q_norm) and any(q_norm in self._norm_search(text) for text in texts))
+                    )
+
+                pending = [wid for wid in pending if _match_q(wid)]
+            self.list_found = list(pending)
+            self.count.setText(f"{len(pending)} queued")
+            if getattr(self, "_practice_list_btn", None) is not None:
+                self._practice_list_btn.setEnabled(False)
+            if not pending:
+                self.list_holder.addSpacing(24)
+                self.list_holder.addWidget(label(
+                    "No words queued for next new words. Click any unlearned word in News or Sentences and choose Learn next.",
+                    11.5, MUTED, align=Qt.AlignCenter,
+                ))
+                return
+            q_widths = (84, 104, t.PLAY, None, 86)
+            q_rows = []
+            for wid in pending:
+                w = self.store.word(wid)
+                gloss = "; ".join(w.meanings[:2])
+                rm_btn = pill_button("Remove", lambda wid=wid: (self.store.unqueue_word(wid), self._fill_word_list()))
+                cells = [
+                    label(hanzi_html(w.hanzi, w.pinyin), 20, family=self.hanzi_font, wrap=False),
+                    label(pinyin_html(w.pinyin), 12, wrap=False),
+                    play(wid),
+                    label(html.escape(gloss), 11, MUTED),
+                    rm_btn,
+                ]
+                q_rows.append(list_row(
+                    cells, q_widths, lambda wid=wid: self.render_word(wid),
+                    align=Qt.AlignVCenter, skip_transparent=(2, 4),
+                ))
+            self.list_holder.addWidget(t.Columns(q_rows, min_width=560, most=2, spacing=(28, 2)))
+            return
+
         mems = self._list_words()
         self.list_found = [m.word_id for m in mems]
+        if getattr(self, "_practice_list_btn", None) is not None:
+            self._practice_list_btn.setEnabled(bool(self.list_found) and self.list_back != "round")
         total = self.store.known_count()
         self.count.setText(plural(total, "word") if len(mems) == total else f"{len(mems)} of {plural(total, 'word')}")
-        widths = (84, 104, t.PLAY, None, 60, 64, 60, 64) + ((60, 64) if speaks else ())
-        col_names = ("", "", "", "", "Reading", "", "Writing", "") + (("Speaking", "") if speaks else ())
+        widths = (
+            (84, 104, t.PLAY, None, 60, 64)
+            + ((60, 64) if writes else ())
+            + ((60, 64) if speaks else ())
+        )
+        col_names = (
+            ("", "", "", "", "Reading", "")
+            + (("Writing", "") if writes else ())
+            + (("Speaking", "") if speaks else ())
+        )
 
         def heading() -> QWidget:
             return column_heading(widths, col_names)
@@ -685,26 +812,11 @@ class WordsMixin:
         def blank() -> QWidget:
             return QWidget()
 
-        def play(word_id: str) -> QPushButton:
-            b = QPushButton("▶")
-            b.setObjectName("play")
-            b.setFocusPolicy(Qt.NoFocus)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setFont(t.font(7.5))
-            b.clicked.connect(lambda _checked=False: self.speech.play("word", word_id))
-            return b
-
         rows = []
         for m in mems:
             w = self.store.word(m.word_id)
             gloss = "; ".join(w.meanings[:2])
             read_bar, read_text = meter(m, "read") if m.learned else (blank(), "new")
-            if not self.store.writing_counts(m):
-                write_bar, written_text = blank(), "—"
-            elif written[m.word_id].learned:
-                write_bar, written_text = meter(written[m.word_id], "write")
-            else:
-                write_bar, written_text = blank(), "new"
             cells = [
                 label(hanzi_html(w.hanzi, w.pinyin), 20, family=self.hanzi_font, wrap=False),
                 label(pinyin_html(w.pinyin), 12, wrap=False),
@@ -712,9 +824,15 @@ class WordsMixin:
                 label(html.escape(gloss), 11, MUTED),
                 read_bar,
                 label(read_text, 10.5, wrap=False),
-                write_bar,
-                label(written_text, 10.5, wrap=False),
             ]
+            if writes:
+                if not self.store.writing_counts(m):
+                    write_bar, written_text = blank(), "—"
+                elif written[m.word_id].learned:
+                    write_bar, written_text = meter(written[m.word_id], "write")
+                else:
+                    write_bar, written_text = blank(), "new"
+                cells += [write_bar, label(written_text, 10.5, wrap=False)]
             if speaks:
                 if not self.store.speaking_counts(m):
                     cells += [blank(), label("—", 10.5, wrap=False)]
@@ -731,9 +849,14 @@ class WordsMixin:
                 align=Qt.AlignTop, skip_transparent=(2,),
             ))
         if rows:
+            extra_cols = int(writes) + int(speaks)
             self.list_holder.addWidget(
-                t.Columns(rows, min_width=620 + t.PLAY + 14 + 152 * speaks, most=2, spacing=(28, 2), head=heading)
+                t.Columns(rows, min_width=468 + t.PLAY + 14 + 152 * extra_cols, most=2, spacing=(28, 2), head=heading)
             )
+        else:
+            self.list_holder.addSpacing(24)
+            msg = "No words match your search or filter." if total else "No learned words yet."
+            self.list_holder.addWidget(label(msg, 11.5, MUTED, align=Qt.AlignCenter))
 
     def _find_in_list(self) -> None:
         if self.page == "words" and self.list_search_box is not None:
@@ -744,38 +867,72 @@ class WordsMixin:
                 self.list_search_box = None
 
     def _remove_added_meaning(self, word_id: str, text: str) -> None:
+        scroll_y = self.scroll.verticalScrollBar().value()
         self.store.remove_meaning(word_id, text)
-        self.render_word(word_id, back=getattr(self, "_word_back_fn", None))
+        self.render_word(word_id, _jump=True)
+        self.scroll.verticalScrollBar().setValue(scroll_y)
 
     def _practice_words(self, word_ids: list[str]) -> None:
-        """Start a focused practice session on the chosen words (up to 15)."""
+        """Start an isolated ad-hoc practice session on up to 15 words without wiping or
+        completing today's real round."""
         ids = [wid for wid in word_ids if self.store.memory(wid) is not None][:15]
         if not ids:
             return
         self._ensure_session()
-        self.session.queue = [Step("test", wid, practice=True, direction="read") for wid in ids]
-        self.session._group = []
-        self.session.tail_built = True
+        if self.session is not None and not getattr(self.session, "ad_hoc", False):
+            self._saved_session = self.session
+        self._practice_return = (
+            self.render_word_list if self.page == "words"
+            else (getattr(self, "_word_back_fn", None) or self.render_word_list)
+        )
+        self.session = Session.ad_hoc_practice(
+            self.store, self.settings, ids,
+            writing=self.writing_possible(), speaking=self.speaking_possible(),
+        )
         self.started = True
         self.render()
 
     def _practice_filtered_words(self) -> None:
+        if self.list_back == "round" or getattr(self, "list_filter", "all") == "queued":
+            return
         self._practice_words(list(self.list_found))
 
     def render_word(self, word_id: str, back=None, *, title: str | None = None,
-                    count: str | None = None, from_round: bool | None = None) -> None:
+                    count: str | None = None, from_round: bool | None = None,
+                    _jump: bool = False) -> None:
         """A single word's page, from the word list or another list (`back`)."""
-        if back is None:
-            self.list_scroll = self.scroll.verticalScrollBar().value()
-        in_round = (self.list_back == "round") if from_round is None else from_round
-        if back is not None and from_round is None:
-            in_round = False
-        back_fn = back or self.render_word_list
-        self._word_back_fn = back
+        origin = getattr(self, "_word_origin", None) if _jump else None
+        if origin is not None:
+            back_fn, back_label, in_round, hdr_title, hdr_count, origin_tab, back_page = origin
+        else:
+            if back is None:
+                self.list_scroll = self.scroll.verticalScrollBar().value()
+            in_round = (self.list_back == "round") if from_round is None else from_round
+            if back is not None and from_round is None:
+                in_round = False
+            back_fn = back or self.render_word_list
+            if back is None:
+                back_label = "Back to the list  ⏎"
+                origin_tab = "words"
+                back_page = self.list_back
+            elif back == self.render_tone_mistakes:
+                back_label = "Back to tone mistakes  ⏎"
+                origin_tab = "tones"
+                back_page = self.tones_back
+            elif back == self.render_home:
+                back_label = "Back to Home  ⏎"
+                origin_tab = "round"
+                back_page = "home"
+            else:
+                back_label = "Back  ⏎"
+                origin_tab = "round" if in_round else "words"
+                back_page = "round" if in_round else "home"
+            hdr_title = title if title is not None else ("Word list" if back is None else "Word")
+            hdr_count = count if count is not None else (plural(self.store.known_count(), "word") if back is None else "")
+        self._word_back_fn = back_fn
+        self._word_origin = (back_fn, back_label, in_round, hdr_title, hdr_count, origin_tab, back_page)
         self._enter_page("word")
         w = self.store.word(word_id)
-        hdr_title = title if title is not None else ("Word list" if back is None else "Word")
-        hdr_count = count if count is not None else (plural(self.store.known_count(), "word") if back is None else "")
         self._top(hdr_title, hdr_count, progress=None if in_round else 0)
         lay = self._page(max_width=WIDE)
         self._word_details(lay, w, show_example=True)
@@ -784,5 +941,5 @@ class WordsMixin:
         buttons = []
         if self.store.memory(word_id) is not None and not in_round:
             buttons.append(self._button("Practice word", lambda _=False, wid=word_id: self._practice_words([wid])))
-        buttons.append(self._button("Back to the list  ⏎", back_fn, primary=True))
+        buttons.append(self._button(back_label, back_fn, primary=True))
         self._set_footer(buttons)

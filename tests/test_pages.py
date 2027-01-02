@@ -123,9 +123,9 @@ def test_the_four_pronunciation_pages_share_a_row_of_tabs(app, store):
     win.show_course()
     assert win.page == "course" and win.title.text() == "Pronunciation  ·  Course"
     tabs = {b.text(): b for b in win.scroll.widget().findChildren(QPushButton) if b.objectName() == "toggle"}
-    assert list(tabs) == ["Course  ·  C", "Tones  ·  T", "Sounds  ·  V", "Tone mistakes  ·  M"]
+    assert list(tabs) == ["Pronunciation  ·  C", "Tone drills  ·  T", "Sounds guide  ·  V", "Tone mistakes  ·  M"]
     assert [b.isChecked() for b in tabs.values()] == [True, False, False, False]
-    tabs["Tones  ·  T"].click()
+    tabs["Tone drills  ·  T"].click()
     assert win.page == "hearing" and win.hearing_back == "home"
     win.show_tone_mistakes()  # the M key, from one of the four
     assert win.page == "tones" and win.tones_back == "home"
@@ -596,7 +596,7 @@ def test_the_fields_of_settings_end_at_one_edge(app, store):
         QApplication.processEvents()
     page = win.scroll.widget()
     fields = [w for w in page.findChildren(QWidget) if isinstance(w, (QComboBox, QLineEdit)) and w.objectName() == "field"]
-    assert len(fields) == 11  # Writing pad 2026-12-11; Model & server 12-15; News RSS feeds 12-25; Pen display 12-29; Word accent 12-30
+    assert len(fields) == 10  # Writing pad 2026-12-11; Model & server 12-15; News RSS feeds 12-25; Pen display 12-29; Word accent hidden when unused
     assert len({w.mapTo(page, QPoint(w.width(), 0)).x() for w in fields}) == 1
 
 
@@ -678,7 +678,7 @@ def test_the_small_things_of_the_review_of_5_december(app, store):
         assert close.minimumWidth() >= 150 and close.minimumHeight() >= 42 and close.font().bold()
     win.render_settings()
     shown = texts(win)
-    assert shown.index("Sentences to read per day") < shown.index("Font") < shown.index("Voice")
+    assert shown.index("Sentences to read per day") < shown.index("Font") < shown.index("Sentence voice (TTS)")
     assert shown.index("Reminder times") > shown.index("Microphone")
 
 

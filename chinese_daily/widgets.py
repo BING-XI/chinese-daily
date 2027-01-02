@@ -27,7 +27,25 @@ from PySide6.QtWidgets import (
 from . import theme as t
 
 
-class AnswerBox(QLineEdit):
+class SingleLineEdit(QLineEdit):
+    """Single-line input where Up moves the cursor to the start and Down moves it to the end
+    (instead of being ignored on Linux and scrolling the enclosing QScrollArea)."""
+
+    def keyPressEvent(self, event) -> None:
+        mods = event.modifiers()
+        if mods in (Qt.NoModifier, Qt.ShiftModifier):
+            if event.key() == Qt.Key_Up:
+                self.home(bool(mods & Qt.ShiftModifier))
+                event.accept()
+                return
+            if event.key() == Qt.Key_Down:
+                self.end(bool(mods & Qt.ShiftModifier))
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+
+class AnswerBox(SingleLineEdit):
     """A box to type an answer in: `width` wide where there is room, and down to `least` where
     there isn't, so that boxes side by side never overlap."""
 
@@ -125,6 +143,7 @@ class InfoDialog(QDialog):
         close.setMinimumSize(150, 42)
         close.setFont(t.font(11, bold=True))
         close.setFocusPolicy(Qt.NoFocus)
+        close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.accept)
         footer.addWidget(close)
         footer.addStretch(1)
@@ -134,9 +153,10 @@ class InfoDialog(QDialog):
             QShortcut(QKeySequence(key), self, activated=self.accept)
 
     def keyPressEvent(self, event) -> None:
-        if event.key() == Qt.Key_Space and not event.modifiers():
+        if event.key() == Qt.Key_Space and event.modifiers() in (Qt.NoModifier, Qt.ShiftModifier):
             bar = self._scroll.verticalScrollBar()
-            bar.setValue(bar.value() + max(1, bar.pageStep()))
+            step = max(1, bar.pageStep())
+            bar.setValue(bar.value() - step if event.modifiers() & Qt.ShiftModifier else bar.value() + step)
             return
         super().keyPressEvent(event)
 
@@ -492,22 +512,28 @@ class StrokeAnimation(QWidget):
                 p.setPen(acc_pen)
                 p.drawPath(self._path_for(m, self._frac))
 
-        # Numbered stroke start dots (shown at rest or up to current animated stroke)
-        dot_font = t.font(max(6.0, self._size / 13.5), bold=True)
-        p.setFont(dot_font)
-        r = max(4.5, self._size / 18.0)
-        limit = self._stroke_idx + 1 if self._playing else len(self.medians)
-        for i, m in enumerate(self.medians[:limit]):
-            if not m:
-                continue
-            pt = self._pt(*m[0])
-            active = self._playing and i == self._stroke_idx
+        # Show the active stroke's numbered start badge while playing, and a subtle play indicator at rest.
+        if self._playing and 0 <= self._stroke_idx < len(self.medians) and self.medians[self._stroke_idx]:
+            pt = self._pt(*self.medians[self._stroke_idx][0])
+            r = max(6.0, self._size / 13.0)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(t.ACCENT if active else "#8c7f70"))
+            p.setBrush(QColor(t.ACCENT))
             p.drawEllipse(pt, r, r)
+            dot_font = t.font(max(6.5, self._size / 12.0), bold=True)
+            p.setFont(dot_font)
             p.setPen(QColor("#ffffff"))
             p.drawText(QRect(int(pt.x() - r), int(pt.y() - r), int(2 * r), int(2 * r)),
-                       Qt.AlignCenter, str(i + 1))
+                       Qt.AlignCenter, str(self._stroke_idx + 1))
+        elif self.medians:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(t.MUTED))
+            s = self._size
+            tri = QPainterPath()
+            tri.moveTo(s - 12, s - 13)
+            tri.lineTo(s - 12, s - 6)
+            tri.lineTo(s - 6, s - 9.5)
+            tri.closeSubpath()
+            p.drawPath(tri)
         p.end()
 
 
@@ -528,6 +554,7 @@ class DesktopSidebar(QFrame):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFocusPolicy(Qt.NoFocus)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: #ede6d9; }")
         outer.addWidget(scroll, 1)
@@ -559,8 +586,8 @@ class DesktopSidebar(QFrame):
             ("news", "News reader", "N"),
             ("words", "Word list", "W"),
             ("course", "Pronunciation", "C"),
-            ("sounds", "Sounds guide", "V"),
             ("hearing", "Tone drills", "T"),
+            ("sounds", "Sounds guide", "V"),
             ("tones", "Tone mistakes", "M"),
             ("pinyin", "Pinyin guide", "F1"),
             ("guide", "User guide", "G"),
@@ -703,5 +730,7 @@ class DesktopSidebar(QFrame):
         self.hw_pen.setText(info.get("pen", ""))
         self.hw_audio.setText(info.get("audio", ""))
         self.hw_grader.setText(info.get("grader", ""))
-        if not info.get("mic_listening"):
+        listening = bool(info.get("mic_listening"))
+        self.mic_meter.setVisible(listening)
+        if not listening:
             self.mic_meter.setValue(0)

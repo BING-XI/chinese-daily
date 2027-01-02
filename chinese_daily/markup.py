@@ -43,9 +43,9 @@ NOT_COUNTED = "Not counted"
 MIXUP_LEAST = 0.5  # minimum reader probability for treating a whole-drawn character as another
 LIST_ORDERS = (("new", "Newest"), ("score", "Lowest score"))
 PRONUNCIATION = (
-    ("course", "Course", "C"),
-    ("hearing", "Tones", "T"),
-    ("sounds", "Sounds", "V"),
+    ("course", "Pronunciation", "C"),
+    ("hearing", "Tone drills", "T"),
+    ("sounds", "Sounds guide", "V"),
     ("tones", "Tone mistakes", "M"),
 )
 CHECK, CHECK_ANYWAY = "Check  ⏎", "Check anyway  ⏎"
@@ -57,6 +57,7 @@ UNSURE = 0.75  # speaking results name the least-sure part below this confidence
 # Settings fields that alter round composition and therefore require rebuilding the session.
 ROUND_SETTINGS = (
     "drawing",
+    "pen_display",
     "speech",
     "test_pinyin",
     "test_tones",
@@ -503,8 +504,9 @@ class HearingRun:
     contrast: tuple[int, int] | None = None
     asked: list[str] = field(default_factory=list)
     right: int = 0
+    _peeked: object = None
 
-    def next(self, store) -> tuple[hr.Clip, tuple[int, int] | None] | None:
+    def _pick(self, store) -> tuple[hr.Clip, tuple[int, int] | None] | None:
         if len(self.asked) >= hr.RUN:
             return None
         day, avoid = store.study_day(), set(self.asked)
@@ -515,6 +517,19 @@ class HearingRun:
             clip = hr.pick(store, day, avoid=avoid, contrast=self.contrast)
             return (clip, self.contrast) if clip else None
         return hr.question(store, day, avoid=avoid)
+
+    def has_next(self, store) -> bool:
+        """Whether another question exists, caching the picked clip for `next()`."""
+        if self._peeked is None:
+            self._peeked = self._pick(store) or False
+        return self._peeked is not False
+
+    def next(self, store) -> tuple[hr.Clip, tuple[int, int] | None] | None:
+        if self._peeked is not None:
+            found = None if self._peeked is False else self._peeked
+            self._peeked = None
+            return found
+        return self._pick(store)
 
 
 @dataclass
@@ -561,6 +576,7 @@ class KeptPage:
     progress: int
     scroll: int
     audio: list
+    audio_human_only: bool = False
     footer: list = field(default_factory=list)
     primary: object = None
     list_link: bool = False

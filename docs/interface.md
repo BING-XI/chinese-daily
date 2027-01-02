@@ -4,11 +4,11 @@ This document covers window behaviour, visual conventions, navigation, test togg
 
 ## Window layout and feedback
 
-The window opens in a widescreen desktop layout (`1320×880`, maximised on first show) with a persistent left sidebar (`DesktopSidebar`, visible automatically at 980 px wide or more and toggled via `☰` in the top bar). The sidebar keeps navigation links with live counts, a **Today's progress** summary, and a clickable **Hardware & engine** panel (active microphone with live level meter, pen display, audio output and volume, and translation grader). On Home, the right-hand dashboard displays **Queue breakdown**, clickable **Up next in this round** word chips, an **AI news reader** teaser when unread news is cached, and the **Pronunciation course** summary without duplicating the sidebar panels.
+The window opens in a widescreen desktop layout (`1320×880`, maximised on first show) with a persistent left sidebar (`DesktopSidebar`, visible automatically at 980 px wide or more and toggled via `☰` in the top bar). The sidebar keeps navigation links with live counts, a **Today's progress** summary, and a clickable **Hardware & engine** panel (active microphone with live level meter when listening, pen display, audio output and volume, and translation grader). When the sidebar is visible, duplicate top-bar shortcuts (**Word list**, **Settings**) and in-page pronunciation tabs hide automatically; collapsing the sidebar restores them. On Home, the right-hand dashboard displays **Queue breakdown**, clickable **Up next in this round** word chips, an **AI news reader** teaser when unread news is cached, a clickable **Pronunciation course** summary, and unlocked poems.
 
-Dense pages expand into multiple columns: group results display up to **4 cards to a row**, word pages place meanings beside etymology (with clickable stroke animations and cross-links), writing tests lay words across rows, and the word list uses up to 2 columns. Short pages and reading pages (course lessons, sound notes, tone explainers) stay centred in a narrow column, and card-grid pages (group results, similar words, look-alikes) draw cards directly on the page background. The progress bar under the header tracks round progress on lesson pages and completed units on the Course tab, staying empty elsewhere.
+Dense pages expand into multiple columns: group results display up to **4 cards to a row**, word pages place meanings beside etymology (with clickable stroke animations and cross-links), writing tests lay words across rows, and the word list uses up to 2 columns. Short pages and reading pages (course lessons, sound notes, tone explainers) stay centred in a narrow column, and card-grid pages (group results, similar words, look-alikes) draw cards directly on the page background. The progress bar under the header appears on round, course, and drill pages and hides on reference pages.
 
-Hiding the window with **Esc** (or closing it via the window button, or clicking the tray icon while visible and unminimised) keeps the app running in the tray and preserves your active page, typed answers, pad strokes, and in-progress runs while hiding the writing pad and pausing the microphone. Reopening the window restores the page as you left it, re-showing the pad and resuming the microphone if active, unless a new study day has started, hardware availability changed while idle on Home or Done, or an idle Home or Done page now has a return round or due follow-ups waiting (`LessonWindow._needs_prepare`). A `QLockFile` guard ensures only one desktop instance runs at a time, and if a pen display disconnects mid-test the writing pad hides cleanly.
+Pressing **Esc** backs out of subpages, stops active practice runs, exits look-back history, clears Word-list search, or cancels Settings; on Home, Done, and active lesson pages it hides the window to the tray (as does closing the window button or clicking the tray icon while visible and unminimised), preserving your active page, typed answers, pad strokes, and in-progress runs while hiding the writing pad and pausing the microphone. Reopening the window restores the page as you left it, re-showing the pad and resuming the microphone if active (including on course saying drills), unless a new study day has started, hardware availability changed while idle on Home or Done, or an idle Home or Done page now has a return round or due follow-ups waiting (`LessonWindow._needs_prepare`). A `QLockFile` guard ensures only one desktop instance runs at a time, and if a pen display disconnects mid-test the writing pad hides cleanly.
 
 ### Visual conventions
 
@@ -28,7 +28,7 @@ Pressing **G** or clicking **Guide** on the home, done, or setup page opens the 
 
 ## Pronunciation tabs
 
-Four pronunciation pages share one tabbed bar at the top: **Course · C**, **Tones · T**, **Sounds · V**, and **Tone mistakes · M**. Clicking **Pronunciation** on the home or done page opens **Course**; each letter key opens its tab directly from Home, Done, or any other pronunciation tab, and **Back** returns to the page you opened them from.
+Four pronunciation pages share matching navigation entries in the sidebar (and a tabbed bar when the sidebar is collapsed): **Pronunciation · C**, **Tone drills · T**, **Sounds guide · V**, and **Tone mistakes · M**. Each letter key opens its page directly from Home, Done, or any other pronunciation page, and **Back** returns to the page you opened them from.
 
 ## Test toggles
 
@@ -44,11 +44,11 @@ At least one of **Meaning** and **Pinyin** always remains on (when only one is a
 
 ## Word list
 
-Pressing **W** opens the word list from the home page, done page, or between tests inside a round (on results, new-word pages, comparison pages, explainers, and revealed sentences or poems; unavailable on unanswered tests). Each row shows the word, pinyin, a play button, glosses, and range bars for Reading, Writing, and (when enabled) Speaking; clicking a row opens the word's detail page (which includes clickable stroke-order animations, clickable cross-links to homographs and related compounds, an `×` button to remove user-added meanings, and **Practice word**).
+Pressing **W** opens the word list from the home page, done page, or between tests inside a round (on results, new-word pages, comparison pages, explainers, and revealed sentences or poems; unavailable on unanswered tests). Each row shows the word, pinyin, a play button, glosses, and range bars for Reading and (when enabled) Writing and Speaking; clicking a row opens the word's detail page (which includes clickable stroke-order animations, clickable cross-links to homographs and related compounds, an `×` button to remove user-added meanings, and **Practice word** outside an active round).
 
 - **Order:** Sorts by **Newest** (most recently begun first) or **Lowest score** (lowest active direction score first).
-- **Filters:** Chips filter to **All**, **Due**, **Weak / Leeches**, **HSK 1**, **HSK 2**, **HSK 3+**, or **Polyphones**, with **Practice these** launching a targeted practice round from the filtered words.
-- **Search (`Ctrl+F`):** Filters by characters, tone-marked/numbered/plain pinyin (NFD-normalised so `ü`, `u`, and `v` match interchangeably), or meanings (including user-added meanings). Pressing **Enter** inside the search box opens the first matching word.
+- **Filters:** Chips filter to **All**, **Due**, **Weak / Leeches**, **HSK 1**, **HSK 2**, **HSK 3+**, **Polyphones**, or **Queued** (unbegun words queued via **Learn next**, with **Remove** buttons). Outside an active round, **Practice these** starts an isolated practice session from the filtered words without touching or completing today's round.
+- **Search (`Ctrl+F`):** Filters by characters, tone-marked/numbered/plain pinyin (NFD-normalised so `ü`, `u`, and `v` match interchangeably), or meanings (including user-added meanings). Pressing **Enter** inside a non-empty search box opens the first matching word.
 
 ## Look-back history
 
@@ -64,26 +64,27 @@ Neither **Enter** nor **Check** submits an untouched test during its first secon
 
 | Key | Action |
 |---|---|
-| `Enter`, `Space` | Activate the primary footer button (check, continue, save in Settings, advance through look-back). In pinyin boxes, `Space` advances to the next syllable without a tone; on the word list, `Space` scrolls down a page. |
+| `Enter`, `Space` | Activate the primary footer button (check, continue, save in Settings, advance through look-back). In pinyin boxes, `Space` advances to the next syllable without a tone; on scrollable pages (word list, settings, pronunciation, revealed news, poems), `Space` scrolls down and `Shift+Space` scrolls up. |
+| `Up`, `Down`, `Left`, `Right` | In text inputs, `Up` moves the cursor to the start and `Down` to the end (with `Shift` to select); in pinyin boxes, `Left`/`Right` step smoothly across syllable and tone boxes. On non-input pages, `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` scroll the page. |
 | `Alt+Left`, `Alt+Right` | Step backwards and forwards through look-back history. |
-| `R` | Replay the current page's audio. |
+| `R`, `Ctrl+R` | Replay the current page's audio (`Ctrl+R` also works while typing in a text box). |
 | `A` | Accept a rejected or nearly right meaning, sentence translation, OCR-flagged writing, or spoken word (works on live and looked-back results when one card is eligible). |
 | `Shift+A` | Accept a rejected meaning and save it permanently to the word (`Add my meaning`). |
 | `1`–`9` | Fill the first empty gap on a clickable comparison test, or accept card `1`–`9` on a group result (including looked-back results). |
-| `1`–`5` | Pick a tone (`1`–`5`) in tone-hearing quizzes (both Course and Tones tab), or pick sound choices `1`–`3` on course sound quizzes. |
-| `Backspace` | Undo the last freehand stroke, remove the last tone digit in a tone quiz, re-record on speaking tests/drills, or start Saying on a course unit page. In empty input boxes, steps back to the previous box. |
-| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo or redo the last freehand stroke (even when a text box has focus) or tone choice. |
+| `1`–`5`, `0` | Pick a tone (`1`–`5`, with `0` also choosing neutral tone) in tone-hearing quizzes (both Pronunciation course and Tone drills), or pick sound choices `1`–`3` on course sound quizzes. |
+| `Backspace` | Undo the last freehand stroke, remove the last tone digit or comparison pick, or re-record on speaking tests/drills. In empty input boxes, steps back to the previous box. |
+| `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo or redo text when a text box has edits to undo/redo, otherwise undo or redo a freehand stroke, comparison pick, or tone choice. |
 | `P` | Play your own recording on speaking results. |
 | `W` | Open the word list (from Home, Done, or between tests in a round). |
 | `N` | Open the AI news reader (from Home, Done, or between tests in a round). |
-| `C`, `T`, `V`, `M` | Open the pronunciation tabs: Course (`C`), Tones (`T`), Sounds (`V`), and Tone mistakes (`M`). |
-| `H` | Start hearing practice on the Tones tab or a course lesson page. |
+| `C`, `T`, `V`, `M` | Open the pronunciation pages: Pronunciation (`C`), Tone drills (`T`), Sounds guide (`V`), and Tone mistakes (`M`). |
+| `H` | Start hearing practice on Tone drills, Pronunciation, or a lesson's notes page. |
 | `S` | Open Settings from any study page, including active tests. |
 | `K` | Start another round (**Keep going**) from the done page. |
-| `G` | Open the in-app guide (from any study page or Setup). |
+| `G` | Open the in-app guide (from any study page). |
 | `F1`, `?` | Open the pinyin guide (keys `1`–`4` inside it play the four tones). |
 | `Ctrl+F` | Focus and select the search box in the word list. |
-| `Esc` | Hide the window to the tray while keeping your place. |
+| `Esc` | Exit look-back history, cancel Settings, clear Word-list search, stop an active practice drill, return from a subpage, or hide the window to the tray from Home, Done, or a lesson page. |
 
 ## Pinyin guide
 
@@ -104,8 +105,7 @@ Open Settings via **S** (from any study page, including mid-test), the top bar *
 | **Display** | `Font` | Character font for reading pages: `Serif` (`Noto Serif CJK SC`) or `Sans serif` (`Noto Sans CJK SC`). |
 | | `Writing pad` | Character style on the pen display: `Same as Font` (glyphs split from the active font) or `Brush` (Make Me a Hanzi Kai outlines; see [Splitting a character into strokes](writing.md#splitting-a-character-into-strokes)). |
 | | `Pen display` | `Auto-detect` or a specific connected monitor to host the writing pad. |
-| **Sound** | `Voice` | Kokoro Mandarin voice for sentences, news, and fallback words (`Female voice 1–3`, `Male voice 1–3`; default `zf_001`). |
-| | `Word accent` | Preferred verified multi-voice word accent: `Northeastern / Harbin Putonghua` (default) or `Mixed Standard Mandarin`. |
+| **Sound** | `Sentence voice (TTS)` | Kokoro Mandarin voice for sentences, news, and fallback words (`Female voice 1–3`, `Male voice 1–3`; default `zf_001`). Words and pronunciation drills play verified real human recordings. |
 | | `Output` | Audio output device saved by system device name (`System default` or a specific output); refreshes automatically on device hotplug. |
 | | `Microphone` | Audio input device saved by system device name (`System default` or a specific input), paired with a live **Mic level** meter and **Test mic** toggle. |
 | | `Volume` | Playback volume slider (`0–100%`, default `100%`) with a **Test sound** preview button. |

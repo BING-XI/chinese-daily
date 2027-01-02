@@ -192,7 +192,7 @@ class SimilarMixin:
                 if parts_line:
                     cl.addWidget(label(f"<span style='color:{MUTED}'>= </span>{parts_line}", 11.5))
                 if hint_line:
-                    cl.addWidget(label(f"<span style='color:{MUTED}'><i>{hint_line}</i></span>", 11))
+                    cl.addWidget(label(hint_line, 11))
             for w in words:
                 cl.addWidget(label(
                     f"<span style='font-family:\"{self.hanzi_font}\";font-size:20pt'>"
@@ -302,6 +302,16 @@ class SimilarMixin:
             self._unlock_check()
             self._show_gaps()
 
+    def _undo_gap(self) -> None:
+        """Undo the last picked gap on a choice-based comparison test (Backspace / Ctrl+Z)."""
+        if self.gaps_checked or self.gaps_written:
+            return
+        last = next((i for i in range(len(self.gaps) - 1, -1, -1) if self.gaps[i].picked is not None), None)
+        if last is not None:
+            self.gaps[last].picked = None
+            self._unwarn()
+            self._show_gaps()
+
     def _pick_gap_key(self, n: int) -> None:
         """Number key on a similar-word comparison test: fill the next empty gap."""
         if (
@@ -397,7 +407,7 @@ class SimilarMixin:
             elif not gap.right and gap.drawing is not None:
                 d = gap.drawing
                 name, answer = (
-                    ("Read as", f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(gap.read_as)}</span>")
+                    ("Read as", self._char_brief_html(gap.read_as))
                     if gap.read_as else
                     ("Writing", f"{score_mark(d.score, True)}&nbsp;{math.floor(100 * d.score + 1e-9)}%")
                 )

@@ -113,12 +113,12 @@ from .widgets import AnswerBox, ClickRow, DesktopSidebar, FittedButton, InfoDial
 
 log = logging.getLogger(__name__)
 
-# All 17 page states of `LessonWindow.page`:
+# All 18 page states of `LessonWindow.page`:
 #   home | setup | done | settings | lesson | news | words | word | sounds | sound |
-#   hearing | hearing-run | tones | course | unit | course-hear | course-say
+#   hearing | hearing-run | tones | course | unit | course-hear | course-say | poem
 PAGES = (
     "home", "setup", "done", "settings", "lesson", "news", "words", "word", "sounds",
-    "sound", "hearing", "hearing-run", "tones", "course", "unit", "course-hear", "course-say",
+    "sound", "hearing", "hearing-run", "tones", "course", "unit", "course-hear", "course-say", "poem",
 )
 
 
@@ -248,6 +248,7 @@ class LessonWindow(
         self._poem = None
         self._poem_revisit = False
         self._home_links: QWidget | None = None
+        self._pron_tabs: QWidget | None = None
         self._sidebar_timer = QTimer(self)
         self._sidebar_timer.setSingleShot(True)
         self._sidebar_timer.setInterval(0)
@@ -279,6 +280,8 @@ class LessonWindow(
             if hasattr(marker, "enriched"):
                 marker.enriched.connect(self._on_news_enriched)
         self.session: Session | None = None
+        self._saved_session: Session | None = None
+        self._practice_return = None
         self.revealed = False
         self.shown_at = 0.0
         self.primary = None
@@ -402,6 +405,7 @@ class LessonWindow(
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setFocusPolicy(Qt.NoFocus)
         outer.addWidget(self.scroll, 1)
         self.footer = QWidget()
         self.footer_layout = QHBoxLayout(self.footer)
@@ -414,7 +418,9 @@ class LessonWindow(
         for key in ("Return", "Enter"):
             QShortcut(QKeySequence(key), self, activated=self._enter, autoRepeat=False)
         QShortcut(QKeySequence("Space"), self, activated=self._space, autoRepeat=False)
+        QShortcut(QKeySequence("Shift+Space"), self, activated=self._shift_space, autoRepeat=False)
         QShortcut(QKeySequence("R"), self, activated=self.replay)
+        QShortcut(QKeySequence("Ctrl+R"), self, activated=self.replay)
         QShortcut(QKeySequence("Escape"), self, activated=self._escape)
         QShortcut(QKeySequence("A"), self, activated=lambda: self.accept_meaning())
         QShortcut(QKeySequence("Shift+A"), self, activated=lambda: self.add_meaning())
@@ -438,6 +444,7 @@ class LessonWindow(
         QShortcut(QKeySequence("Backspace"), self, activated=live(self._backspace))
         QShortcut(UNDO, self, activated=live(self._undo))
         QShortcut(REDO, self, activated=live(self._redo))
+        QShortcut(QKeySequence("Ctrl+Y"), self, activated=live(self._redo))
         for key in ("F1", "?"):
             QShortcut(QKeySequence(key), self, activated=live(self.show_pinyin_help))
 
@@ -461,6 +468,8 @@ class LessonWindow(
         if page != "settings":
             self._discard_settings_saved()
         self.page = page
+        if page not in ("lesson", "settings"):
+            self.box_order = []
         if page not in ("lesson", "sound", "course-say", "settings"):
             self.drill = self.drill_answer = self.drill_lay = self.drill_meter = self.drill_focus = None
         if page not in ("lesson", "hearing-run", "settings"):
@@ -695,13 +704,13 @@ class LessonWindow(
         return self.direction in ("write", "copy") and self.results is None
 
     def _backspace(self) -> None:
-        if self.page == "unit":
-            self.course_saying()
-        elif self.tone is not None:
+        if self.tone is not None and self.page in ("lesson", "hearing-run"):
             self._tone_back()
         elif self._writing():
             self.pad.undo()
-        elif self.drill is not None:
+        elif self.page == "lesson" and self.direction == "similar" and not self.gaps_checked and not self.gaps_written:
+            self._undo_gap()
+        elif self.page == "course-say" and self.drill is not None and self.drill_answer is not None:
             self._drill_start()
         else:
             self._say_again()
@@ -709,17 +718,21 @@ class LessonWindow(
     def _undo(self) -> None:
         if self._writing():
             self.pad.undo()
-        elif self.tone is not None:
+        elif self.page == "lesson" and self.direction == "similar" and not self.gaps_checked and not self.gaps_written:
+            self._undo_gap()
+        elif self.tone is not None and self.page in ("lesson", "hearing-run"):
             self._tone_back()
 
     def _redo(self) -> None:
         if self._writing():
             self.pad.redo()
-        elif self.tone is not None:
+        elif self.tone is not None and self.page in ("lesson", "hearing-run"):
             self._tone_redo()
 
     def _pick_key(self, n: int) -> None:
         """Number key: looked-back group accept (1–9), course choice, tone, group accept (1–9), or gap pick."""
+        if QApplication.activePopupWidget() is not None:
+            return
         if self.ahead:
             if (
                 1 <= n <= 9 and self.looked_at is not None and self.looked_at.results
@@ -728,12 +741,15 @@ class LessonWindow(
                 self._accept_kept(self.looked_at.results[n - 1], add=False)
             return
         if self.page == "course-hear":
-            self._course_key(n)
-            return
-        if n == 0:
+            if n == 0 and self.course_ask is not None and self.course_ask.question.unit.kind == "tone":
+                self._course_key(5)
+            elif n > 0:
+                self._course_key(n)
             return
         if self.tone is not None and self.page in ("lesson", "hearing-run"):
-            self._tone_key(n)
+            self._tone_key(5 if n == 0 else n)
+            return
+        if n == 0:
             return
         if self.page == "lesson" and self.results is not None and len(self.results) > 1:
             if 1 <= n <= min(9, len(self.results)):
@@ -743,36 +759,48 @@ class LessonWindow(
 
     def pad_key(self, event) -> None:
         """Handle a key event forwarded from the writing pad."""
+        if QApplication.activePopupWidget() is not None:
+            return
         key = event.key()
         mods = event.modifiers()
-        if key in (Qt.Key_Return, Qt.Key_Enter):
+        if key in (Qt.Key_Return, Qt.Key_Enter) and mods in (Qt.NoModifier, Qt.KeypadModifier):
             if not event.isAutoRepeat():
                 self._enter()
             return
         if key == Qt.Key_Escape:
             self._escape()
             return
-        if key == Qt.Key_F1:
+        if key == Qt.Key_F1 or key == Qt.Key_Question:
             if not self.ahead:
                 self.show_pinyin_help()
             return
-        if _pressed(event, UNDO):
-            if not self.ahead:
-                self._undo()
+        if key == Qt.Key_R and mods == Qt.ControlModifier:
+            self.replay()
             return
-        if _pressed(event, REDO):
+        is_undo = _pressed(event, UNDO)
+        is_redo = _pressed(event, REDO) or (key == Qt.Key_Y and mods == Qt.ControlModifier)
+        focused = self.focusWidget()
+        if is_undo or is_redo:
+            if not self.ahead and isinstance(focused, QLineEdit):
+                if (is_undo and focused.isUndoAvailable()) or (is_redo and focused.isRedoAvailable()):
+                    QApplication.sendEvent(focused, event)
+                    return
             if not self.ahead:
-                self._redo()
+                self._undo() if is_undo else self._redo()
             return
         if mods == Qt.AltModifier and key in (Qt.Key_Left, Qt.Key_Right):
             self._go_back() if key == Qt.Key_Left else self._go_forward()
             return
-        if not self.ahead and isinstance(self.focusWidget(), QLineEdit):
-            QApplication.sendEvent(self.focusWidget(), event)
+        if not self.ahead and isinstance(focused, QLineEdit):
+            QApplication.sendEvent(focused, event)
             return
         if key == Qt.Key_Space and mods in (Qt.NoModifier, Qt.KeypadModifier):
             if not event.isAutoRepeat():
                 self._space()
+            return
+        if key == Qt.Key_Space and mods == Qt.ShiftModifier:
+            if not event.isAutoRepeat():
+                self._shift_space()
             return
         if key == Qt.Key_A and mods == Qt.ShiftModifier:
             self.add_meaning()
@@ -803,13 +831,48 @@ class LessonWindow(
                 Qt.Key_G: self.show_guide,
             }.get(key, lambda: None)()
 
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        mods = event.modifiers()
+        if mods == Qt.NoModifier and not isinstance(self.focusWidget(), QLineEdit):
+            bar = self.scroll.verticalScrollBar()
+            if key == Qt.Key_Down:
+                bar.setValue(bar.value() + max(1, bar.singleStep()))
+                event.accept()
+                return
+            if key == Qt.Key_Up:
+                bar.setValue(bar.value() - max(1, bar.singleStep()))
+                event.accept()
+                return
+            if key == Qt.Key_PageDown:
+                bar.setValue(bar.value() + max(1, bar.pageStep()))
+                event.accept()
+                return
+            if key == Qt.Key_PageUp:
+                bar.setValue(bar.value() - max(1, bar.pageStep()))
+                event.accept()
+                return
+            if key == Qt.Key_Home:
+                bar.setValue(bar.minimum())
+                event.accept()
+                return
+            if key == Qt.Key_End:
+                bar.setValue(bar.maximum())
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
     def eventFilter(self, watched, event) -> bool:
-        if (
-            event.type() == QEvent.ShortcutOverride
-            and (_pressed(event, UNDO) or _pressed(event, REDO))
-            and self._writing()
-        ):
-            return True
+        if event.type() == QEvent.ShortcutOverride and self._writing():
+            is_undo = _pressed(event, UNDO)
+            is_redo = _pressed(event, REDO) or (
+                event.key() == Qt.Key_Y and event.modifiers() == Qt.ControlModifier
+            )
+            if is_undo or is_redo:
+                if isinstance(watched, QLineEdit):
+                    if (is_undo and watched.isUndoAvailable()) or (is_redo and watched.isRedoAvailable()):
+                        return super().eventFilter(watched, event)
+                return True
         if (
             event.type() == QEvent.KeyPress and event.key() == Qt.Key_Backspace
             and not event.modifiers() and self._back_a_box(watched)
@@ -869,6 +932,8 @@ class LessonWindow(
     def _reset_session(self) -> None:
         """Clear session, in-flight page state, and look-back history cleanly."""
         self.session = None
+        self._saved_session = None
+        self._practice_return = None
         self.started = False
         self.deaf = False
         self.list_back = "home"
@@ -918,7 +983,13 @@ class LessonWindow(
                 if screen is not None:
                     self.pad.show_on(screen)
             if self._listening() and self.mic is not None and not self.mic.listening:
-                self._start_mic()
+                started = self._start_mic()
+                self._refresh_speaking_mic_bar(listening=started)
+            elif (
+                self.page == "course-say" and self.drill is not None
+                and self.drill_answer is None and not self.drill_on
+            ):
+                self._drill_start()
         if self.opened:
             self.show()
         else:
@@ -966,6 +1037,8 @@ class LessonWindow(
         return PinyinHelp(self.speech, self)
 
     def show_pinyin_help(self) -> None:
+        if self.page == "setup":
+            return
         self.speech.stop()
         self.pinyin_help_dialog().exec()
 
@@ -973,6 +1046,8 @@ class LessonWindow(
         return Guide(self.settings, self)
 
     def show_guide(self) -> None:
+        if self.page == "setup":
+            return
         self.speech.stop()
         self.guide_dialog().exec()
 
@@ -986,13 +1061,18 @@ class LessonWindow(
         )
         self.sidebar.setVisible(show)
         self.sidebar_btn.setVisible(not on_setup)
-        self.settings_btn.setVisible(self.page not in ("setup", "settings"))
-        links_w = getattr(self, "_home_links", None)
-        if links_w is not None:
-            try:
-                links_w.setVisible(not show)
-            except RuntimeError:
-                self._home_links = None
+        self.settings_btn.setVisible(self.page not in ("setup", "settings") and not show and not self.ahead)
+        self.list_link.setVisible(self._round_redraw() is not None and not show and not self.ahead)
+        self.progress.setVisible(
+            self.page in ("lesson", "done", "course", "unit", "hearing-run", "course-hear", "course-say")
+        )
+        for attr in ("_home_links", "_pron_tabs"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                try:
+                    w.setVisible(not show)
+                except RuntimeError:
+                    setattr(self, attr, None)
 
     def _toggle_sidebar(self) -> None:
         self._sidebar_user = not self.sidebar.isVisible()
@@ -1001,7 +1081,8 @@ class LessonWindow(
     def _course_summary(self) -> tuple[int, int, crs.Unit | None]:
         units = crs.tone_units() + [crs.Unit.parse(u) for u in self.store.course_units()]
         passed = sum(1 for u in units if crs.progress(self.store, u).passed)
-        nxt = next((u for u in units if not crs.progress(self.store, u).passed), None)
+        record = self._course_record()
+        nxt = crs.current(self.store, can_say=self.speaking_possible(), record=record)
         return passed, len(units), nxt
 
     def _course_stage_short(self) -> str:
@@ -1068,7 +1149,7 @@ class LessonWindow(
     def _mid_test_locked(self) -> bool:
         if self.page == "lesson":
             return self._round_redraw() is None
-        if self.page in ("hearing-run", "course-hear", "course-say"):
+        if self.page in ("hearing-run", "course-hear", "course-say") or (self.page == "unit" and self.course_step):
             return True
         if self.page == "settings" and self._settings_saved is not None:
             saved = self._settings_saved
@@ -1099,13 +1180,18 @@ class LessonWindow(
             ))
             done_now = self.store.is_done(day) and (s is None or not s.queue)
 
-            if self.page in ("home", "done", "lesson"):
+            if self.page in ("home", "done", "lesson", "poem"):
                 active = "round"
             elif self.page in ("unit", "course-hear", "course-say"):
                 active = "round" if self.course_step else "course"
-            elif self.page in ("words", "word"):
+            elif self.page == "word":
+                origin = getattr(self, "_word_origin", None)
+                active = origin[5] if origin is not None else "words"
+            elif self.page == "words":
                 active = "words"
-            elif self.page in ("sounds", "sound"):
+            elif self.page == "sound":
+                active = "hearing" if self.sound_list == self.render_tones_page else "sounds"
+            elif self.page == "sounds":
                 active = "sounds"
             elif self.page in ("hearing", "hearing-run"):
                 active = "hearing"
@@ -1118,10 +1204,16 @@ class LessonWindow(
             disabled: set[str] = set()
             tooltips: dict[str, str] = {}
             if self.page == "setup":
-                disabled = {"round", "news", "words", "course", "sounds", "hearing", "tones", "pinyin", "settings"}
+                disabled = {"round", "news", "words", "course", "sounds", "hearing", "tones", "pinyin", "guide", "settings"}
             elif locked:
-                reason = "Finish or check the current question first" if not self.ahead else "Return to Current page first"
-                for key in ("news", "words", "course", "sounds", "hearing", "tones"):
+                reason = (
+                    "Press Next or Esc to return to the current page" if self.ahead
+                    else "Finish or check the current question first"
+                )
+                keys = ("news", "words", "course", "sounds", "hearing", "tones")
+                if self.ahead:
+                    keys = (*keys, "pinyin", "guide", "settings")
+                for key in keys:
                     disabled.add(key)
                     tooltips[key] = reason
 
@@ -1138,12 +1230,14 @@ class LessonWindow(
                 round_badge = f"{s.words_left} left"
                 parts = []
                 if r_n:
-                    parts.append(f"R:{r_n}")
+                    parts.append(f"{r_n} read")
                 if w_n:
-                    parts.append(f"W:{w_n}")
+                    parts.append(f"{w_n} write")
                 if sp_n:
-                    parts.append(f"S:{sp_n}")
-                suffix = f" · {' '.join(parts)}" if parts else ""
+                    parts.append(f"{sp_n} speak")
+                if s.new_left:
+                    parts.append(f"{s.new_left} new")
+                suffix = f" · {', '.join(parts)}" if parts else ""
                 round_summary = f"{s.words_left} left{suffix}"
                 prog = s.progress
             elif s.queue:
@@ -1184,7 +1278,9 @@ class LessonWindow(
 
     def _nav_from_sidebar(self, fn) -> None:
         if self.page == "settings":
-            self._leave_settings(saved=False)
+            self._discard_settings_saved()
+            self._restore_sound()
+            self.page = self.settings_back or "home"
         fn()
 
     def _nav_to_round(self) -> None:
@@ -1194,7 +1290,18 @@ class LessonWindow(
         if self.page == "settings":
             self._leave_settings(saved=False)
             return
-        if self.page in ("words", "word"):
+        if self.page == "hearing-run":
+            self._stop_hearing()
+            self._go_from_subpage(self.hearing_back)
+            return
+        if self.page == "poem":
+            self._go_from_subpage(getattr(self, "_poem_back", "done"))
+            return
+        if self.page == "word":
+            origin = getattr(self, "_word_origin", None)
+            self._go_from_subpage(origin[6] if origin is not None else self.list_back)
+            return
+        if self.page == "words":
             self._go_from_subpage(self.list_back)
             return
         if self.page == "news":
@@ -1299,7 +1406,9 @@ class LessonWindow(
         if self._can_go_back():
             buttons = [self._button("Back", self._go_back), *buttons]
         self._fill_footer(buttons)
-        self.list_link.setVisible(self._round_redraw() is not None)
+        self.list_link.setVisible(
+            self._round_redraw() is not None and not (hasattr(self, "sidebar") and self.sidebar.isVisible())
+        )
         self.keepable = (
             (self.page == "lesson" and self._round_redraw() is not None)
             or (self.page == "unit" and self.course_step)
@@ -1365,7 +1474,6 @@ class LessonWindow(
             self._link("Word list  ·  W", self.show_word_list),
             self._link("News  ·  N", self.show_news_reader),
             self._link("Pronunciation  ·  C", self.show_course),
-            self._link("Settings  ·  S", self.open_settings),
         ]
         guide = self._link("Guide  ·  G", self.show_guide)
         if explainer:
@@ -1380,19 +1488,28 @@ class LessonWindow(
     def _pronunciation_from(self) -> str | None:
         if self.page in ("home", "done"):
             return self.page
+        if self.page == "poem":
+            return getattr(self, "_poem_back", "done")
         if self.page == "lesson" and (redraw := self._round_redraw()) is not None:
             self.round_page = (redraw, self.title.text(), self.count.text(), self.progress.value())
             return "round"
+        if self.page == "unit" and self.course_step and self.course_unit is not None:
+            u = self.course_unit
+            self.round_page = (lambda u=u: self.render_unit(u), self.title.text(), self.count.text(), self.progress.value())
+            return "round"
+        if self.page == "sound":
+            return self.hearing_back if self.sound_list == self.render_tones_page else self.sounds_back
+        if self.page == "word":
+            origin = getattr(self, "_word_origin", None)
+            return origin[6] if origin is not None else self.list_back
         return {
             "course": self.course_back,
             "unit": self.course_back,
             "hearing": self.hearing_back,
             "sounds": self.sounds_back,
-            "sound": self.sounds_back,
             "tones": self.tones_back,
             "news": self.news_back,
             "words": self.list_back,
-            "word": self.list_back,
         }.get(self.page)
 
     def _pronunciation_tabs(self, lay: QVBoxLayout, current: str, back: str) -> None:
@@ -1402,6 +1519,10 @@ class LessonWindow(
             "sounds": self.render_sounds_list,
             "tones": self.render_tone_mistakes,
         }
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(0, 0, 0, 8)
+        hl.setSpacing(0)
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch(1)
@@ -1413,8 +1534,10 @@ class LessonWindow(
                 b.clicked.connect(lambda _checked=False, page=page: opens[page](back=back))
             row.addWidget(b)
         row.addStretch(1)
-        lay.addLayout(row)
-        lay.addSpacing(8)
+        hl.addLayout(row)
+        self._pron_tabs = holder
+        holder.setVisible(not (hasattr(self, "sidebar") and self.sidebar.isVisible()))
+        lay.addWidget(holder)
 
     def _enter(self) -> None:
         if QApplication.activePopupWidget() is not None:
@@ -1423,6 +1546,11 @@ class LessonWindow(
             self.primary()
 
     def _escape(self) -> None:
+        if QApplication.activePopupWidget() is not None:
+            return
+        if self.ahead:
+            self._go_current()
+            return
         if self.page == "settings":
             self._leave_settings(saved=False)
             return
@@ -1432,17 +1560,54 @@ class LessonWindow(
             else:
                 self.list_search_box.clearFocus()
             return
+        if self.page == "hearing-run":
+            self._stop_hearing()
+            return
+        if self.page in ("course-hear", "course-say"):
+            self._stop_course_run()
+            return
+        if self.page == "word":
+            back_fn = getattr(self, "_word_back_fn", None)
+            (back_fn or self.render_word_list)()
+            return
+        if self.page == "sound":
+            self.sound_list()
+            return
+        if self.page == "unit":
+            self._finish_course_step() if self.course_step else self.render_course()
+            return
+        if self.page == "news" and self.news_standalone:
+            self._leave_news_reader()
+            return
+        if self.page in ("words", "course", "sounds", "hearing", "tones", "poem"):
+            self._nav_to_round()
+            return
         self.hide()
+
+    def _is_scrollable_page(self) -> bool:
+        if self.ahead:
+            return False
+        if self.page in ("words", "word", "settings", "sounds", "sound", "hearing", "tones", "course", "unit", "poem"):
+            return True
+        if self.page == "news" and (self.revealed or self.news_item is None):
+            return True
+        return False
 
     def _space(self) -> None:
         if QApplication.activePopupWidget() is not None:
             return
-        scrollable = ("words", "word", "settings", "sounds", "sound", "hearing", "tones", "course", "unit")
-        if self.page in scrollable and not self.ahead:
+        if self._is_scrollable_page():
             bar = self.scroll.verticalScrollBar()
             bar.setValue(bar.value() + max(1, bar.pageStep()))
             return
         self._enter()
+
+    def _shift_space(self) -> None:
+        if QApplication.activePopupWidget() is not None:
+            return
+        if self._is_scrollable_page():
+            bar = self.scroll.verticalScrollBar()
+            bar.setValue(bar.value() - max(1, bar.pageStep()))
 
     def _play_audio(self, kind: str, ref, *, human_only: bool = False) -> None:
         """Play a reference clip, pausing any live drill microphone first so speakers never echo."""
@@ -1462,7 +1627,7 @@ class LessonWindow(
             return
         if self._listening():
             w = self._word_to_say()
-            if w is not None and self._speaking_has_listen(w):
+            if w is not None and self.prompt != "meaning" and self._speaking_has_listen(w):
                 self._listen_in_speaking(w.id)
             return
         human_only = bool(getattr(self, "_audio_human_only", False))
@@ -1483,12 +1648,13 @@ class LessonWindow(
         elif self.audio_refs:
             self._speech_play_all(self.audio_refs, human_only=human_only)
 
-    def _audio_button(self, kind: str, ref, shortcut: bool = True, *, human_only: bool = False) -> QPushButton:
+    def _audio_button(self, kind: str, ref, shortcut: bool | str = True, *, human_only: bool = False) -> QPushButton:
         if shortcut:
             self.audio_refs = [(kind, str(ref))]
             self._audio_human_only = human_only
+        key = shortcut if isinstance(shortcut, str) else ("R" if shortcut else "")
         return pill_button(
-            "▶   Listen  ·  R" if shortcut else "▶   Listen",
+            f"▶   Listen  ·  {key}" if key else "▶   Listen",
             self.replay if shortcut else (lambda kind=kind, ref=ref, ho=human_only: self._play_audio(kind, ref, human_only=ho)),
         )
 
@@ -1569,9 +1735,9 @@ class LessonWindow(
         if s.similar_left:
             tiles.addWidget(self._tile(str(s.similar_left), "comparison" + "s" * (s.similar_left != 1)
                                        + " of similar words"))
-        want_sent = max(0, self.settings.sentences_per_day - self.store.sentences_done(s.day))
+        want_sent = 0 if s.tail_built else max(0, self.settings.sentences_per_day - self.store.sentences_done(s.day))
         available_sentences = self.store.count_readable_sentences(want_sent, max_unknown=1) if want_sent else 0
-        if self.settings.news_in_rounds:
+        if want_sent and self.settings.news_in_rounds:
             available_sentences += self.store.news_counts()[0]
         sentences = min(want_sent, available_sentences)
         if sentences:
@@ -1640,7 +1806,9 @@ class LessonWindow(
         crs_box, crsl = t.frame("tint", margins=(16, 12, 16, 12), spacing=5)
         crs_head = QHBoxLayout()
         crs_head.addWidget(t.section("Pronunciation course"), 1, Qt.AlignVCenter)
-        crs_head.addWidget(label(f"{passed_n}/{total_n} units passed", 9.5, MUTED, wrap=False), 0, Qt.AlignVCenter)
+        crs_head.addWidget(label(f"{passed_n}/{total_n} passed", 9.5, MUTED, wrap=False), 0, Qt.AlignVCenter)
+        crs_head.addSpacing(8)
+        crs_head.addWidget(pill_button("Open  ·  C", self.show_course), 0, Qt.AlignVCenter)
         crsl.addLayout(crs_head)
         if nxt is not None:
             p = crs.progress(self.store, nxt)
@@ -1651,6 +1819,18 @@ class LessonWindow(
         else:
             crsl.addWidget(label("All pronunciation course units passed.", 9.5, INK))
         rl.addWidget(crs_box)
+
+        poems = self.store.unlocked_poems()
+        if poems:
+            pb, pbl = t.frame("tint", margins=(16, 12, 16, 12), spacing=6)
+            pbl.addWidget(t.section("Poems you can read"))
+            pflow = t.Flow(6)
+            for p_item in poems:
+                btn = pill_button(p_item.title, lambda pid=p_item.id: self._revisit_poem(pid, back="home"))
+                btn.setFont(t.font(11.5, family=self.hanzi_font))
+                pflow.addWidget(btn)
+            pbl.addLayout(pflow)
+            rl.addWidget(pb)
         rl.addStretch(1)
 
         lay.addWidget(t.Columns([left_pane, right_pane], min_width=400, most=2, spacing=(32, 20)))
@@ -1889,6 +2069,7 @@ class LessonWindow(
             probe.sentences_per_day = form.sentences.value()
             probe.day_starts_hour = form.day_start.value()
             probe.news_in_rounds = form.news_in_rounds.isChecked()
+            probe.pen_display = form.pen_display.currentData() or ""
             return tuple(getattr(probe, k) for k in ROUND_SETTINGS) != before_round
 
         def save():
@@ -1913,6 +2094,7 @@ class LessonWindow(
             for ctrl in (form.words, form.new, form.sentences, form.day_start):
                 ctrl.changed.connect(_check_rebuild_notice)
             form.news_in_rounds.toggled.connect(_check_rebuild_notice)
+            form.pen_display.currentIndexChanged.connect(_check_rebuild_notice)
 
         self.primary = save
         self._set_footer([
@@ -1931,15 +2113,39 @@ class LessonWindow(
             else:
                 self.prepare()
             return
-        if saved and display_changed and self.settings_back in ("home", "done", "words"):
-            self._discard_settings_saved()
-            if self.settings_back == "words":
-                self.render_word_list()
-            elif self.settings_back == "done":
-                self.render_done()
-            else:
-                self.render_home()
-            return
+        if saved and display_changed:
+            back = self.settings_back
+            rerender_map = {
+                "home": self.render_home,
+                "done": self.render_done,
+                "words": self.render_word_list,
+                "course": self.render_course,
+                "sounds": self.render_sounds_list,
+                "hearing": self.render_tones_page,
+                "tones": self.render_tone_mistakes,
+            }
+            if back in rerender_map:
+                self._discard_settings_saved()
+                rerender_map[back]()
+                return
+            if back == "unit" and self.course_unit is not None:
+                self._discard_settings_saved()
+                self.render_unit(self.course_unit)
+                return
+            if back == "news" and self.news_item is not None and self.revealed:
+                self._discard_settings_saved()
+                self.page = "news"
+                self._show_news(play=False)
+                return
+            if back == "lesson" and self._settings_saved is not None:
+                saved_page = self._settings_saved
+                self._settings_saved = None
+                self._restore_snapshot(saved_page)
+                if (redraw := self._round_redraw()) is not None:
+                    redraw()
+                self._sync_sidebar_visibility()
+                self._refresh_sidebar()
+                return
         if self._settings_saved is not None:
             saved_page = self._settings_saved
             self._settings_saved = None
@@ -2001,6 +2207,17 @@ class LessonWindow(
         self.news_standalone = False
         self._poem = None
         step = self.session.current()
+        if step.kind == "done" and getattr(self.session, "ad_hoc", False):
+            self.session = self._saved_session
+            self._saved_session = None
+            self.started = False
+            ret = self._practice_return
+            self._practice_return = None
+            if ret is not None:
+                ret()
+            else:
+                self.prepare()
+            return
         self._enter_page("lesson", keep_pad=(step.kind == "test"))
         self.status_changed.emit()
         if step.kind == "done":

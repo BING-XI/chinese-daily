@@ -474,3 +474,81 @@ def test_measure_translation_sanitizes_model_name():
     spec.loader.exec_module(mod)
     assert "/" not in mod.safe_filename("Qwen/Qwen3-32B:latest")
     assert mod.safe_filename("Qwen/Qwen3-32B") == "Qwen_Qwen3-32B"
+
+
+def test_glosses_and_course_meanings_reach_prompt_and_separate_cache_entries(monkeypatch):
+    model = FakeModel([judged(), judged("slight")])
+    grader = model_grader(monkeypatch, model)
+    zh = "那么就有一个问题..."
+    en = "Then there is a problem..."
+    glosses = {"诞生": "birth, origin"}
+    meanings = {"问题": "question; problem"}
+
+    g1 = grader.grade(zh, en, "Then there is a question", glosses=glosses, meanings=meanings)
+    assert g1 == tr.Grade(1.0, 1.0, MODEL)
+    assert len(model.prompts) == 1
+    _system, prompt = model.prompts[0]
+    assert "Glosses shown on screen: 诞生 = birth, origin" in prompt
+    assert "Course meanings taught: 问题 = question; problem" in prompt
+    assert 'shown to the learner in "Glosses shown on screen"' in prompt
+    assert 'Course meanings taught' in prompt
+
+    # Identical glosses and meanings reuse the cached grade
+    assert grader.grade(zh, en, "then there is a question.", glosses=glosses, meanings=meanings) == g1
+    assert len(model.prompts) == 1
+
+    # Different shown glosses invalidate the cache key and ask the model again
+    g2 = grader.grade(zh, en, "Then there is a question", glosses={"诞生": "birth"}, meanings=meanings)
+    assert g2 == tr.Grade(0.85, 1.0, MODEL)
+    assert len(model.prompts) == 2
+
+    # Cache key stays plain `en` when no glosses or meanings are supplied
+    assert tr._cache_en(en) == en
+    assert tr._cache_en(en, glosses, meanings).startswith(f"{en}\n#ctx:")
+
+
+def test_serve_and_marker_forward_glosses_and_meanings(monkeypatch, capsys):
+    QApplication.instance() or QApplication([])
+    settings = Settings(grading_server="http://127.0.0.1:9931", grading_model=MODEL)
+    marker = tr.Marker(settings)
+    sent = []
+
+    class Proc:
+        def write(self, data):
+            sent.append(json.loads(data))
+
+    monkeypatch.setattr(marker, "_ensure_proc", lambda: Proc())
+    monkeypatch.setattr(tr, "ENABLED", True)
+    glosses = {"诞生": "birth, origin"}
+    meanings = {"问题": "question; problem"}
+    marker.ask(ZH, EN, "typed", glosses=glosses, meanings=meanings)
+    marker.timer.stop()
+    assert sent == [{
+        "id": 1, "zh": ZH, "en": EN, "typed": "typed",
+        "glosses": glosses, "meanings": meanings,
+        "server": "http://127.0.0.1:9931", "model": MODEL,
+    }]
+
+    seen = []
+
+    class RecordingGrader:
+        server = model = ""
+
+        def use(self, server, model):
+            pass
+
+        def unload_idle(self):
+            pass
+
+        def close(self):
+            pass
+
+        def grade(self, zh, en, typed, *, glosses=None, meanings=None):
+            seen.append((zh, en, typed, glosses, meanings))
+            return tr.Grade(1.0, 1.0, MODEL)
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(sent[0]) + "\n"))
+    tr.serve(RecordingGrader())
+    replies = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert seen == [(ZH, EN, "typed", glosses, meanings)]
+    assert replies[0]["score"] == 1.0 and replies[0]["mark"] == 1.0

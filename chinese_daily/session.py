@@ -95,17 +95,19 @@ class Outcome:
 
 
 class Session:
-    def __init__(self, store: Store, settings: Settings, writing: bool = False, speaking: bool = False):
+    def __init__(self, store: Store, settings: Settings, writing: bool = False, speaking: bool = False,
+                 *, ad_hoc: bool = False):
         self.store = store
         self.settings = settings
         self.writing = writing  # whether writing tests are possible
         self.speaking = speaking  # whether speaking tests are possible
+        self.ad_hoc = ad_hoc  # ad-hoc practice from Word list / Word detail; never completes the study day
         self.held: dict[str, Step] = {}  # reading tests waiting for the word's writing to pass
         self.day: date = store.study_day()
         self.queue: list[Step] = []
         self.new_today: list[str] = []
         self.words_today: set[str] = set()
-        self.tail_built = False
+        self.tail_built = ad_hoc
         self.tail_done = 0
         self.catch_up = False
         self._group: list[Step] = []
@@ -114,7 +116,17 @@ class Session:
         self.sounds_explained: set[tuple[str, str, str]] = set()  # the sounds whose page has come today
         self.mixups_reviewed: set[str] = set()  # the groups whose page a mix-up has brought today
         self._held_on_mixup: set[str] = set()  # words whose reading stays held until their mixup page finishes
-        self.build()
+        if not ad_hoc:
+            self.build()
+
+    @classmethod
+    def ad_hoc_practice(cls, store: Store, settings: Settings, word_ids: list[str],
+                        writing: bool = False, speaking: bool = False) -> "Session":
+        """Create an isolated practice session that never mutates or completes the day's round."""
+        sess = cls(store, settings, writing=writing, speaking=speaking, ad_hoc=True)
+        sess.queue = [Step("test", wid, practice=True, direction="read") for wid in word_ids]
+        sess.words_today = set(word_ids)
+        return sess
 
     def build(self, more: bool = False) -> None:
         """Queue the day's round, or with `more` another round after it (see docs/lesson.md)."""
@@ -304,6 +316,8 @@ class Session:
 
     # ------------------------------------------------------------ stepping
     def current(self) -> Step:
+        if self.ad_hoc:
+            return self.queue[0] if self.queue else Step("done")
         if not self.queue and self._held_on_mixup:
             pending = [self.held.pop(w) for w in list(self._held_on_mixup) if w in self.held]
             self._held_on_mixup.clear()
@@ -403,11 +417,12 @@ class Session:
             self.queue.append(Step("course"))
 
     def course_lesson(self) -> crs.Unit | None:
-        """The course's lesson that ends the day's first round: its current one (course.current), with
-        tones tested, unless the course was already practised today."""
+        """The course's lesson that ends the day's first round: registers any newly failing sounds
+        from recent speech and returns `course.current`, unless tones are off or practised today."""
         if not self.settings.test_tones or self.store.course_tried(self.day):
             return None
         record = snd.tally(DATA / "speech.jsonl", day_start_hour=self.store.day_start_hour)
+        crs.sound_units(self.store, record)
         return crs.current(self.store, can_say=self.speaking, record=record)
 
     def finish_course(self) -> None:

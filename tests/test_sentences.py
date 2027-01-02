@@ -301,3 +301,59 @@ def test_with_meanings_not_tested_a_sentence_is_only_shown(app, store):
     win._enter()
     assert store.sentences_done(store.study_day()) == 1
     assert store.db.execute("SELECT count(*) FROM sentence_tries").fetchone()[0] == 0
+
+
+def test_sentence_grading_passes_course_meanings_and_shown_glosses(app, store):
+    from chinese_daily import window as window_module
+
+    class ContextMarker(Marker):
+        def ask(self, zh, en, typed, *, glosses=None, meanings=None):
+            self.asked.append((zh, en, typed, glosses, meanings))
+            return len(self.asked)
+
+    marker = ContextMarker()
+    win = window_module.LessonWindow(
+        store,
+        Settings(new_per_day=0, sentences_per_day=3, drawing=False, speech=False),
+        Speech(),
+        marker=marker,
+    )
+    win.resize(900, 900)
+    win.open()
+    win.start()
+
+    # Known sentence passes course meanings for taught words
+    sent = a_sentence(store)
+    win.session.queue = [Step("sentence", sent.id)]
+    win.render()
+    win.sentence_box.setText(sent.en)
+    win._enter()
+    assert len(marker.asked) == 1
+    _zh, _en, _typed, got_glosses, got_meanings = marker.asked[0]
+    assert got_glosses == {}
+    expected_tokens = {text for text, wid, _r, _g in sent.tokens if wid and store.word(wid).meanings}
+    assert expected_tokens and expected_tokens <= set(got_meanings)
+
+    # i+1 sentence passes the on-screen gloss when visible, and omits it in listen-first mode
+    known_ids = {m.word_id for m in store.all_memory()}
+    cands = store.choose_sentences(20, [], allow_unknown=1)
+    i1_sent = next(
+        (s for s in cands if any(wid and wid not in known_ids for _t, wid, _r, _g in s.tokens)),
+        None,
+    )
+    if i1_sent is not None:
+        win.sentence = i1_sent
+        win.listen_first = False
+        win._sentence_peeked = False
+        g_vis, m_vis = win._sentence_grade_context(i1_sent)
+        unknown_texts = {
+            text for text, wid, _r, _g in i1_sent.tokens
+            if wid and wid not in known_ids
+        }
+        assert unknown_texts & set(g_vis)
+        win.listen_first = True
+        win._sentence_peeked = False
+        g_hid, m_hid = win._sentence_grade_context(i1_sent)
+        assert g_hid == {}
+        assert m_hid  # taught meanings still supplied even when text is hidden
+    win.close()

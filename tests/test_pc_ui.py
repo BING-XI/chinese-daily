@@ -106,21 +106,24 @@ def test_sidebar_responsive_and_manual_toggle(app, tmp_path):
     QApplication.processEvents()
 
     assert win.sidebar.isVisible()
-    assert win.settings_btn.isVisible()
+    assert not win.settings_btn.isVisible()  # hidden while sidebar is open to avoid duplicate controls
 
-    # Compact width auto-hides the sidebar
+    # Compact width auto-hides the sidebar and restores the top-bar Settings button
     win.resize(820, 860)
     QApplication.processEvents()
     assert not win.sidebar.isVisible()
+    assert win.settings_btn.isVisible()
 
     # Manual toggle overrides responsive hiding
     win.sidebar_btn.click()
     QApplication.processEvents()
     assert win.sidebar.isVisible()
+    assert not win.settings_btn.isVisible()
 
     win.sidebar_btn.click()
     QApplication.processEvents()
     assert not win.sidebar.isVisible()
+    assert win.settings_btn.isVisible()
 
     # Setup page hides sidebar and settings button
     win.render_setup()

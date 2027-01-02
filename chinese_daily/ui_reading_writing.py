@@ -12,6 +12,7 @@ from dataclasses import replace
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -120,12 +121,21 @@ class ReadingWritingMixin:
         if alone:
             w = words[0]
             if audio_only:
-                self._centred(lay, self._audio_button("word", w.id))
+                self._centred(lay, self._audio_button("word", w.id, shortcut="Ctrl+R"))
                 self.audio_refs = [("word", w.id)]
                 peek = label(html.escape(w.hanzi), 72, family=self.hanzi_font, align=Qt.AlignCenter)
                 peek.hide()
                 lay.addWidget(peek)
-                self._centred(lay, self._link("Show characters", lambda _=False, p=peek: p.setVisible(not p.isVisible())))
+                toggle_btn = self._link("Show characters", lambda: None)
+
+                def _toggle_peek(_=False, p=peek, b=toggle_btn):
+                    shown_now = not p.isVisible()
+                    p.setVisible(shown_now)
+                    b.setText("Hide characters" if shown_now else "Show characters")
+
+                toggle_btn.clicked.disconnect()
+                toggle_btn.clicked.connect(_toggle_peek)
+                self._centred(lay, toggle_btn)
             else:
                 lay.addWidget(label(html.escape(w.hanzi), 96, family=self.hanzi_font, align=Qt.AlignCenter))
                 if w.same_hanzi and w.pos:
@@ -145,11 +155,20 @@ class ReadingWritingMixin:
                 cell.setSpacing(0)
                 cell.addStretch(1)
                 if audio_only and i < len(words):
-                    self._centred(cell, self._audio_button("word", w.id, shortcut=(i == 0)))
+                    self._centred(cell, self._audio_button("word", w.id, shortcut=False))
                     peek = label(html.escape(w.hanzi), 40, family=self.hanzi_font, align=Qt.AlignCenter, wrap=False)
                     peek.hide()
                     cell.addWidget(peek)
-                    self._centred(cell, self._link("Show", lambda _=False, p=peek: p.setVisible(not p.isVisible())))
+                    tbtn = self._link("Show", lambda: None)
+
+                    def _toggle_cell(_=False, p=peek, b=tbtn):
+                        shown_now = not p.isVisible()
+                        p.setVisible(shown_now)
+                        b.setText("Hide" if shown_now else "Show")
+
+                    tbtn.clicked.disconnect()
+                    tbtn.clicked.connect(_toggle_cell)
+                    self._centred(cell, tbtn)
                 else:
                     cell.addWidget(label(html.escape(w.hanzi), 52, family=self.hanzi_font, align=Qt.AlignCenter, wrap=False))
                     if w.same_hanzi and w.pos:
@@ -172,6 +191,7 @@ class ReadingWritingMixin:
                     grid.addLayout(stack, i, 2, Qt.AlignTop)
             if audio_only:
                 self.audio_refs = [("word", w.id) for w in words]
+                self._centred(lay, pill_button("▶   Listen all  ·  Ctrl+R", self.replay))
             row = QHBoxLayout()
             row.addStretch(1)
             row.addLayout(grid)
@@ -231,7 +251,7 @@ class ReadingWritingMixin:
                 if numbered:
                     wl.addWidget(label(numbered, 14 if single else 12.5, align=Qt.AlignCenter))
                 if single:
-                    self._centred(wl, self._audio_button("word", w.id))
+                    self._centred(wl, self._audio_button("word", w.id, shortcut="Ctrl+R" if prompt != "both" else True))
                     wl.addSpacing(16)
             if prompt != "pinyin":
                 for k, m in enumerate(w.meanings):
@@ -267,7 +287,7 @@ class ReadingWritingMixin:
             lay.addWidget(t.Columns(cells, min_width=400, most=3, spacing=(14, 14), even=True))
         if not single and prompt != "meaning":
             lay.addSpacing(16)
-            self._centred(lay, self._audio_button("word", words[0].id))
+            self._centred(lay, self._audio_button("word", words[0].id, shortcut="Ctrl+R" if prompt != "both" else True))
             self.audio_refs = [("word", w.id) for w in words]
         lay.addStretch(3)
         fields = self._fields()
@@ -441,7 +461,12 @@ class ReadingWritingMixin:
         fields = self._fields()
         focus = self.focusWidget()
         here = next((k for k, f in enumerate(fields) if focus is not None and (f is focus or f.isAncestorOf(focus))), None)
-        after = fields[here + 1:] if here is not None else fields
+        if here is not None:
+            after = fields[here + 1:]
+            if not self._blank(fields[here]):
+                after = after + fields[:here]
+        else:
+            after = fields
         empty = next((f for f in after if self._blank(f)), None)
         if empty is not None:
             empty.setFocus()
@@ -580,14 +605,9 @@ class ReadingWritingMixin:
                 return
 
     def _unwarn(self, box: QWidget | None = None) -> None:
+        was_warned = self.warned
         self.warned = False
-        if isinstance(box, PinyinBoxes):
-            box.unmark()
-            for b in box.syllables:
-                _mark_box(b, False)
-        elif isinstance(box, QLineEdit):
-            _mark_box(box, False)
-        elif box is None:
+        if was_warned or box is None:
             for pb, meanings in self.inputs:
                 if isinstance(pb, PinyinBoxes):
                     pb.unmark()
@@ -595,6 +615,12 @@ class ReadingWritingMixin:
                         _mark_box(b, False)
                 for m in meanings:
                     _mark_box(m, False)
+        elif isinstance(box, PinyinBoxes):
+            box.unmark()
+            for b in box.syllables:
+                _mark_box(b, False)
+        elif isinstance(box, QLineEdit):
+            _mark_box(box, False)
         self._check_label(CHECK)
 
     def _check_label(self, text: str) -> None:
@@ -795,12 +821,12 @@ class ReadingWritingMixin:
         if single:
             chips.setSpacing(8)
         human_only = r.direction == "speak"
-        listen_chips = (
-            [self._audio_button("word", w.id, shortcut=single, human_only=True)]
-            if (not human_only or self._has_human_audio("word", w.id))
-            else []
-        )
-        if not human_only:
+        if human_only:
+            listen_chips = (
+                [self._audio_button("word", w.id, shortcut=single, human_only=True)]
+                if self._has_human_audio("word", w.id) else []
+            )
+        else:
             listen_chips = [self._audio_button("word", w.id, shortcut=single)]
         for chip in [
             *listen_chips,
@@ -834,12 +860,62 @@ class ReadingWritingMixin:
             if marks is not None:
                 lay.addWidget(marks)
             return
-        panes = self._word_panes(w, fold=not single, family=single)
+        panes = self._word_panes(w, fold=not single, family=single, extra_right=self._wrong_chars_section(r))
         if marks is not None:
             first = panes[0].layout()
             first.insertWidget(0, marks)
             first.insertSpacing(1, 6)
         lay.addWidget(t.Columns(panes, min_width=420, most=2, spacing=(36, 18)))
+
+    def _wrong_chars_section(self, r: Answer) -> tuple[str, QWidget] | None:
+        """Full breakdown card (strokes, pinyin, meaning, etymology, learned words) for any
+        wrong character written or read in `r.drawing`."""
+        d = r.drawing
+        if d is None or d.accepted or not d.misread:
+            return None
+        mixed_set = set(r.mixed)
+        entries: list[tuple[str, str, bool]] = []
+        seen_other: set[str] = set()
+        for ch, other in d.misread:
+            if not other or other == ch or other in seen_other:
+                continue
+            if self.store.char(other) is None and self.store.strokes(other) is None:
+                continue
+            seen_other.add(other)
+            entries.append((ch, other, (ch, other) in mixed_set))
+        if not entries:
+            return None
+        if all(is_mixed for _, _, is_mixed in entries):
+            title = "Written as"
+        elif not any(is_mixed for _, _, is_mixed in entries):
+            title = "Read as"
+        else:
+            title = "Written and read as"
+        panel, pl = t.frame("tint", margins=(16, 12, 18, 14), spacing=10)
+        multi = len(r.word.hanzi) > 1
+        for i, (ch, other, is_mixed) in enumerate(entries):
+            if i:
+                pl.addWidget(t.rule())
+            if multi:
+                verb = "written as" if is_mixed else "read as"
+                pl.addWidget(label(
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:13pt'>{html.escape(ch)}</span>"
+                    f"&nbsp;<span style='color:{MUTED}'>{verb}</span>&nbsp;"
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:13pt'>{html.escape(other)}</span>",
+                    10.5,
+                ))
+            pl.addLayout(self._char_row(other))
+            words = self._learned_words_with_char(other, exclude_id=r.word.id)
+            if words:
+                shown = "&nbsp;&nbsp;&nbsp; ".join(
+                    f"<span style='font-family:\"{self.hanzi_font}\";font-size:14pt'>"
+                    f"{hanzi_html(o.hanzi, o.pinyin)}</span>"
+                    f"&nbsp;&nbsp;<span style='color:{MUTED}'>{pinyin_html(o.pinyin)}"
+                    f"&nbsp;{html.escape(o.meanings[0] if o.meanings else '')}</span>"
+                    for o in words
+                )
+                pl.addWidget(label(f"<span style='color:{MUTED}'>In your words:</span>&nbsp;&nbsp;{shown}", 11))
+        return title, panel
 
     def _mark_rows(self, r: Answer, parts: bool = True) -> list[tuple[str, float | None, str]]:
         rows = []
@@ -915,8 +991,7 @@ class ReadingWritingMixin:
                 read = "&nbsp;&nbsp;&nbsp;&nbsp;".join(
                     (f"<span style='font-family:\"{self.hanzi_font}\"'>{html.escape(ch)}</span>"
                      f"<span style='color:{MUTED}'> as </span>" if len(d.chars) > 1 else "")
-                    + f"<span style='font-family:\"{self.hanzi_font}\";font-size:15pt;color:{MUTED if d.accepted else INK}'>"
-                      f"{html.escape(other)}</span>"
+                    + self._char_brief_html(other, muted=d.accepted)
                     for ch, other in pairs
                 )
                 if d.accepted:
@@ -1148,6 +1223,8 @@ class ReadingWritingMixin:
         )
 
     def add_meaning(self, r: Answer | None = None) -> None:
+        if QApplication.activePopupWidget() is not None:
+            return
         if self.ahead:
             self._accept_kept(r, add=True)
             return
@@ -1160,8 +1237,10 @@ class ReadingWritingMixin:
             r, = addable
         if not any(a is r for a in self.results or []) or not self._can_add(r):
             return
+        scroll_y = self.scroll.verticalScrollBar().value()
         self._count_as_right(r, add=True)
         self._render_result()
+        self.scroll.verticalScrollBar().setValue(scroll_y)
 
     def _joined(self, *buttons: QPushButton) -> QWidget:
         box = QWidget()
@@ -1175,6 +1254,8 @@ class ReadingWritingMixin:
         return box
 
     def accept_meaning(self, r: Answer | None = None) -> None:
+        if QApplication.activePopupWidget() is not None:
+            return
         if self.ahead:
             self._accept_kept(r, add=False)
             return
@@ -1196,8 +1277,10 @@ class ReadingWritingMixin:
             r, = acceptable
         if not any(a is r for a in self.results or []) or not self._can_accept(r):
             return
+        scroll_y = self.scroll.verticalScrollBar().value()
         self._count_as_right(r, add=False)
         self._render_result()
+        self.scroll.verticalScrollBar().setValue(scroll_y)
 
     def _count_as_right(self, r: Answer, add: bool) -> None:
         if add:
@@ -1302,7 +1385,7 @@ class ReadingWritingMixin:
             if ch_strokes is not None:
                 anim = StrokeAnimation(ch_strokes, size=88 if len(chars) == 1 else 72)
                 self._centred(cl, anim)
-                self._centred(cl, self._link("▶ Watch stroke order", anim.replay))
+                self._centred(cl, self._link("▶ Strokes", anim.replay))
             info = self.store.char(ch)
             parts, origin = self._parts_html(info, size=20) if info else ("", "")
             if parts or origin:
